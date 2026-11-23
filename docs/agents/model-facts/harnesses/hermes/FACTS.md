@@ -30,6 +30,7 @@ None recorded.
 - hermes-cli: changed since it was reviewed
 - hermes-configuration: changed since it was reviewed
 - hermes-security: changed since it was reviewed
+- hermes-context-files: changed since it was reviewed
 
 ## Not published
 

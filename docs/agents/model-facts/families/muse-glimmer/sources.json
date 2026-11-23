@@ -34,8 +34,8 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "meta-models/Muse-Glimmer-30B",
-      "observedHash": "revision:cec94fcfd6512f2cfe708138c32533b346ea4f69",
-      "observedAt": "2026-10-26",
+      "observedHash": "revision:1297fd7dfeac4598948a5d15886968435c81c2b7",
+      "observedAt": "2026-11-23",
       "reviewedHash": "revision:a4e59da52a7bc87ae7251dd5545c0dd437c44b68",
       "reviewedAt": "2026-09-28"
     }

@@ -9,8 +9,8 @@
       "pageType": "model",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:4dc44c7a4b76ffb4f50908a057e6993146018ed2032992fe4ab5dd763f95aac6",
-      "observedAt": "2026-11-09",
+      "observedHash": "sha256:2476acf76d111aade7dc6273282b101570c8354028630454be1b51c0677a3ab0",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:366a90e0bee23b5f7ff7157d1df95c7a77cb072add76f0f57be6c7a20680a63d",
       "reviewedAt": "2026-09-28"
     },
@@ -21,8 +21,8 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:9995f902e42020b834f876c3b1512e048603b73b2e09e69a31e325dc2dc01c25",
-      "observedAt": "2026-11-02",
+      "observedHash": "sha256:5f0c51a0a8f9ae86c55907aed1a3b014c297766f1c03e958bfc64aa24a931d6f",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:2b9b4cafc28cf4b8617146f9adc1c6a867f358ee5001eb2bdd4ea058d7e8283c",
       "reviewedAt": "2026-09-28"
     },
@@ -33,8 +33,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:7d9d56dedef71c646592475c9e73d2befca843783a77acbf55e90a2299ce950f",
-      "observedAt": "2026-11-02",
+      "observedHash": "sha256:d89c0a1862545c232bfe76dcbf2b28bd0bfd15d80ffaf28d0b6c6124fb27b91a",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:d4eeb4d74e55d984a4f270ba00fcfabc8942f26c1b765fc1c7929985554dc51b",
       "reviewedAt": "2026-09-28"
     },

@@ -61,6 +61,7 @@ None recorded.
 - openai-prompt-engineering: changed since it was reviewed
 - openai-prompt-caching: changed since it was reviewed
 - openai-steering: changed since it was reviewed
+- openai-async-tool-calling: changed since it was reviewed
 - openai-model-gpt-6-1-sol: changed since it was reviewed
 
 ## Not published

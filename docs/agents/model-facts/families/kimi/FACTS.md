@@ -31,6 +31,7 @@ None recorded.
 - kimi-thinking-models: changed since it was reviewed
 - kimi-k3-tool-calling: changed since it was reviewed
 - kimi-changelog: changed since it was reviewed
+- hf-kimi-k3: changed since it was reviewed
 
 ## Not published
 

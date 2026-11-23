@@ -30,6 +30,7 @@ None recorded.
 
 ## Pending sources
 
+- muse-code: changed since it was reviewed
 - muse-code-configuration: changed since it was reviewed
 - muse-code-permissions: changed since it was reviewed
 - muse-code-extending: changed since it was reviewed

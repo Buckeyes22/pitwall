@@ -9,8 +9,8 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:2d1c470744605b2244951f5a5a4f5a0052808d2964d27ab4aff69d8256456f24",
-      "observedAt": "2026-11-09",
+      "observedHash": "sha256:90cd6051d407dc84ff953240d12397ad284fc5de04472765ef1246fe56cdb5eb",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:16dcfc3b9baf20edd0fb89cb2e669963ce032fe114d04981814c2bd811c77503",
       "reviewedAt": "2026-09-28"
     },
@@ -21,8 +21,8 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:007a83886a13ebb5b40a5bd603f61a1d7418b2690479a4387f43f09935e53772",
-      "observedAt": "2026-11-02",
+      "observedHash": "sha256:940cdff249cd19e62bf84cdd3b7592cc586394816eb40235536ae79f4e5c3cfb",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:3ab006d968aa0c53b0b1ee6fcd54f98df6901ef99dac5e35a5cecc0a0f6fb2c6",
       "reviewedAt": "2026-09-28"
     },
@@ -70,8 +70,8 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "MiniMaxAI/MiniMax-M3",
-      "observedHash": "revision:d95e30cb912fe3021bb9c2ba66a8ce60b6c937a9",
-      "observedAt": "2026-10-26",
+      "observedHash": "revision:8f11016727d9e05be3ca12d45ce8ad88ccb2bafe",
+      "observedAt": "2026-11-23",
       "reviewedHash": "revision:f0e1c1e04d40177e4673a22097036854f536e9c0",
       "reviewedAt": "2026-09-28"
     },

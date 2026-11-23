@@ -27,9 +27,11 @@ None recorded.
 
 ## Pending sources
 
+- alibaba-models: changed since it was reviewed
 - alibaba-text-models: changed since it was reviewed
 - alibaba-deep-thinking: changed since it was reviewed
 - alibaba-prompt-guide: changed since it was reviewed
+- alibaba-release-notes: changed since it was reviewed
 - hf-qwen3.8-27b: changed since it was reviewed
 - hf-qwen3.8-flash-next: changed since it was reviewed
 - hf-qwen3.6-27b: changed since it was reviewed

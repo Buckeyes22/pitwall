@@ -9,8 +9,8 @@
       "pageType": "model",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:7e27ebaeab6e1153eeb0642d596efece5fba9299abefce80ff0d4f659f0b2c08",
-      "observedAt": "2026-11-09",
+      "observedHash": "sha256:afecd7684dc701d0ea05d8c31ddf49e487683e3c9cfd001512f097b15e83fe8d",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:421f6793181339a3df51d17f0095a80034007789dc230089e9cb77da2c2f8625",
       "reviewedAt": "2026-09-28"
     },
@@ -21,8 +21,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "json",
-      "observedHash": "sha256:60e88e475ed2d5d7711848d1263479ea8e74613418a88efd56ed85e5406d3e6d",
-      "observedAt": "2026-11-09",
+      "observedHash": "sha256:62e2a9dd8e3c06f8aa056aa0271c120615726d04873acc39c79f063c469b41f4",
+      "observedAt": "2026-11-23",
       "reviewedHash": "sha256:00e1e3f38f2d52ad996a01630cc6a55b00252b706859b487e2a09ee4af5423ca",
       "reviewedAt": "2026-09-28",
       "volatile": [

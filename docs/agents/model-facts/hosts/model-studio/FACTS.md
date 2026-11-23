@@ -26,7 +26,12 @@ None recorded.
 
 ## Pending sources
 
+- model-studio-models: changed since it was reviewed
+- model-studio-kimi-k3: changed since it was reviewed
+- model-studio-glm-5-3: changed since it was reviewed
 - model-studio-deepseek-v4-1-flash: changed since it was reviewed
+- model-studio-minimax: changed since it was reviewed
+- model-studio-release-notes: changed since it was reviewed
 
 ## Not published
 

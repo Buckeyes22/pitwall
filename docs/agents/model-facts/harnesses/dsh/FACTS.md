@@ -27,6 +27,7 @@ None recorded.
 - dsh-providers: changed since it was reviewed
 - dsh-readme: changed since it was reviewed
 - dsh-permission-presets: changed since it was reviewed
+- dsh-sandbox: changed since it was reviewed
 - dsh-subagent: changed since it was reviewed
 
 ## Not published
