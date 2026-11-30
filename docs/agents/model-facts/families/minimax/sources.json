@@ -33,8 +33,8 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:c622367780ee9de862cb6be5c48f0d9e77ca272363a23843a20d2a5b1e3b3e39",
-      "observedAt": "2026-11-09",
+      "observedHash": "sha256:ea7daead1dacc0dd3702ff481a97260627d1ef3dea45e9f4c3a0000d9364c65d",
+      "observedAt": "2026-11-30",
       "reviewedHash": "sha256:8ebaa626b1ee2000f9a400b79d61e606245e73c87bd5bc1a9594a7ffc9197a6d",
       "reviewedAt": "2026-09-28"
     },

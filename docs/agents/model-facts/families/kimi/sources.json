@@ -81,8 +81,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:2f659eddf51b50fba16ad094999b97dbb26e5b179e2ab48ba30b2dfd3adbde81",
-      "observedAt": "2026-11-23",
+      "observedHash": "sha256:11fd68398e8dc15052fddbfe9ae8416d44876435576eea31cbabd84e58a2b992",
+      "observedAt": "2026-11-30",
       "reviewedHash": "sha256:0632ea8e27f5c7625f9d67571cf1d8ee1d412c6c95165957b763e15b6121ffee",
       "reviewedAt": "2026-09-28"
     },
@@ -94,8 +94,8 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "moonshotai/Kimi-K3",
-      "observedHash": "revision:1f5d44f794ef598de7b6f529ef7923729b7e5408",
-      "observedAt": "2026-11-23",
+      "observedHash": "revision:c7945ea0e737dcaddd22c68ddb7639b1407c081c",
+      "observedAt": "2026-11-30",
       "reviewedHash": "revision:f831ab66814297da540d832a5235f8e904f29d06",
       "reviewedAt": "2026-09-28"
     },
