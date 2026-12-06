@@ -1954,6 +1954,34 @@ def _add_dispatch_commands(subparsers: Any) -> None:
     )
 
 
+def _worktrees_list(json_output: bool) -> int:
+    from .worktree_report import WorktreeReportError, collect, render
+
+    try:
+        rows = collect(os.environ, Path.cwd())
+    except WorktreeReportError as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps({"worktrees": [row.to_dict() for row in rows]}))
+    else:
+        print(render(rows))
+    return 0
+
+
+def _add_worktree_commands(subparsers: Any) -> None:
+    worktrees = subparsers.add_parser(
+        "worktrees", help="List the worktrees Pitwall created or could have created; read-only."
+    )
+    worktree_commands = worktrees.add_subparsers(dest="worktrees_command", required=True)
+    listing = worktree_commands.add_parser(
+        "list", help="List dispatch, integration and foreign worktrees."
+    )
+    listing.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print one JSON object."
+    )
+
+
 def _add_run_commands(subparsers: Any) -> None:
     runs = subparsers.add_parser(
         "runs", help="List, inspect, resume, stop, apply, and clean up dispatch runs."
@@ -2284,6 +2312,7 @@ def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     _add_dispatch_commands(subparsers)
     _add_run_commands(subparsers)
+    _add_worktree_commands(subparsers)
     if queue_commands:
         _add_queue_commands(subparsers)
     _add_doctor_commands(subparsers)
@@ -2417,6 +2446,8 @@ def main(argv: list[str] | None = None) -> int:
         from .queue_cli import handle_queue
 
         return handle_queue(args, os.environ)
+    if args.command == "worktrees" and args.worktrees_command == "list":
+        return _worktrees_list(args.json_output)
     if args.runs_command == "list":
         return _runs_list()
     if args.runs_command == "usage":
