@@ -148,7 +148,7 @@ Create in `src/pitwall/agents/`: `gate_config.py`, `failure_signature.py`, `evid
 **Dependencies:** Task 8. **Tier:** Critical.
 
 **Interfaces:**
-- Produces: `BaseHealth(directory: Path)` with `is_red() -> bool`, `mark(sha: str, *, red: bool, fix_task: str | None = None) -> None`, `read() -> dict`; `LandOutcome(status: str, base_sha: str | None, detail: str)` with status `landed | up_to_date | base_red | conflict | refused`; `land(env, repo: Path, *, queue_id: str, base_branch: str, config: GateConfig, store: EvidenceStore, log: GateRunLog) -> LandOutcome`. `merge_task` (Task 8) must call `BaseHealth.is_red()` first and return `base_red`; update Task 8's tests accordingly when this task lands.
+- Produces: `BaseHealth(directory: Path)` with `is_red() -> bool`, `mark(sha: str, *, red: bool, fix_task: str | None = None) -> None`, `read() -> dict`; `LandOutcome(status: str, base_sha: str | None, detail: str)` with status `landed | up_to_date | base_red | conflict | refused | red` (`red`: the gates were red on the tip made by merging a moved base; the integration branch is reset first); `land(env, repo: Path, *, queue_id: str, base_branch: str, config: GateConfig, store: EvidenceStore, log: GateRunLog) -> LandOutcome`. `merge_task` (Task 8) must call `BaseHealth.is_red()` first and return `base_red`; update Task 8's tests accordingly when this task lands.
 
 - [ ] **Step 1: Write failing tests** — `test_land_fast_forwards_when_base_unmoved_and_removes_integration_branch`; `test_land_when_base_moved_merges_base_in_gates_then_fast_forwards` (Review Focus 4: both the maintainer's commit and the queue's work are present afterwards); `test_land_refuses_with_dirty_base_checkout`; `test_land_conflict_reports_conflict_and_leaves_base_untouched`; `test_base_red_blocks_further_merges_until_cleared`; `test_full_gates_run_on_tip_when_base_gate_enabled`; `test_next_merge_after_land_creates_new_integration_branch_from_new_base`.
 - [ ] **Step 2:** run → FAIL. **Step 3: Implement** per spec 5.4 and 5.5. **Step 4:** PASS. **Step 5:** controller commits.
@@ -258,7 +258,7 @@ Create in `src/pitwall/agents/`: `gate_config.py`, `failure_signature.py`, `evid
 ### Task 19: Push verdict
 
 **Files:** Create `src/pitwall/agents/push_check.py`; Modify `src/pitwall/agents/queue_cli.py`; Test `tests/agents/test_push_check.py`
-**Dependencies:** Tasks 9, 14. **Tier:** Small.
+**Dependencies:** Tasks 9, 14, 16 (Task 16 creates `queue_cli.py`, which this task modifies). **Tier:** Small.
 
 **Interfaces:** `push_verdict(env, repo_root, *, base_branch: str, now: str | None = None) -> dict[str, Any]` returning `{"verdict": ..., "merged_tasks": int, "commits": int, "oldest_age_hours": float | None, "unlanded_merged_tasks": int, "detail": str}`; verdict is the first that applies of `NOTHING`, `BLOCKED`, `LARGE`, `READY`, `NOT YET`. Counting: first-parent merge commits in `<remote>/<base>..<base>` whose subject names a task id, distinct ids, as of the last fetch (no fetch, no network). Thresholds come from `config()["push"]` (defaults 10, 50, unset). Exit code always 0. Command `queue push-check [--json]`.
 
