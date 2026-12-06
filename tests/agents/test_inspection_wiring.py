@@ -293,11 +293,41 @@ def test_guard_task_that_wrote_the_registry_is_not_trusted(tmp_path: Path) -> No
         (worktree / REGISTRY).write_text(json.dumps(forged), encoding="utf-8")
         write_change(worktree, "change.txt", "work\n")
 
-    run(fx, DeliveryRunner(fx.env, fx.repo, {task_id: [forge]}))
+    result = run(fx, DeliveryRunner(fx.env, fx.repo, {task_id: [forge]}))
 
+    # The forged delivery is refused at precheck and never merged.
+    record = result["tasks"][task_id]
+    assert record["state"] == "failed"
+    assert record["mergeState"]["status"] == "refused"
+    assert REGISTRY in record["mergeState"]["detail"]
+    assert store.read()["tasks"][0]["state"] == "failed"
+    # Nothing from the forging delivery reached the integration branch, so the
+    # runtime recorded no guard for a task it never merged.
+    assert not (fx.integration / REGISTRY).exists()
+    assert not (fx.integration / "change.txt").exists()
+
+
+def test_a_guard_task_that_does_not_touch_the_registry_gets_its_runtime_entry(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path)
+    store = fx.store
+    marker = tmp_path / "gate.log"
+    argv = gate_argv(marker)
+    quick(store, argv)
+    task_id = store.add([inspection_task()])[0]
+    write_report(store, task_id, argv=argv)
+
+    def change(runner, task, task_value, dispatch_id, worktree, workflow_id, index):
+        write_change(worktree, "change.txt", "work\n")
+
+    result = run(fx, DeliveryRunner(fx.env, fx.repo, {task_id: [change]}))
+
+    assert result["tasks"][task_id]["state"] == "merged"
+    assert store.read()["tasks"][0]["state"] == "merged"
+    assert (fx.integration / "change.txt").read_text(encoding="utf-8") == "work\n"
     document = registry(fx)
     assert [entry["taskId"] for entry in document["guards"]] == [task_id]
-    assert all(entry["title"] != "Forged by the executor" for entry in document["guards"])
 
 
 def test_missing_guard_report_parks_with_a_decision(tmp_path: Path) -> None:

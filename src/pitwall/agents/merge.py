@@ -15,6 +15,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import posixpath
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -51,6 +52,7 @@ _FILE_MODE = 0o600
 _DETAIL_CHARS = 1000
 _IN_PROGRESS_MARKERS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD")
 _REBASE_DIRECTORIES = ("rebase-merge", "rebase-apply")
+_DEFAULT_REGISTRY_PATH = ".pitwall/guards.json"
 
 
 class MergeStateError(RuntimeError):
@@ -625,6 +627,41 @@ def _existing_integration(
     return "", IntegrationWorktree(path=path, branch=branch, base_sha=recorded_base)
 
 
+def _registry_path(store: EvidenceStore) -> str:
+    """The guard registry path from ``config.json``, or the default.
+
+    The path is read without importing ``queue_store``: an unreadable or
+    invalid ``config.json`` simply means the default registry.
+    """
+
+    try:
+        document = json.loads((store.directory / "config.json").read_bytes())
+    except OSError, ValueError:
+        return _DEFAULT_REGISTRY_PATH
+    if not isinstance(document, Mapping):
+        return _DEFAULT_REGISTRY_PATH
+    inspection = document.get("inspection")
+    if not isinstance(inspection, Mapping):
+        return _DEFAULT_REGISTRY_PATH
+    value = inspection.get("registryPath")
+    if not isinstance(value, str) or not value:
+        return _DEFAULT_REGISTRY_PATH
+    return posixpath.normpath(value)
+
+
+def _delivery_changed_paths(repo: Path, base_sha: str, delivery_sha: str) -> list[str] | None:
+    """The paths a delivery changes relative to the integration base, or ``None``."""
+
+    result = _run_git(
+        ["diff", "--name-only", "--no-renames", f"{base_sha}...{delivery_sha}"],
+        cwd=repo,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return [posixpath.normpath(line) for line in _decode(result.stdout).splitlines() if line]
+
+
 def _precheck(
     env: Mapping[str, str],
     repo: Path,
@@ -667,6 +704,18 @@ def _precheck(
                 f"a git merge/rebase/cherry-pick is in progress in {candidate} ({marker})",
                 None,
             )
+
+    registry = _registry_path(store)
+    changed = _delivery_changed_paths(repo, integration.base_sha, delivery_sha)
+    if changed is None:
+        return f"cannot list the paths changed by delivery {delivery_sha}", None
+    if registry in changed:
+        return (
+            f"the task changes the guard registry {registry}; "
+            "only the runtime writes it (queue guards retire)",
+            None,
+        )
+
     state["baseSha"] = integration.base_sha
     return "", integration
 
