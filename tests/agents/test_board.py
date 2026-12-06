@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -66,8 +66,11 @@ ROUTES: board.Routes = {
 
 
 @contextmanager
-def _running(routes: board.Routes | None = None) -> Iterator[board.BoardServer]:
-    server = board.create_server(ROUTES if routes is None else routes, assets=_fake_assets)
+def _running(
+    routes: board.Routes | None = None,
+    assets: Callable[[str], bytes] = _fake_assets,
+) -> Iterator[board.BoardServer]:
+    server = board.create_server(ROUTES if routes is None else routes, assets=assets)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -300,6 +303,42 @@ def test_static_needs_no_key_and_has_security_headers() -> None:
     assert javascript[1]["content-type"] == "text/javascript"
     assert root[2] == FAKE_ASSETS["index.html"]
     assert css[2] == FAKE_ASSETS["board.css"]
+
+
+def test_provider_is_only_asked_for_whitelisted_names() -> None:
+    whitelist = {"index.html", "board.css", "board.js"}
+    asked: list[str] = []
+
+    def recording_assets(name: str) -> bytes:
+        asked.append(name)
+        return b"x"
+
+    with _running(assets=recording_assets) as server:
+        for path in ("/", "/index.html", "/board.css", "/board.js"):
+            response = _request(server, "GET", path)
+            assert _status(response) == 200, path
+            assert response[2] == b"x", path
+        # ``/`` resolves to index.html; nothing else is asked for.
+        assert asked == ["index.html", "index.html", "board.css", "board.js"]
+        assert set(asked) <= whitelist
+        served_count = len(asked)
+        for path in (
+            "/secret.txt",
+            "/../x",
+            "/%2e%2e/x",
+            "/%252e%252e/x",
+            "/..%5cx",
+            "/a/b",
+            "/board.js/",
+            "/BOARD.JS",
+            "/index.html%00",
+            "/.env",
+        ):
+            response = _request(server, "GET", path)
+            assert _status(response) == 404, path
+            assert response[2] == {"error": "not found"}, path
+            assert len(asked) == served_count, path
+    assert set(asked) <= whitelist
 
 
 def test_board_asset_accepts_only_the_three_names(
