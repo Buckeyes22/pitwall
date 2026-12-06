@@ -12,7 +12,7 @@ from pathlib import Path
 
 from pitwall.agents.evidence import EvidenceStore, GateRunLog
 from pitwall.agents.gate_config import GateConfig
-from pitwall.agents.landing import LandOutcome, land, upstream_position
+from pitwall.agents.landing import LandOutcome, _remote_name, land, upstream_position
 from pitwall.agents.push_check import push_verdict
 from pitwall.agents.queue_store import queue_directory
 from tests.agents.test_landing import (
@@ -40,11 +40,16 @@ def make_remote(repo: Path, tmp_path: Path) -> Path:
 
 
 def advance_remote(
-    bare: Path, tmp_path: Path, *, filename: str = "remote.txt", text: str = "remote\n"
+    bare: Path,
+    tmp_path: Path,
+    *,
+    filename: str = "remote.txt",
+    text: str = "remote\n",
+    clone_name: str = "remote-clone",
 ) -> str:
     """Push one new commit to *bare* from a throwaway clone; return its sha."""
 
-    clone = tmp_path / "remote-clone"
+    clone = tmp_path / clone_name
     subprocess.run(["git", "clone", "-q", "-b", BASE_BRANCH, str(bare), str(clone)], check=True)
     git(clone, "config", "user.email", "remote-tests@example.invalid")
     git(clone, "config", "user.name", "Remote Tests")
@@ -189,6 +194,92 @@ def test_upstream_position_honours_configured_remote(tmp_path: Path) -> None:
     git(repo, "config", "branch.main.remote", "upstream")
 
     assert upstream_position(env, repo, BASE_BRANCH) == ("upstream/main", 0, 0)
+
+
+def test_land_ignores_upstream_when_configured_remote_is_dot(tmp_path: Path) -> None:
+    """A local upstream (``.``) has no remote ref to compare with.
+
+    The fetch leaves ``origin/main`` ahead of the base, so a fallback to
+    ``origin`` would trip the behind-upstream refusal; landing must proceed.
+    """
+
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    bare = make_remote(repo, tmp_path)
+    store, log, config = prepare_queue(repo, env)
+
+    tip = prepare_merged_task(env, repo, store, log, config)
+    advance_remote(bare, tmp_path)
+    git(repo, "fetch", "-q", "origin")
+    git(repo, "config", "branch.main.remote", ".")
+    # The base is behind its origin tracking ref, so treating "." as "origin"
+    # would refuse here.
+    assert (
+        git(repo, "rev-list", "--left-right", "--count", f"{BASE_BRANCH}...origin/main") == "0\t1"
+    )
+
+    assert upstream_position(env, repo, BASE_BRANCH) is None
+    # "." means the upstream is this repository itself, so there is no remote;
+    # without that branch the tracking ref would be built from ".".
+    assert _remote_name(env, repo, BASE_BRANCH) is None
+
+    outcome = land_now(env, repo, store, log, config)
+
+    assert outcome.status == "landed", outcome
+    assert git(repo, "rev-parse", BASE_BRANCH) == tip
+
+
+def test_land_refuses_against_configured_remote_not_origin(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    make_remote(repo, tmp_path)
+    upstream = tmp_path / "upstream.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(upstream)], check=True)
+    git(repo, "remote", "add", "upstream", str(upstream))
+    git(repo, "push", "-q", "-u", "upstream", BASE_BRANCH)
+    store, log, config = prepare_queue(repo, env)
+
+    prepare_merged_task(env, repo, store, log, config)
+    advance_remote(upstream, tmp_path, clone_name="upstream-clone")
+    git(repo, "fetch", "-q", "upstream")
+    base_before = git(repo, "rev-parse", BASE_BRANCH)
+    assert git(repo, "config", "--get", "branch.main.remote") == "upstream"
+    # Only the configured remote moved; origin is still level with the base.
+    assert git(repo, "rev-parse", "origin/main") == base_before
+
+    assert upstream_position(env, repo, BASE_BRANCH) == ("upstream/main", 0, 1)
+
+    outcome = land_now(env, repo, store, log, config)
+
+    assert outcome.status == "refused"
+    assert "upstream/main" in outcome.detail
+    assert "1 commit(s) behind" in outcome.detail
+    assert git(repo, "rev-parse", BASE_BRANCH) == base_before
+
+
+def test_land_proceeds_when_only_origin_is_behind(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    origin = make_remote(repo, tmp_path)
+    upstream = tmp_path / "upstream.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(upstream)], check=True)
+    git(repo, "remote", "add", "upstream", str(upstream))
+    git(repo, "push", "-q", "-u", "upstream", BASE_BRANCH)
+    store, log, config = prepare_queue(repo, env)
+
+    tip = prepare_merged_task(env, repo, store, log, config)
+    # The unconfigured remote moves on: a hardcoded origin would refuse here.
+    advance_remote(origin, tmp_path)
+    git(repo, "fetch", "-q", "origin")
+    base_before = git(repo, "rev-parse", BASE_BRANCH)
+    assert git(repo, "rev-parse", "upstream/main") == base_before
+
+    assert upstream_position(env, repo, BASE_BRANCH) == ("upstream/main", 0, 0)
+
+    outcome = land_now(env, repo, store, log, config)
+
+    assert outcome.status == "landed", outcome
+    assert git(repo, "rev-parse", BASE_BRANCH) == tip
 
 
 def test_push_check_blocked_and_land_refuses_when_base_is_behind(tmp_path: Path) -> None:
