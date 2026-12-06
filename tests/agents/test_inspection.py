@@ -396,14 +396,14 @@ def test_concurrent_snooze_and_scan_do_not_lose_each_others_state(
         try:
             barrier.wait()
             scan(make_env(tmp_path), store.repo_root, now=at(-0.5, base=base), force=True)
-        except BaseException as exc:  # noqa: BLE001 - reported below
+        except BaseException as exc:  # noqa: BLE001  # reason: the worker thread records any exception, including BaseException, so the main thread can assert on it
             failures.append(exc)
 
     def snooze_worker() -> None:
         try:
             barrier.wait()
             snooze(make_env(tmp_path), store.repo_root, task_id, days=14)
-        except BaseException as exc:  # noqa: BLE001 - reported below
+        except BaseException as exc:  # noqa: BLE001  # reason: the worker thread records any exception, including BaseException, so the main thread can assert on it
             failures.append(exc)
 
     threads = [

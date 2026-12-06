@@ -173,7 +173,7 @@ class _BoardHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._send_json(400, {"error": str(exc)})
             return
-        except Exception:
+        except Exception:  # reason: unknown failures must answer 500 without leaking a traceback
             # Never leak a traceback or an exception repr for an unknown failure.
             self._send_json(500, {"error": _GENERIC_ERROR})
             return

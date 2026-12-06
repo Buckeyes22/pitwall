@@ -870,7 +870,7 @@ def _handle_board(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
         else:
             try:
                 opened = bool(webbrowser.open(f"{server.address}#key={server.key}"))
-            except Exception:
+            except Exception:  # reason: webbrowser.open may raise anything on a headless host; the board still serves and the address is printed instead
                 opened = False
             if not opened:
                 print("board: no browser could be opened; open the address above yourself")
