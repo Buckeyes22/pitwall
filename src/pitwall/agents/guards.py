@@ -14,18 +14,29 @@ Standard library only, like the rest of ``pitwall.agents``.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
+
+from .evidence import EvidenceStore, GateRunLog
+from .gate_config import parse_gate_config
+from .gates import NoGatesConfigured, run_gates
+from .merge import _commit_env, _common_dir, _rev, ensure_integration, merge_lock
+from .queue_store import QueueStore
+from .run_store import atomic_write_json, utc_now
+from .workspace import RepositoryLock, _run_git
 
 __all__ = [
     "GuardsError",
     "did_not_hold",
     "guard_measures",
     "read_registry",
+    "record_guard",
     "registry_entry",
     "render_registry",
+    "retire_guard",
     "with_entry",
     "with_state",
 ]
@@ -35,6 +46,9 @@ _DEFAULT_PATH = ".pitwall/guards.json"
 _EXPLANATION_LIMIT = 300
 _KINDS = frozenset({"gate", "instruction", "nothing"})
 _STATES = frozenset({"active", "retired"})
+_GUARD_STATE_VERSION = 1
+_GUARD_STEPS = ("commit", "gates")
+_REPORT_NAME = "guard-report.json"
 
 
 class GuardsError(ValueError):
@@ -295,6 +309,71 @@ def render_registry(document: Mapping[str, Any]) -> str:
     return json.dumps(_validate_document(document), indent=2, sort_keys=True) + "\n"
 
 
+def record_guard(env: Mapping[str, str], repo_root: Path, task_id: str) -> None:
+    """Commit one inspection task's validated guard report to the registry.
+
+    The commit is made on the queue's integration branch, under the merge lock,
+    and the ``quick`` gates are run on the new tip with the result recorded as
+    merge-tip evidence. A task already recorded (in any state) is a no-op. The
+    report is read from the queue's task directory, never from a worktree the
+    executor wrote.
+    """
+
+    if not isinstance(task_id, str) or not task_id:
+        raise GuardsError("task id must be a non-empty string")
+    repo = Path(repo_root).resolve()
+    store = QueueStore(env, repo)
+    task = _find_task(store, task_id)
+
+    def change(document: Mapping[str, Any]) -> dict[str, Any] | None:
+        entries = document["guards"]
+        if any(entry["taskId"] == task_id for entry in entries):
+            return None
+        report = _read_guard_report(store, task_id)
+        return with_entry(document, _guard_entry(task, task_id, report))
+
+    _runtime_commit(
+        env,
+        repo,
+        store,
+        state_path=store.directory / f"guard-state-{task_id}.json",
+        key=task_id,
+        message=f"pitwall: record guard {task_id}",
+        change=change,
+    )
+
+
+def retire_guard(env: Mapping[str, str], repo_root: Path, guard_id: str) -> None:
+    """Mark one registry entry retired on the integration branch; keep the entry.
+
+    An unknown id raises :class:`GuardsError` and commits nothing; an entry that
+    is already retired is a no-op.
+    """
+
+    if not isinstance(guard_id, str) or not guard_id:
+        raise GuardsError("guard id must be a non-empty string")
+    repo = Path(repo_root).resolve()
+    store = QueueStore(env, repo)
+
+    def change(document: Mapping[str, Any]) -> dict[str, Any] | None:
+        for entry in document["guards"]:
+            if entry["id"] == guard_id:
+                if entry["state"] == "retired":
+                    return None
+                return with_state(document, guard_id, "retired")
+        raise GuardsError(f"no guard {guard_id!r} in the registry")
+
+    _runtime_commit(
+        env,
+        repo,
+        store,
+        state_path=store.directory / f"guard-retire-state-{guard_id}.json",
+        key=guard_id,
+        message=f"pitwall: retire guard {guard_id}",
+        change=change,
+    )
+
+
 def guard_measures(entry: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Compute a gate guard's measures from gate-run rows; never written back.
 
@@ -397,3 +476,272 @@ def did_not_hold(
                 }
             )
     return report
+
+
+def _find_task(store: QueueStore, task_id: str) -> Mapping[str, Any]:
+    for task in store.read().get("tasks") or []:
+        if isinstance(task, Mapping) and task.get("id") == task_id:
+            return task
+    raise GuardsError(f"no task {task_id!r} in the queue")
+
+
+def _registry_relative(store: QueueStore) -> str:
+    inspection = store.config().get("inspection")
+    if isinstance(inspection, Mapping):
+        value = inspection.get("registryPath", _DEFAULT_PATH)
+    else:
+        value = _DEFAULT_PATH
+    if not isinstance(value, str) or not value.strip():
+        raise GuardsError("inspection.registryPath must be a non-empty string")
+    return value
+
+
+def _read_guard_report(store: QueueStore, task_id: str) -> dict[str, Any]:
+    path = store.directory / "tasks" / task_id / _REPORT_NAME
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise GuardsError(f"missing {_REPORT_NAME} at {path}") from exc
+    except OSError as exc:
+        raise GuardsError(f"cannot read {_REPORT_NAME} {path}: {exc}") from exc
+    try:
+        document = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GuardsError(f"invalid {_REPORT_NAME} {path}: {exc}") from exc
+    if not isinstance(document, Mapping):
+        raise GuardsError(f"invalid {_REPORT_NAME} {path}: not an object")
+
+    kind = document.get("kind")
+    if not isinstance(kind, str) or kind not in _KINDS:
+        raise GuardsError(
+            f"{_REPORT_NAME} kind must be one of {', '.join(sorted(_KINDS))}, got {kind!r}"
+        )
+    explanation = _explanation(document.get("explanation"))
+
+    gate: dict[str, Any] | None = None
+    if kind == "gate":
+        argv = document.get("gateArgv")
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or not all(isinstance(item, str) and item for item in argv)
+        ):
+            raise GuardsError(f"{_REPORT_NAME} gateArgv must be a non-empty array of strings")
+        test = document.get("test")
+        if not isinstance(test, str) or not test.strip() or "\n" in test or "\r" in test:
+            raise GuardsError(f"{_REPORT_NAME} test must be a non-empty test id")
+        gate = {"argv": list(argv), "test": test}
+    return {"kind": kind, "explanation": explanation, "gate": gate}
+
+
+def _guard_entry(
+    task: Mapping[str, Any], task_id: str, report: Mapping[str, Any]
+) -> dict[str, Any]:
+    inspection = task.get("inspection")
+    source = inspection if isinstance(inspection, Mapping) else task
+    class_key = "class" if isinstance(inspection, Mapping) else "failureClass"
+    signature = _optional_text(source.get("signature"), "signature")
+    command = _optional_text(source.get(class_key), "class")
+    area = _optional_text(source.get("area"), "area")
+    title = _text(task.get("title"), "title")
+    gate = report["gate"]
+    return registry_entry(
+        guard_id=f"guard-{task_id}",
+        title=title,
+        explanation=str(report["explanation"]),
+        kind=str(report["kind"]),
+        signature=signature,
+        command=command,
+        area=area,
+        gate=gate if isinstance(gate, Mapping) else None,
+        task_id=task_id,
+        date=utc_now(),
+    )
+
+
+def _new_guard_state(key: str, message: str) -> dict[str, Any]:
+    now = utc_now()
+    return {
+        "schemaVersion": _GUARD_STATE_VERSION,
+        "key": key,
+        "message": message,
+        "steps": {},
+        "commitSha": None,
+        "gateGreen": None,
+        "createdAt": now,
+        "updatedAt": now,
+    }
+
+
+def _read_guard_state(path: Path) -> dict[str, Any] | None:
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise GuardsError(f"cannot read guard state {path}: {exc}") from exc
+    try:
+        document = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GuardsError(f"corrupt guard state {path}: {exc}") from exc
+    if not isinstance(document, dict) or document.get("schemaVersion") != _GUARD_STATE_VERSION:
+        raise GuardsError(f"corrupt guard state {path}: unknown schema version")
+    steps = document.get("steps")
+    if not isinstance(steps, dict) or not all(
+        name in _GUARD_STEPS and value in ("started", "done") for name, value in steps.items()
+    ):
+        raise GuardsError(f"corrupt guard state {path}: bad steps")
+    return document
+
+
+def _write_guard_state(path: Path, state: dict[str, Any]) -> None:
+    state["updatedAt"] = utc_now()
+    atomic_write_json(path, state)
+
+
+def _guard_step_done(state: Mapping[str, Any], step: str) -> bool:
+    steps = state.get("steps")
+    return isinstance(steps, dict) and steps.get(step) == "done"
+
+
+def _begin_guard_step(path: Path, state: dict[str, Any], step: str) -> None:
+    state.setdefault("steps", {})[step] = "started"
+    _write_guard_state(path, state)
+
+
+def _finish_guard_step(path: Path, state: dict[str, Any], step: str, **fields: Any) -> None:
+    state.update(fields)
+    state.setdefault("steps", {})[step] = "done"
+    _write_guard_state(path, state)
+
+
+def _write_registry(worktree: Path, relative_path: str, text: str) -> None:
+    target = _registry_path(worktree, relative_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def _commit_registry(
+    env: Mapping[str, str], worktree: Path, relative_path: str, message: str
+) -> None:
+    with RepositoryLock(env, _common_dir(worktree)):
+        _run_git(["add", "--", relative_path], cwd=worktree, env=_commit_env(env))
+        _run_git(
+            ["commit", "--no-verify", "-m", message],
+            cwd=worktree,
+            env=_commit_env(env),
+        )
+
+
+def _recorded_base_sha(repo: Path, state_directory: Path) -> str | None:
+    """The queue's recorded base from ``run.json``, when it still resolves."""
+
+    try:
+        document = json.loads((state_directory / "run.json").read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError, UnicodeDecodeError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    base_sha = document.get("baseSha")
+    if not isinstance(base_sha, str) or not base_sha:
+        return None
+    return _rev(repo, f"{base_sha}^{{commit}}")
+
+
+def _runtime_commit(
+    env: Mapping[str, str],
+    repo: Path,
+    store: QueueStore,
+    *,
+    state_path: Path,
+    key: str,
+    message: str,
+    change: Callable[[Mapping[str, Any]], dict[str, Any] | None],
+) -> None:
+    """Write one registry change on the integration branch, then gate its tip."""
+
+    state_directory = store.directory
+    config = parse_gate_config(store.config().get("gates"))
+    with merge_lock(state_directory):
+        state = _read_guard_state(state_path)
+        if state is not None and _guard_step_done(state, "gates"):
+            return
+
+        base = _recorded_base_sha(repo, state_directory) or _rev(repo, "HEAD")
+        if base is None:
+            raise GuardsError(f"cannot read HEAD in {repo}")
+        integration = ensure_integration(
+            env,
+            repo,
+            queue_id=state_directory.name[:12],
+            base_sha=base,
+        )
+        worktree = integration.path
+        registry_relative = _registry_relative(store)
+        if state is None:
+            state = _new_guard_state(key, message)
+
+        if not _guard_step_done(state, "commit"):
+            document = read_registry(worktree, registry_relative)
+            updated = change(document)
+            _begin_guard_step(state_path, state, "commit")
+            if updated is not None:
+                _write_registry(worktree, registry_relative, render_registry(updated))
+                _commit_registry(env, worktree, registry_relative, message)
+            _finish_guard_step(
+                state_path,
+                state,
+                "commit",
+                commitSha=_rev(worktree, "HEAD"),
+            )
+
+        if _guard_step_done(state, "gates"):
+            return
+        tip = _rev(worktree, "HEAD")
+        if tip is None:
+            raise GuardsError(f"cannot read HEAD in the integration worktree {worktree}")
+        _begin_guard_step(state_path, state, "gates")
+        evidence = EvidenceStore(state_directory)
+        log = GateRunLog(state_directory)
+        try:
+            result = run_gates(
+                env,
+                worktree=worktree,
+                config=config,
+                kind="quick",
+                store=evidence,
+                log=log,
+                task_id=key,
+                dispatch_id=f"guard:{key}",
+                round=0,
+                slot_dir=state_directory / "gate-slots",
+            )
+        except NoGatesConfigured as exc:
+            raise GuardsError(
+                "no quick gate commands are configured; the guard commit has no gate evidence"
+            ) from exc
+        evidence.append(replace(result.entry, kind="merge-tip"))
+        log.append(
+            {
+                "at": result.entry.at,
+                "taskId": key,
+                "dispatchId": f"guard:{key}",
+                "round": 0,
+                "kind": "merge-tip",
+                "command": None,
+                "error": None,
+                "signature": None,
+                "paths": [],
+                "pathCounts": {},
+                "sha": tip,
+                "green": result.green,
+                "void": False,
+            }
+        )
+        _finish_guard_step(
+            state_path,
+            state,
+            "gates",
+            gateGreen=result.green,
+            tipSha=tip,
+        )
