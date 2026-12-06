@@ -146,6 +146,22 @@ def add_queue_commands(subparsers: Any) -> None:
     guards_retire = guards_commands.add_parser("retire", help="Mark one guard retired.")
     guards_retire.add_argument("guard_id")
 
+    board_parser = commands.add_parser(
+        "board", help="Serve the queue board on the loopback interface."
+    )
+    board_parser.add_argument(
+        "--port", type=int, default=0, help="Port to bind (default: any free port)."
+    )
+    board_parser.add_argument(
+        "--no-browser", action="store_true", dest="no_browser", help="Do not open a browser."
+    )
+    board_parser.add_argument(
+        "--print-key",
+        action="store_true",
+        dest="print_key",
+        help="Print the board key, needed to call the API by hand.",
+    )
+
     register_push_check(commands)
 
     commands.add_parser("doctor", help="Report queue state problems without changing anything.")
@@ -837,6 +853,44 @@ def _handle_guards(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     return 0
 
 
+def _handle_board(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    import webbrowser
+
+    from . import board, board_api
+
+    port = int(args.port)
+    if not 0 <= port <= 65535:
+        raise QueueError(f"invalid port {port}: use a port from 0 to 65535")
+    # Refuse outside a Git repository before binding any socket.
+    QueueStore(env, Path(repo_root))
+    server = board.create_server(
+        board_api.board_routes(env, Path(repo_root)),
+        port=port,
+    )
+    try:
+        print(f"board: {server.address}")
+        if args.no_browser:
+            print("board: browser not opened (--no-browser)")
+        else:
+            try:
+                opened = bool(webbrowser.open(f"{server.address}#key={server.key}"))
+            except Exception:
+                opened = False
+            if not opened:
+                print("board: no browser could be opened; open the address above yourself")
+        if args.print_key:
+            print(f"board key: {server.key}")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.server_close()
+            print("board: stopped")
+            return 0
+        return 0
+    finally:
+        server.server_close()
+
+
 def handle_queue(args: Any, env: Mapping[str, str]) -> int:
     """Run one queue command; the repository is the current working directory."""
 
@@ -873,6 +927,8 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
             return _handle_inspection(args, env, repo_root)
         if command == "guards":
             return _handle_guards(args, env, repo_root)
+        if command == "board":
+            return _handle_board(args, env, repo_root)
         if command == "push-check":
             return run_push_check(args, env, repo_root)
         if command == "doctor":
