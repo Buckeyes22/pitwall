@@ -341,6 +341,50 @@ def test_provider_is_only_asked_for_whitelisted_names() -> None:
     assert set(asked) <= whitelist
 
 
+def test_favicon_is_204_without_a_key_and_nothing_else_is_served() -> None:
+    asked: list[str] = []
+
+    def recording_assets(name: str) -> bytes:
+        asked.append(name)
+        return b"x"
+
+    with _running(assets=recording_assets) as server:
+        port = server.server_address[1]
+        status, headers, parsed = _request(server, "GET", "/favicon.ico")
+        raw_status, raw_body = _raw(
+            port,
+            (
+                f"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            ).encode("ascii"),
+        )
+        variants = {
+            "/favicon.ico/": _request(server, "GET", "/favicon.ico/"),
+            "/favicon.ico?x=1": _request(server, "GET", "/favicon.ico?x=1"),
+            "/FAVICON.ICO": _request(server, "GET", "/FAVICON.ICO"),
+        }
+        methods = {
+            "POST": _request(server, "POST", "/favicon.ico"),
+            "HEAD": _request(server, "HEAD", "/favicon.ico"),
+            "DELETE": _request(server, "DELETE", "/favicon.ico"),
+        }
+    assert status == 204
+    assert parsed == {}
+    assert headers["cache-control"] == "no-store"
+    assert headers["x-content-type-options"] == "nosniff"
+    assert raw_status == 204
+    assert raw_body == b""
+    for path, response in variants.items():
+        assert _status(response) == 404, path
+        assert response[2] == {"error": "not found"}, path
+    for method, response in methods.items():
+        assert _status(response) == 404, method
+        if method != "HEAD":
+            assert response[2] == {"error": "not found"}, method
+    # A HEAD reply carries the 404 headers but, by protocol, no body.
+    assert methods["HEAD"][1]["content-type"].startswith("application/json")
+    assert asked == [], "the favicon was requested from the asset provider"
+
+
 def test_board_asset_accepts_only_the_three_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

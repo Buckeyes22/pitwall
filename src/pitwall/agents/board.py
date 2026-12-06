@@ -25,6 +25,7 @@ Routes = dict[tuple[str, str], Handler]
 """A handler per ``(METHOD, path)`` pair, such as ``("GET", "/api/queue")``."""
 
 _MAX_BODY = 65_536
+_FAVICON = "/favicon.ico"
 _ASSET_NAMES = frozenset({"index.html", "board.css", "board.js"})
 _CONTENT_TYPES = {
     "index.html": "text/html; charset=utf-8",
@@ -193,6 +194,14 @@ class _BoardHandler(BaseHTTPRequestHandler):
         return parsed
 
     def _handle_static(self, method: str, path: str) -> None:
+        if method == "GET" and path == _FAVICON:
+            # The page declares no icon, so browsers probe this path; answer with an
+            # empty response instead of a 404 console error. It is not an asset.
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            return
         name = "index.html" if path == "/" else path[1:]
         if method != "GET" or name not in _ASSET_NAMES:
             self._send_json(404, {"error": "not found"})

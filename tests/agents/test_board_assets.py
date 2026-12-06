@@ -117,11 +117,10 @@ def test_every_queue_state_has_a_column() -> None:
     assert extra == [], f"columns list states the queue does not use: {extra}"
 
 
-def test_page_declares_an_inline_icon() -> None:
+def test_page_has_no_data_url_blocked_by_the_csp() -> None:
     page = _asset("index.html")
-    assert '<link rel="icon" href="data:,">' in page
-    icon = re.search(r'<link rel="icon"[^>]*>', page)
-    assert icon and "http" not in icon.group(0)
+    assert "data:" not in page, "the page uses a data: URL the CSP blocks"
+    assert '<link rel="icon"' not in page, "the page declares a favicon link"
 
 
 def test_graph_uses_arrow_markers_and_curved_edges() -> None:
