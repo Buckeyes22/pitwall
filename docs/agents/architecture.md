@@ -4,7 +4,7 @@ This document defines the compatibility and ownership boundaries for the local A
 
 ## Product boundary
 
-The project remains a local plugin and command-line transport layer. It does not run a daemon, web UI, SQLite service, tmux control plane, mobile client, or persistent agent-team service. The shared runtime adds bounded process supervision, local run artifacts, non-destructive diagnostics, opt-in worktrees, and a foreground JSON dependency scheduler to the existing one-shot shims.
+The project remains a local plugin and command-line transport layer. It does not run a daemon, web UI, SQLite service, tmux control plane, mobile client, or persistent agent-team service. The shared runtime adds bounded process supervision, local run artifacts, non-destructive diagnostics, opt-in worktrees, and a foreground JSON dependency scheduler to the existing one-shot shims. Stage 1 verified delivery adds no daemon either: delivery commits, gate runs, evidence, merge, and land all execute in the foreground on the calling process.
 
 `pitwall agents install` writes sixteen public shell entrypoints under `~/.claude/scripts/`: fifteen provider shims plus the route shim. Each is a two-line wrapper, `exec pitwall agents _shim <harness> "$@"`:
 
@@ -52,6 +52,7 @@ Python 3.14 pitwall agents runtime
   ├── child process supervision
   ├── legacy ledger append
   ├── structured run artifacts
+  ├── delivery commits, gates, evidence, and merge
   └── fail-open lifecycle events/hooks
 ```
 
@@ -103,6 +104,10 @@ Runtime lifecycle hooks receive versioned JSON on stdin, execute without a shell
 ## Worktrees, discovery, and workflows
 
 The runtime adds opt-in isolated worktrees, the local doctor, explicit discovery, and a foreground, host-neutral dependency scheduler on top of the run store. Workflow state is atomically persisted under the same private state root; every attempt is still an ordinary dispatch with workflow/task/attempt lineage. The runner adds no daemon or database. Claude's native Workflow remains authoritative for Claude-hosted DAGs, and self-declared `--host` validation is advisory while Claude tripwire hooks remain the enforcement layer.
+
+## Verified delivery
+
+Stage 1 extends a workflow task that declares `gates` or `merge`: the runtime makes the delivery commit, runs the maintainer's gate commands in the task worktree, writes commit-bound evidence under the private state root, loops bounded fix rounds, and merges onto an integration branch `pitwall-queue/<workflow-id>` under a merge lock. `runs land` fast-forwards the base branch only after gating the integration tip, and a serial per-task merge state file makes an interrupted merge resumable. No runtime path calls `git push`; the executor push guard is a guard, not a boundary, because executors run as the maintainer's OS user. The evidence store is likewise protected against mistakes and casual forgery, not against a hostile process with the same account. See [verified delivery](delivery.md).
 
 ## Clean-room constraint
 

@@ -45,6 +45,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (it was `muse-spark-1.3`). The Claude routing
   skill gains a Muse Code section.
 
+- Workflow tasks can opt into verified delivery: after the executor exits, the runtime commits
+  the isolated worktree (tracked, untracked, renamed, deleted, and binary files, with ignored files
+  kept out) and runs the configured `quick` gate commands on that exact commit. A task with no
+  changes records nothing delivered and runs no gates. See `docs/agents/delivery.md`.
+
+- Gate runs write commit-bound evidence under the private state root: `quick`, `full`, and
+  `merge-tip` entries bind to the commit sha and gate-configuration hash, the newest entry for a
+  sha and kind decides, and the capped store is guarded against a command rewriting it mid-run. An
+  uncapped gate-run log keeps the signature and paths; a corrupt store stops with its path instead
+  of being repaired. Executors also receive a push guard that points `core.hooksPath` at a
+  queue-owned `pre-push` hook; it is a guard against mistakes, not a security boundary.
+
+- A red gate starts bounded fix rounds. Each round is a new dispatch that adopts the task's
+  existing worktree and branch, receives the failing command's output, uses the task route or an
+  optional stronger `fixRoute`, and ends in a new delivery commit and gate run. Exhausted rounds end
+  `verification_failed` and block dependents.
+
+- A task with `merge` is merged serially onto `pitwall-queue/<id>`, an integration branch created
+  from a base commit pinned at run start. Every merge requires green delivery evidence for the
+  current gate configuration, uses `--no-ff`, gates the new tip, and marks the task merged only when
+  the integration tip contains its delivery commit. Per-task merge state makes `runs merge --resume`
+  continue an interrupted merge without a second merge commit.
+
+- `pitwall agents runs deliver`, `runs merge`, `runs land`, and `runs evidence` expose the delivery
+  steps on a single run. `land` is the only step that fast-forwards the base branch; a moved base is
+  merged into the integration branch and gated first, and a red base blocks further merges until it
+  is repaired. Nothing in the runtime pushes.
+
+- Workflow task definitions gain optional `gates`, `merge`, `fixRoute`, and `maxFixRounds` keys plus
+  `defaults.gates` and `defaults.maxFixRounds`. Tasks with `gates` or `merge` fold their `verify`
+  commands into the gate commands; documents without the keys validate and behave exactly as today,
+  and no existing state changes meaning.
+
 ### Changed
 
 - Unflagged shims enable ask support only while the launching Claude session has a fresh monitor

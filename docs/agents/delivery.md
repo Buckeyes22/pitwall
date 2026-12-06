@@ -1,0 +1,288 @@
+# Verified delivery, gates, and merge
+
+Stage 1 adds the delivery half to isolated workflow tasks: the runtime turns a
+finished worktree into a commit, checks that exact commit with the maintainer's
+own gate commands, repeats with fix rounds when a gate is red, and merges the
+result onto a per-run integration branch that only `runs land` moves onto the
+base branch. It is still a foreground runtime with no daemon, database, or new
+dependency, and nothing here calls `git push`.
+
+A task opts into this path when it declares `gates` or `merge` (see
+[Workflow keys](#workflow-keys)). A task with neither keeps today's
+verification path and its `verify` commands unchanged. The same mechanism is
+what a queue reuses later; this page documents only the Stage 1 surface.
+
+## Commands
+
+```bash
+pitwall agents runs deliver <dispatch-id>
+pitwall agents runs merge <dispatch-id> [--resume] [--queue-id ID]
+pitwall agents runs land [--queue-id ID]
+pitwall agents runs evidence <sha>
+```
+
+`deliver` commits the dispatch worktree and runs its `quick` gates, then prints
+`sha=<commit> gates=green|red`. `merge` merges the delivered dispatch onto the
+run's integration branch and prints `status=<status> tip=<sha>`. `land`
+fast-forwards the base branch and prints `status=<status> base=<sha>`.
+`evidence` prints the recorded entries for one commit.
+
+Exit codes are `0` success, `1` red or refused, and `2` usage. A bare
+`merge`, `land`, or `evidence` that cannot find what it needs exits `1` or `2`
+with a message rather than guessing. `deliver`, `merge`, and `land` read their
+gate configuration from the per-repository queue state (`config.json`); a
+workflow run reads `defaults.gates` and the task's `gates` from the workflow
+document instead. There is no gate configuration in `pitwall.toml` and none is
+read from a task worktree.
+
+## Delivery commit
+
+After the executor exits, the runtime calls `deliver` on the dispatch's owned
+worktree:
+
+- It runs `git add -A`, so tracked, untracked, renamed, deleted, and binary
+  files are captured while `.gitignore` keeps ignored files out.
+- If anything is staged it adds one commit with the fixed author
+  `pitwall-queue <queue@pitwall.invalid>`, the message
+  `pitwall: deliver <dispatch-id>`, and `--no-verify`. The executor's own
+  commits are kept and the delivery commit sits on top of them.
+- If the worktree holds nothing beyond its recorded base, it reports
+  `sha=none` ("nothing delivered"); no gate runs and nothing is merged.
+- A second call with no new changes is idempotent: it adds no commit and
+  returns the same `HEAD`.
+
+The commit lands on the task branch `pitwall-agents/<dispatch-id>`, and the
+changed paths are recorded relative to the recorded base. The delivery commit
+sha is what evidence binds to and what a merge must contain.
+
+## Gates
+
+Gate configuration is an immutable snapshot validated by `parse_gate_config`:
+
+| Key | Meaning |
+| --- | --- |
+| `quick` | argv arrays run on every delivery and every merge tip |
+| `full` | argv arrays run on the base or integration tip when `baseGate` is on |
+| `setup` | argv arrays run before the gates on a fresh checkout that lacks a virtual environment or packages |
+| `slots` | how many gate runs may execute at once for the repository (default 1) |
+| `baseGate` | run `full` on the integration tip after a merge |
+| `timeoutSeconds` | per-command timeout (default 600) |
+
+Every command is an argv array executed directly, never a shell string. A task
+may append extra commands to `quick`; it can never remove or reorder the
+configured ones. A write task with `merge` and no configured gate commands is
+refused instead of merged unchecked.
+
+The runtime runs the gates itself, in the task worktree, after the executor has
+exited, and always stops at the first failing command. A command that does not
+exist records red with exit `127`; a command that runs past its timeout records
+red with exit `124`. Missing commands and timeouts are results, not exceptions.
+Gate runs share machine resources, so a per-repository slot directory
+(`gate-slots/`) serializes them; the default is one run at a time while
+executors keep running in parallel.
+
+`setup` commands are supported by the gate runner for a fresh checkout that
+lacks a virtual environment or packages. They run only when a caller requests
+setup before the gates; the Stage 1 workflow and merge paths do not request
+it, so configured `setup` commands are not exercised by those paths yet. When
+they do run, a failing `setup` command stops the run before the gates, so it
+cannot be hidden by a later green gate.
+
+## Evidence
+
+Each run appends one entry to the per-repository `gate-evidence.json` under the
+queue state directory. An entry carries:
+
+- `sha` — `HEAD` at the start of the run; a run is void if `HEAD` moves.
+- `clean` — no uncommitted tracked change at the start.
+- `kind` — `quick`, `full`, or `merge-tip` (a `quick` run on a new integration
+  tip after a merge).
+- `commands` — argv, exit code, wall time, byte counts, and truncated output.
+- `setupHash` — a hash of the gate command snapshot; a changed configuration
+  needs a new run and cannot reuse old evidence.
+- `writer` — always `orchestrator`.
+- `taskId`, `dispatchId`, `round` — which task, dispatch, and fix round made
+  the commit.
+- `at`, `changedPaths` — UTC time and the paths the delivery changed.
+- `green`, `tampered` — the verdict and whether the store was modified during
+  the run.
+
+The newest entry for a sha and kind decides, so a later red run beats an
+earlier green one. The store is append-only and capped at 200 entries; the
+oldest entries are dropped first. Every entry is validated on read, and a
+corrupt store raises with its path instead of being repaired.
+
+The store is guarded against a command that rewrites it mid-run. The runtime
+compares the store before and after the gate commands; if a command changed it,
+the runtime restores the prior text and records the run red with
+`tampered: true`. A dirty tree at the start records `clean: false` and is not
+green, and a run whose `HEAD` moved is void and not green.
+
+Each run also appends one small row to the uncapped `gate-runs.jsonl` beside
+the store: `at`, `taskId`, `dispatchId`, `round`, `kind`, the failing command's
+name and normalized first error line (or none when green), a failure signature,
+the top-level changed paths, the sha, `green`, and `void`. It holds no output.
+The log has a rotation helper that moves rows older than 400 days to
+`gate-runs.archive.jsonl`; nothing in the Stage 1 path calls it yet. Failure
+signatures are normalized and redact secrets before they are stored.
+
+### Limits of the evidence guard
+
+The evidence store guards against claims and casual forgery; it is not a
+security boundary. Executors run as the maintainer's OS user and can write any
+file that user can, so a hostile process can rewrite the store, the gate-run
+log, the merge state, or the queue file. The before-and-after comparison and
+validation on read catch mistakes and ordinary tampering, not an attacker who
+already has the maintainer's account. A real boundary needs credentials the
+executor does not hold, or branch protection on the remote. Gate commands
+themselves are the maintainer's own commands from configuration; the runtime
+never runs a command taken from executor output.
+
+## Fix rounds
+
+A red gate starts a fix round instead of failing immediately:
+
+- A new dispatch gets its own dispatch id, so run records stay one per
+  dispatch, and adopts the task's existing worktree and branch under the
+  repository lock. The branch keeps the name of the task's first dispatch.
+- The round's prompt carries the failing command's output.
+- The fix route defaults to the task's route and can be set to a stronger one
+  with `fixRoute`.
+- Each round ends in a new delivery commit and a new gate run, and its verdict
+  is recorded in the task's `gateRounds` with the round, dispatch id, green
+  flag, evidence path, and exit codes.
+
+Rounds are bounded by `maxFixRounds` (default 3) in a workflow. When the
+rounds are exhausted the task ends `verification_failed`; dependents become
+`blocked`, as an upstream failure always has. Timeout and transport retry
+behavior is unchanged. Only exit codes and paths go into state, not gate
+output.
+
+## Integration branch and serial merge
+
+A run that uses `merge` pins its base commit when it starts and creates the
+integration branch `pitwall-queue/<workflow-id>` from it in a runtime-owned
+worktree under `state_root/integration/<workflow-id>`. The source checkout is
+never touched, so the maintainer's uncommitted edits there do not leak in and
+do not make the run dirty.
+
+Every write task starts from the integration tip current when it starts, so a
+dependent task sees its dependencies' merged files. Independent write tasks
+also branch from the current tip. A read-only dependency is ready when it has
+`succeeded`, as today.
+
+Only the runtime merges, one task at a time per run, under `merge.lock`. A
+merge:
+
+1. Refuses if git already has a merge, rebase, cherry-pick, or revert in
+   progress, and refuses if an unfinished merge state exists without
+   `--resume`.
+2. Requires a green `quick` evidence entry for the delivery sha bound to the
+   current `setupHash`; an empty gate configuration is refused.
+3. Merges the task branch with `--no-ff`, so each task is one first-parent
+   merge commit.
+4. Runs `quick` on the new tip and records `merge-tip` evidence.
+5. Marks the task merged only when the integration tip contains the delivery
+   commit.
+
+A conflict aborts cleanly and reports `conflict`; the integration tree is left
+clean and the task goes back for a fix round that merges the integration tip
+into the task branch. A red merge tip reports `red` and marks nothing merged.
+The task is never marked merged when its tip is not in the integration branch.
+
+Every step (`lock`, `precheck`, `merge`, `gates`, `verify`) is written to
+`merge-state-<task_id>.json` before and after it runs. `runs merge --resume`
+continues a merge a crash cut off without creating a second merge commit, and
+refuses state that belongs to another task, branch, or setup hash.
+
+## Base health and land
+
+When `baseGate` is enabled, `full` runs on the integration tip after a merge. A
+red tip records base health red in `base-health.json`, and further merges are
+refused unless the record names the merging task as its fix task; the
+maintainer can otherwise clear the record. A corrupt health file is treated as
+red (fail-closed), so a damaged file blocks merges rather than letting them
+through unchecked.
+
+`runs land` is the only step that moves the base branch:
+
+- The checkout must be on the base branch, clean, and free of an in-progress
+  merge; a detached `HEAD` is a usage error.
+- If the base has not moved, the runtime fast-forwards it to the gated
+  integration tip.
+- If the base has moved, the runtime first merges the base into the
+  integration branch under the merge lock and gates the result, then
+  fast-forwards. Both the maintainer's commit and the run's work remain.
+- A conflict or a red tip leaves the base untouched; a red tip made by merging
+  a moved base resets the integration branch first.
+- After a successful land the integration branch and its worktree are removed.
+  The next merge creates a new integration branch from the new base.
+
+Nothing in `land` pushes; the base branch is the only ref outside
+`pitwall-queue/*` that moves.
+
+## Push guard
+
+Nothing in the runtime calls `git push`, and executors are told not to push. As
+a guard against mistakes, the runtime adds `GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_n`, and `GIT_CONFIG_VALUE_n` to the executor environment so
+`core.hooksPath` points at a private queue-owned directory whose executable
+`pre-push` hook prints a refusal and exits 1. Existing `GIT_CONFIG_COUNT`
+pairs are preserved; the hook is appended at the next index rather than
+replacing them. No repository configuration is changed.
+
+This is a guard, not a boundary. `git push --no-verify` or unsetting the
+variables gets past it, and the executor holds the maintainer's credentials. A
+real boundary needs credentials the executor does not have, or branch
+protection on the remote.
+
+## Workflow keys
+
+Task definitions gain four optional keys:
+
+```json
+{
+  "defaults": {
+    "gates": {
+      "quick": [["uv", "run", "pytest", "-q"]],
+      "full": [["uv", "run", "pytest", "-q", "-m", "not slow"]],
+      "baseGate": false,
+      "slots": 1,
+      "timeoutSeconds": 600
+    },
+    "maxFixRounds": 3
+  },
+  "tasks": {
+    "change": {
+      "mode": "write",
+      "workspace": "isolated",
+      "merge": true,
+      "gates": [["git", "diff", "--check"]],
+      "fixRoute": {"provider": "codex", "model": "example-stronger-model"},
+      "maxFixRounds": 2
+    }
+  }
+}
+```
+
+- `gates` (task or defaults) appends argv arrays to `quick`, or carries the
+  full `GateConfig` object in `defaults`.
+- `merge` (task) enables the integration path; it requires write mode and an
+  isolated or `auto` workspace.
+- `fixRoute` (task) is validated like `route`.
+- `maxFixRounds` (task or defaults) is a non-negative integer, default 3.
+
+Documents without these keys validate and behave exactly as today; the keys
+are additive and the `schemaVersion` does not change. A task with either
+`gates` or `merge` has its `verify` commands folded into its extra `quick`
+gates, so there is one check mechanism and one evidence trail. The task's
+state gains `deliverySha`, `gateRounds`, and `mergeState`.
+
+States keep their meanings. `merged` is added to the terminal-success states
+for tasks with `merge` only; exhausted fix rounds end in the existing
+`verification_failed`, and `blocked` still means an upstream task failed. The
+runner adds no daemon or database, and this path changes no existing workflow's
+behavior when the new keys are absent.
+
+See [host-neutral workflows](workflows.md) for scheduling and resume, and
+[isolated worktree dispatch](worktree-dispatch.md) for worktree ownership.
