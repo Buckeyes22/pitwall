@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .base_pin import pinned_base_branch
-from .landing import BaseHealth, BaseHealthError
+from .landing import BaseHealth, BaseHealthError, _remote_name
 from .merge import integration_branch_name
 from .queue_store import QueueStore, queue_directory
 from .workspace import _run_git
@@ -73,16 +73,6 @@ def _branch_name(env: Mapping[str, str], repo: Path) -> str:
     text = _git(env, repo, "rev-parse", "--abbrev-ref", "HEAD")
     name = text.strip() if text is not None else ""
     return name or "HEAD"
-
-
-def _remote_name(env: Mapping[str, str], repo: Path, base_branch: str) -> str:
-    """The base branch's configured upstream remote, defaulting to ``origin``."""
-
-    text = _git(env, repo, "config", "--get", f"branch.{base_branch}.remote")
-    remote = text.strip() if text is not None else ""
-    if not remote or remote == ".":
-        return "origin"
-    return remote
 
 
 def _merge_commits(env: Mapping[str, str], repo: Path, revision_range: str) -> list[dict[str, Any]]:
@@ -217,8 +207,8 @@ def push_verdict(
 
     base_ref = f"refs/heads/{base_branch}"
     remote = _remote_name(env, repo, base_branch)
-    tracking_ref = f"refs/remotes/{remote}/{base_branch}"
-    tracking = _rev(env, repo, tracking_ref)
+    tracking_ref = "" if remote is None else f"refs/remotes/{remote}/{base_branch}"
+    tracking = _rev(env, repo, tracking_ref) if tracking_ref else None
     now_at = _parse_now(now)
 
     details: list[str] = []

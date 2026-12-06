@@ -26,7 +26,7 @@ from .queue_store import queue_directory
 from .run_store import atomic_write_json, state_root, utc_now
 from .workspace import RepositoryLock, _run_git
 
-__all__ = ["BaseHealth", "BaseHealthError", "LandOutcome", "land"]
+__all__ = ["BaseHealth", "BaseHealthError", "LandOutcome", "land", "upstream_position"]
 
 _SCHEMA_VERSION = 1
 _HEALTH_FILE = "base-health.json"
@@ -123,6 +123,52 @@ class LandOutcome:
 
 def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
+
+
+def _remote_name(env: Mapping[str, str], repo: Path, base_branch: str) -> str | None:
+    """The base branch's configured upstream remote; ``None`` means no upstream."""
+
+    result = _run_git(
+        ["config", "--get", f"branch.{base_branch}.remote"], cwd=repo, env=env, check=False
+    )
+    remote = _decode(result.stdout).strip() if result.returncode == 0 else ""
+    if remote == ".":
+        return None
+    return remote or "origin"
+
+
+def upstream_position(
+    env: Mapping[str, str], repo: Path, base_branch: str
+) -> tuple[str, int, int] | None:
+    """How the base stands against its upstream, as of the last fetch.
+
+    Returns ``(tracking_ref_short_name, ahead, behind)`` or ``None`` when there
+    is no upstream to compare with: no configured remote (``.``), a remote that
+    was never fetched, or a base branch with no tracking ref. Nothing is fetched
+    and nothing touches the network.
+    """
+
+    remote = _remote_name(env, repo, base_branch)
+    if remote is None:
+        return None
+    tracking_ref = f"refs/remotes/{remote}/{base_branch}"
+    exists = _run_git(["rev-parse", "--verify", "--quiet", tracking_ref], cwd=repo, check=False)
+    if exists.returncode != 0:
+        return None
+    result = _run_git(
+        ["rev-list", "--left-right", "--count", f"{base_branch}...{tracking_ref}"],
+        cwd=repo,
+        env=env,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    parts = _decode(result.stdout).split()
+    try:
+        ahead, behind = int(parts[0]), int(parts[1])
+    except IndexError, ValueError:
+        return None
+    return (f"{remote}/{base_branch}", ahead, behind)
 
 
 def _tail(result: Any) -> str:
@@ -296,6 +342,22 @@ def _land_locked(
     marker = _merge_in_progress(repo)
     if marker is not None:
         return LandOutcome("refused", base_tip, _in_progress_detail(repo, marker))
+    position = upstream_position(env, repo, base_branch)
+    if position is not None:
+        upstream, ahead, behind = position
+        if behind > 0:
+            if ahead == 0:
+                detail = (
+                    f"base '{base_branch}' is {behind} commit(s) behind '{upstream}' "
+                    "as of your last fetch; pull first, then land"
+                )
+            else:
+                detail = (
+                    f"base '{base_branch}' has diverged from '{upstream}' "
+                    f"({ahead} ahead, {behind} behind) as of your last fetch; "
+                    "pull or rebase first, then land"
+                )
+            return LandOutcome("refused", base_tip, detail)
     if base_tip is None:
         return LandOutcome("refused", None, f"base branch {base_branch!r} has no commit")
 

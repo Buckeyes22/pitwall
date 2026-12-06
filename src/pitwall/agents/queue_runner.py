@@ -15,6 +15,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -26,7 +27,7 @@ from typing import Any
 from .decisions import park, record_inspection_guard
 from .evidence import GateRunLog
 from .gates import NoGatesConfigured
-from .landing import BaseHealth
+from .landing import BaseHealth, upstream_position
 from .merge import ensure_integration, integration_branch_name
 from .queue_store import QUEUE_STATES, QueueError, QueueStore, queue_directory
 from .registry import load_registry
@@ -468,16 +469,41 @@ def _attach_base(
     )
     if base_sha is None or not exists or run_document.get("queueId") != queue_id:
         base_sha = _head_sha(repo_root)
+        base_branch = _branch_name(repo_root)
         atomic_write_json(
             store.directory / "run.json",
             {
                 "queueId": queue_id,
                 "baseSha": base_sha,
-                "baseBranch": _branch_name(repo_root),
+                "baseBranch": base_branch,
             },
         )
+        _warn_base_behind_upstream(env, repo_root, base_branch)
     controller.set_base(base_sha)
     ensure_integration(env, repo_root, queue_id=queue_id, base_sha=base_sha)
+
+
+def _warn_base_behind_upstream(env: Mapping[str, str], repo_root: Path, base_branch: str) -> None:
+    """Warn on the first pin when the local base is behind its upstream.
+
+    Advisory only: the queue never fetches or pushes, so it builds on the local
+    base. Any failure of the check is swallowed and the pin continues.
+    """
+
+    try:
+        position = upstream_position(env, repo_root, base_branch)
+    except Exception:  # reason: advisory only; a failed check must never stop the queue
+        return
+    if position is None:
+        return
+    upstream, _ahead, behind = position
+    if behind <= 0:
+        return
+    print(
+        f"pitwall agents: warning: base '{base_branch}' is {behind} commit(s) behind "
+        f"'{upstream}' as of your last fetch; the queue will build on the local base",
+        file=sys.stderr,
+    )
 
 
 def _run_git_quiet(repo_root: Path, argv: list[str]) -> int:
