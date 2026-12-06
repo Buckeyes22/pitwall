@@ -18,12 +18,12 @@ import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .evidence import GateRunLog
 from .gate_config import GateConfigError, parse_gate_config
 from .queue_store import QueueStore
-from .run_store import atomic_write_bytes, atomic_write_json, ensure_private_directory
+from .run_store import atomic_write_bytes, atomic_write_json, ensure_private_directory, utc_now
 
 __all__ = [
     "ChecksError",
@@ -34,6 +34,7 @@ __all__ = [
     "restore",
     "scan_project",
     "set_hidden",
+    "suggestion_detail",
     "write_report",
 ]
 
@@ -41,6 +42,13 @@ _SCHEMA_VERSION = 1
 _STATE_NAME = "checks-state.json"
 _REPORT_NAME = "checks-report.json"
 _FILE_MODE = 0o600
+
+_DEFAULT_REGISTRY = ".pitwall/guards.json"
+_DEFAULT_WINDOW_DAYS = 30
+_REPEATED_STATES = frozenset({"proposed", "pending", "held"})
+_GUARD_ITEM_PREFIX = "guard-did-not-hold:"
+_REGISTRY_CORRUPT_KEY = "guards-registry-corrupt"
+_PRIORITY_RANK = {"important": 0, "useful": 1, "optional": 2}
 
 # key -> (priority, title, why, next)
 _CATALOGUE: dict[str, tuple[str, str, str, str]] = {
@@ -453,8 +461,20 @@ def _suggestion(key: str) -> dict[str, Any]:
 
 
 def _ordered(suggestions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    by_key = {str(item["key"]): dict(item) for item in suggestions}
-    return [by_key[key] for key in _CATALOGUE_ORDER if key in by_key]
+    by_key: dict[str, dict[str, Any]] = {}
+    for item in suggestions:
+        by_key.setdefault(str(item["key"]), dict(item))
+    positions = {key: index for index, key in enumerate(_CATALOGUE_ORDER)}
+
+    def order(key: str) -> tuple[int, int]:
+        priority = by_key[key].get("priority")
+        rank = _PRIORITY_RANK.get(priority) if isinstance(priority, str) else None
+        return (
+            rank if rank is not None else len(_PRIORITY_RANK),
+            positions.get(key, len(positions)),
+        )
+
+    return [by_key[key] for key in sorted(by_key, key=order)]
 
 
 def scan_project(repo_root: Path) -> dict[str, Any]:
@@ -647,6 +667,92 @@ def _gate_suggestions(config: Mapping[str, Any], directory: Path) -> list[dict[s
     return suggestions
 
 
+def _repeated_tasks(store: QueueStore) -> list[dict[str, Any]]:
+    """Inspection tasks still waiting in proposed, pending or held."""
+
+    repeated: list[dict[str, Any]] = []
+    for task in store.read().get("tasks") or []:
+        if not isinstance(task, Mapping):
+            continue
+        if task.get("source") != "inspection" or task.get("state") not in _REPEATED_STATES:
+            continue
+        repeated.append(
+            {
+                "taskId": task.get("id"),
+                "title": task.get("title"),
+                "state": task.get("state"),
+                "source": task.get("source"),
+            }
+        )
+    return repeated
+
+
+def _inspection_config(store: QueueStore) -> Mapping[str, Any]:
+    section = store.config().get("inspection")
+    return section if isinstance(section, Mapping) else {}
+
+
+def _registry_path(config: Mapping[str, Any]) -> str:
+    value = config.get("registryPath", _DEFAULT_REGISTRY)
+    if not isinstance(value, str) or not value.strip():
+        return _DEFAULT_REGISTRY
+    return value
+
+
+def _window_days(config: Mapping[str, Any]) -> int:
+    value = config.get("windowDays", _DEFAULT_WINDOW_DAYS)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return _DEFAULT_WINDOW_DAYS
+    return value
+
+
+def _registry_corrupt_suggestion(exc: Exception) -> dict[str, Any]:
+    """One important item for a registry the guards module refused to repair."""
+
+    message = str(exc)
+    _, _, hint = message.partition("; ")
+    if not hint:
+        hint = "Restore the registry from version control, then scan again."
+    return {
+        "key": _REGISTRY_CORRUPT_KEY,
+        "priority": "important",
+        "title": "The guard registry is corrupt",
+        "why": message,
+        "next": hint,
+    }
+
+
+def _guard_suggestions(store: QueueStore) -> list[dict[str, Any]]:
+    """Report each guard that did not hold; nothing is retired or changed here."""
+
+    from .guards import GuardsError, did_not_hold, read_registry
+    from .inspection import incidents
+
+    config = _inspection_config(store)
+    try:
+        registry = read_registry(store.repo_root, _registry_path(config))
+    except GuardsError as exc:
+        return [_registry_corrupt_suggestion(exc)]
+    rows = list(GateRunLog(store.directory).rows())
+    found = incidents(rows, now=utc_now(), window_days=_window_days(config))
+    suggestions: list[dict[str, Any]] = []
+    for entry in did_not_hold(registry["guards"], cast(Any, found)):
+        suggestions.append(
+            {
+                "key": f"{_GUARD_ITEM_PREFIX}{entry['guardId']}",
+                "priority": "important",
+                "title": f"A guard did not hold: {entry['title']}",
+                "why": (
+                    f"{entry['incidents']} matching failure(s) returned after this guard was added."
+                ),
+                "next": (
+                    "Open the guard with `queue guards`, then retire it or ask for a stronger one."
+                ),
+            }
+        )
+    return suggestions
+
+
 def build_report(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
     """The scanner's view plus the queue's gates, gate runs and dismissals."""
 
@@ -655,8 +761,11 @@ def build_report(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
     suggestions = list(scanned["suggestions"])
     dismissed: set[str] = set()
     hidden = False
+    repeated: list[dict[str, Any]] | None = None
     if store.path.is_file():
+        repeated = _repeated_tasks(store)
         suggestions.extend(_gate_suggestions(store.config(), store.directory))
+        suggestions.extend(_guard_suggestions(store))
         state = _read_state(store)
         dismissed = set(state["dismissed"])
         hidden = state["hidden"]
@@ -664,12 +773,15 @@ def build_report(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
     for item in _ordered(suggestions):
         item["dismissed"] = item["key"] in dismissed
         report_items.append(item)
-    return {
+    report: dict[str, Any] = {
         "schemaVersion": _SCHEMA_VERSION,
         "existing": scanned["existing"],
         "suggestions": report_items,
         "hidden": hidden,
     }
+    if repeated is not None:
+        report["repeated"] = repeated
+    return report
 
 
 def write_report(env: Mapping[str, str], repo_root: Path, report: Mapping[str, Any]) -> Path | None:
@@ -779,15 +891,29 @@ def apply_gates(env: Mapping[str, str], repo_root: Path, proposal: Mapping[str, 
     store.set_config("gates", merged)
 
 
-def _known_key(key: str) -> None:
-    if key not in _CATALOGUE:
-        raise ChecksError(f"unknown suggestion {key!r}")
+def _dynamic_key(key: str) -> bool:
+    """Whether *key* is shaped like one build_report adds from the guard registry."""
+
+    return key == _REGISTRY_CORRUPT_KEY or key.startswith(_GUARD_ITEM_PREFIX)
+
+
+def _current_suggestions(env: Mapping[str, str], repo_root: Path) -> dict[str, dict[str, Any]]:
+    report = build_report(env, repo_root)
+    return {str(item["key"]): item for item in report["suggestions"]}
+
+
+def _known_key(env: Mapping[str, str], repo_root: Path, key: str) -> None:
+    if key in _CATALOGUE:
+        return
+    if _dynamic_key(key) and key in _current_suggestions(env, repo_root):
+        return
+    raise ChecksError(f"unknown suggestion {key!r}")
 
 
 def dismiss(env: Mapping[str, str], repo_root: Path, key: str) -> None:
     """Set a suggestion aside; it stays dismissed across scans."""
 
-    _known_key(key)
+    _known_key(env, repo_root, key)
     store = QueueStore(env, Path(repo_root))
     _require_queue(store)
     with _queue_locked(store):
@@ -800,7 +926,7 @@ def dismiss(env: Mapping[str, str], repo_root: Path, key: str) -> None:
 def restore(env: Mapping[str, str], repo_root: Path, key: str) -> None:
     """Bring a dismissed suggestion back."""
 
-    _known_key(key)
+    _known_key(env, repo_root, key)
     store = QueueStore(env, Path(repo_root))
     _require_queue(store)
     with _queue_locked(store):
@@ -808,6 +934,23 @@ def restore(env: Mapping[str, str], repo_root: Path, key: str) -> None:
         if key in state["dismissed"]:
             state["dismissed"] = [item for item in state["dismissed"] if item != key]
             _write_state(store, state)
+
+
+def suggestion_detail(env: Mapping[str, str], repo_root: Path, key: str) -> dict[str, Any]:
+    """Describe one catalogue suggestion or one dynamic key in the current report."""
+
+    if key in _CATALOGUE:
+        return _suggestion(key)
+    item = _current_suggestions(env, repo_root).get(key)
+    if item is None or not _dynamic_key(key):
+        raise ChecksError(f"unknown suggestion {key!r}")
+    return {
+        "key": key,
+        "priority": item["priority"],
+        "title": item["title"],
+        "why": item["why"],
+        "next": item["next"],
+    }
 
 
 def set_hidden(env: Mapping[str, str], repo_root: Path, hidden: bool) -> None:
