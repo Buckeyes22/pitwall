@@ -130,6 +130,22 @@ def add_queue_commands(subparsers: Any) -> None:
         "--yes", action="store_true", help="Apply without asking (for non-interactive use)."
     )
 
+    inspection = commands.add_parser(
+        "inspection", help="Scan for repeated failures and snooze their tasks."
+    )
+    inspection_commands = inspection.add_subparsers(dest="inspection_command")
+    inspection_snooze = inspection_commands.add_parser(
+        "snooze", help="Hold an inspection task for a while."
+    )
+    inspection_snooze.add_argument("task_id")
+    inspection_snooze.add_argument("--days", type=int, default=14)
+
+    guards = commands.add_parser("guards", help="Read the guard registry and retire guards.")
+    guards.add_argument("--json", action="store_true", dest="json_output")
+    guards_commands = guards.add_subparsers(dest="guards_command")
+    guards_retire = guards_commands.add_parser("retire", help="Mark one guard retired.")
+    guards_retire.add_argument("guard_id")
+
     register_push_check(commands)
 
     commands.add_parser("doctor", help="Report queue state problems without changing anything.")
@@ -711,6 +727,116 @@ def _handle_checks(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     raise QueueError(f"unknown checks command {command!r}")
 
 
+def _require_queue(store: QueueStore) -> None:
+    if not store.path.is_file():
+        raise QueueError(
+            "a queue must be created first: run 'pitwall agents queue add --file <tasks.json>'"
+        )
+
+
+def _inspection_section(store: QueueStore) -> Mapping[str, Any]:
+    raw: Any = store.config().get("inspection")
+    return raw if isinstance(raw, Mapping) else {}
+
+
+def _handle_inspection(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    from .inspection import scan, snooze
+
+    store = QueueStore(env, Path(repo_root))
+    _require_queue(store)
+    command = getattr(args, "inspection_command", None)
+    if command == "snooze":
+        days = int(args.days)
+        snooze(env, Path(repo_root), str(args.task_id), days)
+        print(f"snoozed {args.task_id} for {days} days")
+        return 0
+    if command is not None:
+        raise QueueError(f"unknown inspection command {command!r}")
+
+    section = _inspection_section(store)
+    mode_off = section.get("mode") == "off"
+    proposed = scan(env, Path(repo_root), force=True)
+    if mode_off:
+        print(
+            "inspection is off; turn it on with 'pitwall agents queue set inspection <json-file>'"
+            ' where the file contains {"mode": "on"}'
+        )
+        return 0
+
+    open_tasks = [
+        task
+        for task in store.read()["tasks"]
+        if task.get("source") == "inspection"
+        and task.get("state") in {"proposed", "pending", "held"}
+    ]
+    if open_tasks:
+        print("open repeated failures:")
+        for task in open_tasks:
+            print(f"  {task.get('id')}  {task.get('state')}  {task.get('title') or ''}")
+    else:
+        print("no open repeated failures")
+    if proposed:
+        print("new proposals:")
+        for task_id in proposed:
+            print(f"  {task_id}")
+    else:
+        print("no new proposals")
+    return 0
+
+
+def _registry_relative(section: Mapping[str, Any]) -> str:
+    value = section.get("registryPath")
+    return value if isinstance(value, str) and value else ".pitwall/guards.json"
+
+
+def _handle_guards(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    from .evidence import GateRunLog
+    from .guards import guard_measures, read_registry, retire_guard
+
+    root = Path(repo_root)
+    store = QueueStore(env, root)
+    _require_queue(store)
+    command = getattr(args, "guards_command", None)
+    if command == "retire":
+        retire_guard(env, root, str(args.guard_id))
+        print(f"retired {args.guard_id}")
+        return 0
+    if command is not None:
+        raise QueueError(f"unknown guards command {command!r}")
+
+    registry = read_registry(root, _registry_relative(_inspection_section(store)))
+    rows = list(GateRunLog(store.directory).rows())
+    entries: list[dict[str, Any]] = []
+    for entry in registry["guards"]:
+        entries.append(
+            {
+                "id": entry["id"],
+                "title": entry["title"],
+                "explanation": entry["explanation"],
+                "kind": entry["kind"],
+                "state": entry["state"],
+                "measures": guard_measures(entry, rows),
+            }
+        )
+    if getattr(args, "json_output", False):
+        print(json.dumps({"guards": entries}, indent=2, sort_keys=True))
+        return 0
+    if not entries:
+        print("no guards recorded")
+        return 0
+    for entry in entries:
+        print(f"{entry['id']}  {entry['state']}  {entry['kind']}  {entry['title']}")
+        print(f"  {entry['explanation']}")
+        if entry["kind"] == "gate":
+            measures = entry["measures"]
+            last_red = measures["lastRed"] or "never"
+            print(
+                f"  caught {measures['caughtSinceBuilt']} of {measures['runsSinceBuilt']} runs,"
+                f" last red {last_red}"
+            )
+    return 0
+
+
 def handle_queue(args: Any, env: Mapping[str, str]) -> int:
     """Run one queue command; the repository is the current working directory."""
 
@@ -743,6 +869,10 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
             return _handle_since(args, env, repo_root)
         if command == "checks":
             return _handle_checks(args, env, repo_root)
+        if command == "inspection":
+            return _handle_inspection(args, env, repo_root)
+        if command == "guards":
+            return _handle_guards(args, env, repo_root)
         if command == "push-check":
             return run_push_check(args, env, repo_root)
         if command == "doctor":
