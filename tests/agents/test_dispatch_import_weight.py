@@ -27,6 +27,7 @@ MODULES = (
     "pitwall.agents.usage.model_studio",
     "pitwall.providers.model_studio.catalog",
     "pitwall.providers.model_studio.openapi",
+    "pitwall.agents.board",
 )
 
 
