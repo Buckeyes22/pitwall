@@ -87,11 +87,11 @@
   }
 
   var COLUMNS = [
-    { key: "ready", label: "Ready", states: ["ready", "proposed", "queued"] },
+    { key: "ready", label: "Ready", states: ["pending", "ready"] },
     { key: "running", label: "Running", states: ["running"] },
-    { key: "delivered", label: "Delivered and gated", states: ["delivered", "gated", "review"] },
-    { key: "merged", label: "Merged", states: ["merged", "landed", "done"] },
-    { key: "parked", label: "Parked and held", states: ["parked", "held", "blocked", "failed", "cancelled"] }
+    { key: "delivered", label: "Delivered and gated", states: ["delivered", "gated"] },
+    { key: "merged", label: "Merged", states: ["merged", "succeeded"] },
+    { key: "parked", label: "Parked, held and waiting on you", states: ["proposed", "waiting_for_answer", "parked", "held", "failed", "cancelled"] }
   ];
 
   function columnFor(state) {
@@ -206,28 +206,62 @@
     caption.textContent = "Arrows point at each dependency";
     root.appendChild(caption);
 
+    var defs = svg("defs", {});
+    var marker = svg("marker", {
+      id: "graph-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5",
+      markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"
+    });
+    marker.appendChild(svg("path", { d: "M 0 0 L 10 5 L 0 10 z", class: "graph-arrow" }));
+    defs.appendChild(marker);
+    root.appendChild(defs);
+
+    var NODE_H = 56;
     var pos = {};
+    var layerTop = {};
     Object.keys(byDepth).forEach(function (level) {
       byDepth[level].forEach(function (task, index) {
         var x = 30 + Number(level) * cellW;
         var y = 34 + index * cellH;
-        pos[textOf(task.id)] = { x: x, y: y };
+        pos[textOf(task.id)] = { x: x, y: y, level: Number(level) };
+        if (layerTop[level] === undefined || y < layerTop[level]) { layerTop[level] = y; }
       });
     });
+
+    function edgePath(from, to) {
+      var x1 = from.x;
+      var y1 = from.y + NODE_H / 2;
+      var x2 = to.x + 150;
+      var y2 = to.y + NODE_H / 2;
+      var mid = (x1 + x2) / 2;
+      if (from.level - to.level > 1) {
+        /* The edge skips a layer: a straight line would cut through the nodes
+           in between, so route it up through the gap beside the column and
+           bow a quadratic curve clear above every node in between. */
+        var top = Math.min(y1, y2);
+        for (var level = to.level + 1; level < from.level; level += 1) {
+          if (layerTop[level] !== undefined) { top = Math.min(top, layerTop[level]); }
+        }
+        var lift = top - 26;
+        var gap = 10;
+        return "M " + x1 + " " + y1 +
+          " L " + (x1 - gap) + " " + y1 +
+          " L " + (x1 - gap) + " " + lift +
+          " Q " + mid + " " + (lift - 10) + " " + (x2 + gap) + " " + lift +
+          " L " + (x2 + gap) + " " + y2 +
+          " L " + x2 + " " + y2;
+      }
+      return "M " + x1 + " " + y1 + " C " + mid + " " + y1 + ", " + mid + " " + y2 + ", " + x2 + " " + y2;
+    }
 
     drawable.forEach(function (task) {
       var from = pos[textOf(task.id)];
       list(task.dependsOn).forEach(function (dep) {
         var to = pos[textOf(dep)];
         if (!from || !to) { return; }
-        var x1 = from.x;
-        var y1 = from.y + 20;
-        var x2 = to.x + 150;
-        var y2 = to.y + 20;
-        var mid = (x1 + x2) / 2;
         var path = svg("path", {
           class: "graph-edge",
-          d: "M " + x1 + " " + y1 + " C " + mid + " " + y1 + ", " + mid + " " + y2 + ", " + x2 + " " + y2
+          d: edgePath(from, to),
+          "marker-end": "url(#graph-arrow)"
         });
         root.appendChild(path);
       });
@@ -238,7 +272,7 @@
       if (!point) { return; }
       var group = columnFor(task.state);
       var rect = svg("rect", {
-        x: point.x, y: point.y, width: 150, height: 40, rx: 6,
+        x: point.x, y: point.y, width: 150, height: NODE_H, rx: 6,
         class: "graph-node state-" + group
       });
       root.appendChild(rect);
@@ -246,8 +280,11 @@
       first.textContent = truncate(task.id, 22);
       root.appendChild(first);
       var second = svg("text", { x: point.x + 7, y: point.y + 31, class: "graph-label" });
-      second.textContent = truncate(task.title || task.state || "", 26);
+      second.textContent = truncate(task.title || "", 26);
       root.appendChild(second);
+      var third = svg("text", { x: point.x + 7, y: point.y + 47, class: "graph-label graph-state" });
+      third.textContent = truncate(task.state || "unknown", 24);
+      root.appendChild(third);
     });
 
     holder.appendChild(root);
@@ -301,6 +338,17 @@
     return button;
   }
 
+  function existingCheckLine(item) {
+    if (!item || typeof item !== "object") { return textOf(item); }
+    var tool = textOf(item.tool) || textOf(item.key) || "check";
+    var kind = textOf(item.kind);
+    var source = textOf(item.source);
+    var line = tool;
+    if (kind) { line += " (" + kind + ")"; }
+    if (source) { line += " - from " + source; }
+    return line;
+  }
+
   function renderChecks(data) {
     var holder = document.getElementById("checks-body");
     clear(holder);
@@ -337,7 +385,7 @@
       existing.appendChild(el("p", "empty", "No checks recorded."));
     }
     existingItems.forEach(function (item) {
-      existing.appendChild(el("p", null, textOf(item)));
+      existing.appendChild(el("p", null, existingCheckLine(item)));
     });
     holder.appendChild(existing);
 

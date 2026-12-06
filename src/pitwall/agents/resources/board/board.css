@@ -174,8 +174,16 @@ main { padding: 1rem 1.5rem 2rem; }
 .graph-node.state-merged { fill: var(--merged); }
 .graph-node.state-parked, .graph-node.state-held { fill: var(--parked); }
 .graph-edge { stroke: var(--muted); stroke-width: 1.1; fill: none; opacity: 0.7; }
-.graph-label { fill: var(--text); font-size: 10px; }
+.graph-arrow { fill: var(--muted); stroke: none; }
+/* Node fills are dark in the light scheme and light in the dark scheme, so
+   the label colour flips with the scheme to keep contrast above 4.5:1. */
+.graph-label { fill: #f7f9fb; font-size: 10px; }
+.graph-state { font-size: 9px; }
 .graph-caption { fill: var(--muted); font-size: 11px; }
+
+@media (prefers-color-scheme: dark) {
+  .graph-label { fill: #10151a; }
+}
 
 .report {
   background: var(--panel);
