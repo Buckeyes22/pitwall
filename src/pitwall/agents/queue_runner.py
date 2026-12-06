@@ -23,9 +23,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .decisions import park
+from .evidence import GateRunLog
+from .gates import NoGatesConfigured
 from .landing import BaseHealth
 from .merge import ensure_integration, integration_branch_name
-from .queue_store import QUEUE_STATES, QueueStore
+from .queue_store import QUEUE_STATES, QueueStore, queue_directory
 from .registry import load_registry
 from .run_store import (
     atomic_write_bytes,
@@ -517,12 +520,18 @@ def _dispatch_alive(env: Mapping[str, str], dispatch_id: Any) -> bool:
 def _recover(controller: _QueueController, env: Mapping[str, str]) -> None:
     def recover(state: dict[str, Any]) -> None:
         for record in state["tasks"].values():
-            if record.get("state") != "running":
+            current = record.get("state")
+            if current not in {"running", "waiting_for_answer"}:
                 continue
             attempts = record.get("attempts") or []
             dispatch_id = attempts[-1].get("dispatchId") if attempts else None
             if _dispatch_alive(env, dispatch_id):
                 continue
+            if current == "waiting_for_answer" and isinstance(dispatch_id, str):
+                # ``_execute_task`` sees this and re-enters the paused dispatch's
+                # ask wait loop instead of dispatching a fresh executor attempt,
+                # exactly as ``resume_workflow`` does.
+                record["pausedDispatchId"] = dispatch_id
             # ``_execute_task`` re-enters delivery when the last attempt
             # succeeded; otherwise it dispatches a fresh attempt.
             record["state"] = "pending"
@@ -531,18 +540,39 @@ def _recover(controller: _QueueController, env: Mapping[str, str]) -> None:
     controller.mutate(recover)
 
 
+_BLOCKING_STATES = _FAILURE_STATES | {"cancelled"}
+_BLOCK_CANDIDATE_STATES = frozenset({"pending", "ready", "held"})
+
+
+def _has_blocking_ancestor(
+    records: Mapping[str, Mapping[str, Any]], record: Mapping[str, Any]
+) -> bool:
+    """True when any direct or transitive dependency has failed or was cancelled."""
+
+    stack = [str(dependency) for dependency in record.get("dependsOn") or []]
+    seen: set[str] = set()
+    while stack:
+        dependency = stack.pop()
+        if dependency in seen:
+            continue
+        seen.add(dependency)
+        dependency_record = records.get(dependency)
+        if dependency_record is None:
+            continue
+        if dependency_record.get("state") in _BLOCKING_STATES:
+            return True
+        stack.extend(str(item) for item in dependency_record.get("dependsOn") or [])
+    return False
+
+
 def _block_dependents(state: dict[str, Any]) -> None:
     changed = True
     while changed:
         changed = False
         for record in state["tasks"].values():
-            if record.get("state") not in {"pending", "ready"}:
+            if record.get("state") not in _BLOCK_CANDIDATE_STATES:
                 continue
-            dependencies = record.get("dependsOn") or []
-            if any(
-                (state["tasks"].get(str(dependency)) or {}).get("state") == "failed"
-                for dependency in dependencies
-            ):
+            if _has_blocking_ancestor(state["tasks"], record):
                 record["state"] = "failed"
                 record["outcome"] = "blocked"
                 record["finishedAt"] = utc_now()
@@ -555,15 +585,143 @@ def _has_blocked_dependents(document: Mapping[str, Any]) -> bool:
         for record in document.get("tasks", [])
         if isinstance(record, Mapping)
     }
-    for record in records.values():
-        if record.get("state") not in {"pending", "ready"}:
-            continue
-        if any(
-            (records.get(str(dependency)) or {}).get("state") == "failed"
-            for dependency in record.get("dependsOn") or []
-        ):
-            return True
-    return False
+    return any(
+        record.get("state") in _BLOCK_CANDIDATE_STATES and _has_blocking_ancestor(records, record)
+        for record in records.values()
+    )
+
+
+def _document_record(document: Mapping[str, Any], task_id: str) -> dict[str, Any]:
+    for record in document.get("tasks", []):
+        if isinstance(record, dict) and str(record.get("id")) == task_id:
+            return record
+    raise WorkflowRunError(f"queue task {task_id} is missing from the queue document")
+
+
+def _last_attempt(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    attempts = record.get("attempts")
+    if isinstance(attempts, list) and attempts and isinstance(attempts[-1], Mapping):
+        return attempts[-1]
+    return {}
+
+
+def _stderr_tail(path: Any) -> str:
+    if not isinstance(path, str) or not path:
+        return ""
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    for line in reversed(text.splitlines()):
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def _gate_failure_summary(
+    env: Mapping[str, str], repo_root: Path, task_id: str, record: Mapping[str, Any]
+) -> str:
+    """The failing command and first error line of the task's last red gate."""
+
+    last_red: Mapping[str, Any] | None = None
+    for row in GateRunLog(queue_directory(env, repo_root)).rows():
+        if row.get("taskId") == task_id and row.get("green") is False:
+            last_red = row
+    if last_red is not None:
+        command = last_red.get("command")
+        if isinstance(command, str) and command:
+            error = last_red.get("error")
+            if isinstance(error, str) and error:
+                return f"{command}: {error}"
+            return command
+    rounds = record.get("gateRounds")
+    last_round: Mapping[str, Any] = {}
+    if isinstance(rounds, list) and rounds and isinstance(rounds[-1], Mapping):
+        last_round = rounds[-1]
+    number = last_round.get("round", 0)
+    evidence = last_round.get("evidencePath") or record.get("verificationPath") or ""
+    return f"gate round {number} was red; evidence {evidence}"
+
+
+def _park_reason(
+    record: Mapping[str, Any], task_state: str, failure: BaseException | None
+) -> str | None:
+    """The park reason for a finished task, or ``None`` when it stays a failure."""
+
+    if isinstance(failure, NoGatesConfigured):
+        return "gate_command_needed"
+    merge_state = record.get("mergeState")
+    merge_status = merge_state.get("status") if isinstance(merge_state, Mapping) else None
+    if task_state == "verification_failed":
+        if merge_status == "conflict":
+            return "merge_conflict"
+        if merge_status == "base_red":
+            return "base_red"
+        if merge_status == "refused":
+            return None
+        return "fix_rounds_exhausted"
+    last_attempt = _last_attempt(record)
+    if last_attempt.get("status") == "preflight_failed" or last_attempt.get("exitCode") == 78:
+        return "route_down"
+    error = record.get("error")
+    if isinstance(error, str) and (
+        "maxAsks bound" in error or "cannot resume paused dispatches" in error
+    ):
+        return "ask_unanswered"
+    return None
+
+
+def _park_detail(
+    reason: str,
+    record: Mapping[str, Any],
+    *,
+    task_id: str,
+    env: Mapping[str, str],
+    repo_root: Path,
+    failure: BaseException | None,
+) -> str:
+    if reason == "gate_command_needed":
+        suggested = record.get("suggestedGates")
+        return json.dumps(suggested) if isinstance(suggested, Mapping) else "{}"
+    if reason == "ask_unanswered":
+        message = str(failure) if failure is not None else record.get("error")
+        return str(message or "the ask was not answered")
+    if reason == "route_down":
+        attempt = _last_attempt(record)
+        status = attempt.get("status")
+        summary = f"attempt ended {status}" if isinstance(status, str) else "attempt failed"
+        exit_code = attempt.get("exitCode")
+        if isinstance(exit_code, int) and not isinstance(exit_code, bool):
+            summary += f" (exit {exit_code})"
+        tail = _stderr_tail(attempt.get("stderrPath"))
+        return f"{summary}: {tail}" if tail else summary
+    if reason in {"merge_conflict", "base_red"}:
+        merge_state = record.get("mergeState")
+        if isinstance(merge_state, Mapping):
+            detail = merge_state.get("detail")
+            if isinstance(detail, str) and detail.strip():
+                return detail.splitlines()[0]
+    return _gate_failure_summary(env, repo_root, task_id, record)
+
+
+def _park_task(
+    store: QueueStore,
+    task_id: str,
+    reason: str,
+    detail: str,
+    *,
+    verification_path: str | None,
+    error: BaseException | None,
+) -> None:
+    def apply(document: dict[str, Any]) -> None:
+        record = _document_record(document, task_id)
+        record["verificationPath"] = verification_path
+        record["finishedAt"] = utc_now()
+        if error is not None:
+            record["error"] = str(error)
+        park(document, task_id, reason, detail=detail)
+
+    store.edit(apply)
 
 
 def _snapshot(store: QueueStore, queue_id: str, base_sha: str | None) -> dict[str, Any]:
@@ -696,15 +854,44 @@ def run_queue(
                 for future in completed:
                     task_id, harness = futures.pop(future)
                     harness_active[harness] -= 1
+                    failure: BaseException | None = None
                     try:
                         task_state, verification_path = future.result()
-                    except Exception as exc:  # recorded as a task failure; run continues
+                    except NoGatesConfigured as exc:  # a merge/gates task with no quick gates
+                        failure = exc
                         task_state, verification_path = "failed", None
+                    except Exception as exc:  # recorded as a task failure; run continues
+                        failure = exc
+                        task_state, verification_path = "failed", None
+
+                    record = _document_record(store.read(), task_id)
+                    reason = _park_reason(record, task_state, failure)
+                    if reason is not None:
+                        detail = _park_detail(
+                            reason,
+                            record,
+                            task_id=task_id,
+                            env=env,
+                            repo_root=Path(repo_root),
+                            failure=failure,
+                        )
+                        _park_task(
+                            store,
+                            task_id,
+                            reason,
+                            detail,
+                            verification_path=verification_path,
+                            error=failure,
+                        )
+                        controller.refresh()
+                        continue
+
+                    if failure is not None:
 
                         def record_error(
                             state: dict[str, Any],
                             task_id: str = task_id,
-                            message: str = str(exc),
+                            message: str = str(failure),
                         ) -> None:
                             state["tasks"][task_id]["error"] = message
 
@@ -720,7 +907,7 @@ def run_queue(
                         record["state"] = task_state
                         record["verificationPath"] = verification_path
                         record["finishedAt"] = utc_now()
-                        if task_state in _FAILURE_STATES:
+                        if task_state in _FAILURE_STATES or task_state == "cancelled":
                             _block_dependents(state)
 
                     controller.mutate(complete)
