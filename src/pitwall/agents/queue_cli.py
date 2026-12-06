@@ -103,6 +103,33 @@ def add_queue_commands(subparsers: Any) -> None:
         "--mark", action="store_true", help="Remember this moment as the next last-seen point."
     )
 
+    checks = commands.add_parser("checks", help="Read the repository's checks suggestions.")
+    checks.add_argument("--json", action="store_true", dest="json_output")
+    checks_commands = checks.add_subparsers(dest="checks_command")
+    checks_show = checks_commands.add_parser("show", help="Describe one suggestion.")
+    checks_show.add_argument("key")
+    checks_plan = checks_commands.add_parser(
+        "plan", help="Add one investigation task for a suggestion."
+    )
+    checks_plan.add_argument("key")
+    checks_dismiss = checks_commands.add_parser("dismiss", help="Set a suggestion aside.")
+    checks_dismiss.add_argument("key")
+    checks_restore = checks_commands.add_parser(
+        "restore", help="Bring a dismissed suggestion back."
+    )
+    checks_restore.add_argument("key")
+    checks_commands.add_parser("off", help="Hide checks and their marker.")
+    checks_commands.add_parser("on", help="Show checks and their marker again.")
+    checks_gates = checks_commands.add_parser(
+        "gates", help="Propose or add gate commands for the checks the project has."
+    )
+    checks_gates.add_argument(
+        "--apply", action="store_true", help="Write the proposed gates into the queue config."
+    )
+    checks_gates.add_argument(
+        "--yes", action="store_true", help="Apply without asking (for non-interactive use)."
+    )
+
     register_push_check(commands)
 
     commands.add_parser("doctor", help="Report queue state problems without changing anything.")
@@ -162,12 +189,30 @@ def _handle_add(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     return 0
 
 
+def _important_open(env: Mapping[str, str], repo_root: Path) -> int:
+    """Count important, undismissed suggestions without running anything."""
+
+    from .checks import build_report
+
+    report = build_report(env, Path(repo_root))
+    if report.get("hidden"):
+        return 0
+    return sum(
+        1
+        for item in report.get("suggestions") or []
+        if item.get("priority") == "important" and not item.get("dismissed")
+    )
+
+
 def _handle_show(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     payload = show_payload(env, repo_root)
     if args.json_output:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         _render_table(payload)
+        important = _important_open(env, repo_root)
+        if important:
+            print(f"checks: {important} important suggestion(s) open", file=sys.stderr)
     return 0
 
 
@@ -503,8 +548,173 @@ def _handle_doctor(env: Mapping[str, str], repo_root: Path) -> int:
     return 1 if problems else 0
 
 
+def _render_checks(report: Mapping[str, Any]) -> None:
+    if report.get("hidden"):
+        print("checks are off; run 'pitwall agents queue checks on' to turn them on")
+        return
+    existing = list(report.get("existing") or [])
+    if existing:
+        print("existing checks:")
+        by_kind: dict[str, list[Mapping[str, Any]]] = {}
+        for entry in existing:
+            by_kind.setdefault(str(entry.get("kind")), []).append(entry)
+        for kind in sorted(by_kind):
+            for entry in by_kind[kind]:
+                print(
+                    f"  {kind}: the files say {entry.get('tool')} is set up ({entry.get('source')})"
+                )
+    else:
+        print("existing checks: none")
+    open_items = [item for item in report.get("suggestions") or [] if not item.get("dismissed")]
+    if open_items:
+        print("open suggestions:")
+        for item in open_items:
+            print(f"  [{item.get('priority')}] {item.get('title')} - next: {item.get('next')}")
+    else:
+        print("no open suggestions")
+
+
+def _checks_suggestion(key: str) -> dict[str, Any]:
+    """One catalogue suggestion, including ones already resolved in this repository."""
+
+    from .checks import _CATALOGUE, ChecksError
+
+    entry = _CATALOGUE.get(key)
+    if entry is None:
+        raise ChecksError(f"unknown suggestion {key!r}")
+    priority, title, why, next_step = entry
+    return {"key": key, "priority": priority, "title": title, "why": why, "next": next_step}
+
+
+def _render_gates_proposal(proposal: Mapping[str, Any]) -> None:
+    for phase in ("quick", "full"):
+        commands = proposal.get(phase) or []
+        print(f"{phase}:")
+        if not commands:
+            print("  (none)")
+        for argv in commands:
+            print(f"  {' '.join(str(part) for part in argv)}")
+    added = proposal.get("added") or []
+    if not added:
+        print("nothing to add")
+        return
+    print("to add:")
+    for item in added:
+        print(f"  {item.get('phase')}: {' '.join(str(part) for part in item.get('argv') or [])}")
+        print(f"    why: {item.get('why')}")
+
+
+def _handle_checks_gates(args: Any, env: Mapping[str, str], store: QueueStore) -> int:
+    from .checks import apply_gates, build_report, propose_gates
+
+    if not store.path.is_file():
+        raise QueueError(
+            "a queue must be created first: run 'pitwall agents queue add --file <tasks.json>'"
+        )
+    report = build_report(env, store.repo_root)
+    proposal = propose_gates(report, store.config().get("gates") or {})
+    _render_gates_proposal(proposal)
+    if not args.apply:
+        return 0
+    if not proposal.get("added"):
+        return 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print(
+                "pitwall agents: refusing to apply gates without confirmation; pass --yes",
+                file=sys.stderr,
+            )
+            return 1
+        sys.stdout.write("Apply these gate commands? [y/N] ")
+        sys.stdout.flush()
+        response = sys.stdin.readline().strip().lower()
+        if response not in {"y", "yes"}:
+            print("pitwall agents: gates not applied", file=sys.stderr)
+            return 1
+    apply_gates(env, store.repo_root, proposal)
+    print("gates updated")
+    return 0
+
+
+def _handle_checks(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    from .checks import ChecksError, build_report, dismiss, restore, set_hidden, write_report
+
+    store = QueueStore(env, Path(repo_root))
+    command = getattr(args, "checks_command", None)
+    if command is None:
+        report = build_report(env, repo_root)
+        write_report(env, repo_root, report)
+        if getattr(args, "json_output", False):
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            _render_checks(report)
+        return 0
+    if command == "show":
+        item = _checks_suggestion(str(args.key))
+        print(f"[{item['priority']}] {item['title']}")
+        print(f"why: {item['why']}")
+        print(f"next: {item['next']}")
+        print(
+            "planning this adds one task you must approve:"
+            f" run 'pitwall agents queue checks plan {item['key']}' and then"
+            " 'pitwall agents queue approve <id>'."
+        )
+        return 0
+    if command == "plan":
+        item = _checks_suggestion(str(args.key))
+        store = QueueStore(env, Path(repo_root))
+        if not store.path.is_file():
+            raise ChecksError(
+                "a queue must be created first: run 'pitwall agents queue add --file <tasks.json>'"
+            )
+        prompt = (
+            f"Write an investigation of the checks suggestion {item['key']!r}"
+            f" ({item['title']}) and a plan document as your output. "
+            f"{item['why']} {item['next']} "
+            "Explain what you found, the change you recommend, the steps, and how "
+            "it would be verified. Do not change code."
+        )
+        new_ids = store.add(
+            [
+                {
+                    "title": f"Investigate checks suggestion: {item['title']}",
+                    "brief": f"Investigate and plan the fix for {item['key']}.",
+                    "prompt": prompt,
+                    "state": "proposed",
+                    "mode": "read",
+                    "source": "checks",
+                }
+            ]
+        )
+        task_id = new_ids[0]
+        print(task_id)
+        print(f"it starts only after 'pitwall agents queue approve {task_id}'")
+        return 0
+    if command == "dismiss":
+        dismiss(env, Path(repo_root), str(args.key))
+        print(f"dismissed {args.key}")
+        return 0
+    if command == "restore":
+        restore(env, Path(repo_root), str(args.key))
+        print(f"restored {args.key}")
+        return 0
+    if command == "off":
+        set_hidden(env, Path(repo_root), True)
+        print("checks are off")
+        return 0
+    if command == "on":
+        set_hidden(env, Path(repo_root), False)
+        print("checks are on")
+        return 0
+    if command == "gates":
+        return _handle_checks_gates(args, env, store)
+    raise QueueError(f"unknown checks command {command!r}")
+
+
 def handle_queue(args: Any, env: Mapping[str, str]) -> int:
     """Run one queue command; the repository is the current working directory."""
+
+    from .checks import ChecksError
 
     repo_root = Path.cwd()
     command = args.queue_command
@@ -531,11 +741,13 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
             return _handle_answer(args, env, repo_root)
         if command == "since":
             return _handle_since(args, env, repo_root)
+        if command == "checks":
+            return _handle_checks(args, env, repo_root)
         if command == "push-check":
             return run_push_check(args, env, repo_root)
         if command == "doctor":
             return _handle_doctor(env, repo_root)
         raise QueueError(f"unknown queue command {command!r}")
-    except (QueueError, WorkflowRunError, OSError, ValueError, WorkspaceError) as exc:
+    except (QueueError, WorkflowRunError, OSError, ValueError, WorkspaceError, ChecksError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
