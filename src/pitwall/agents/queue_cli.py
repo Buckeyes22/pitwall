@@ -26,6 +26,7 @@ from .run_store import TERMINAL_STATES, state_root, utc_now
 from .scheduler import WorkflowRunError
 from .since import render_text as render_since_text
 from .since import since_report
+from .workspace import WorkspaceError
 
 __all__ = ["add_queue_commands", "add_tasks", "handle_queue", "show_payload"]
 
@@ -535,6 +536,6 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
         if command == "doctor":
             return _handle_doctor(env, repo_root)
         raise QueueError(f"unknown queue command {command!r}")
-    except (QueueError, WorkflowRunError, OSError, ValueError) as exc:
+    except (QueueError, WorkflowRunError, OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1

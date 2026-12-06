@@ -343,7 +343,7 @@ def _runs_deliver(dispatch_id: str) -> int:
     repo_root = Path.cwd()
     try:
         config = _runs_gate_config(repo_root)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
     if not config.quick:
@@ -383,7 +383,7 @@ def _runs_merge(dispatch_id: str, resume: bool, queue_id: str | None) -> int:
     repo_root = Path.cwd()
     try:
         config = _runs_gate_config(repo_root)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
     if not config.quick:
@@ -426,7 +426,7 @@ def _runs_land(queue_id: str | None) -> int:
     repo_root = Path.cwd()
     try:
         config = _runs_gate_config(repo_root)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
     if not config.quick:
@@ -473,7 +473,7 @@ def _runs_evidence(sha: str) -> int:
         entries = [
             EvidenceEntry.from_dict(raw) for raw in snapshot.entries if raw.get("sha") == sha
         ]
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
     if not entries:

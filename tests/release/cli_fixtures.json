@@ -397,19 +397,23 @@
   "argv": [
    "agents",
    "queue",
-   "approve"
+   "approve",
+   "T-001"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue cancel": {
   "argv": [
    "agents",
    "queue",
-   "cancel"
+   "cancel",
+   "T-001"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue decide": {
   "argv": [
@@ -425,20 +429,22 @@
   "argv": [
    "agents",
    "queue",
-   "doctor",
-   "extra"
+   "doctor"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue explain": {
   "argv": [
    "agents",
    "queue",
-   "explain"
+   "explain",
+   "T-001"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue push-check": {
   "argv": [
@@ -454,12 +460,11 @@
   "argv": [
    "agents",
    "queue",
-   "run",
-   "--max-concurrency",
-   "x"
+   "run"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue set": {
   "argv": [
@@ -474,22 +479,21 @@
   "argv": [
    "agents",
    "queue",
-   "show",
-   "extra"
+   "show"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue since": {
   "argv": [
    "agents",
    "queue",
-   "since",
-   "--window",
-   "nope"
+   "since"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents queue wait": {
   "argv": [
@@ -497,10 +501,11 @@
    "queue",
    "wait",
    "--timeout",
-   "x"
+   "1"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents runs": {
   "argv": [
@@ -535,10 +540,12 @@
   "argv": [
    "agents",
    "runs",
-   "deliver"
+   "deliver",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents runs diff": {
   "argv": [
@@ -564,20 +571,22 @@
   "argv": [
    "agents",
    "runs",
-   "evidence"
+   "evidence",
+   "0123456789abcdef0123456789abcdef01234567"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents runs land": {
   "argv": [
    "agents",
    "runs",
-   "land",
-   "--queue-id"
+   "land"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents runs list": {
   "argv": [
@@ -602,10 +611,12 @@
   "argv": [
    "agents",
    "runs",
-   "merge"
+   "merge",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
   ],
   "database": false,
-  "exit": 2
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents runs resume": {
   "argv": [

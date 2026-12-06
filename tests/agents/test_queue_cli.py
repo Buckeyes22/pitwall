@@ -231,6 +231,44 @@ def test_exit_codes(fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
     assert raised.value.code == 2
 
 
+QUEUE_GIT_COMMANDS = (
+    pytest.param(["queue", "show"], id="show"),
+    pytest.param(["queue", "doctor"], id="doctor"),
+    pytest.param(["queue", "explain", "T-001"], id="explain"),
+    pytest.param(["queue", "approve", "T-001"], id="approve"),
+    pytest.param(["queue", "cancel", "T-001"], id="cancel"),
+    pytest.param(["queue", "wait", "--timeout", "1"], id="wait"),
+    pytest.param(["queue", "since"], id="since"),
+    pytest.param(["queue", "run"], id="run"),
+)
+
+
+@pytest.mark.parametrize("argv", QUEUE_GIT_COMMANDS)
+def test_queue_command_refuses_outside_git(
+    argv: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    workdir = tmp_path / "not-a-repo"
+    workdir.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_STATE_HOME": str(home / ".local" / "state"),
+        "PATH": os.environ.get("PATH", ""),
+    }
+    monkeypatch.chdir(workdir)
+
+    assert run_cli(argv, env) == 1
+    failed = capsys.readouterr().err
+    assert failed.startswith("pitwall agents:"), failed
+    assert "not a git repository" in failed, failed
+    assert "Traceback" not in failed, failed
+
+
 def test_doctor_clean_queue_exits_zero_after_normal_run(
     fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
