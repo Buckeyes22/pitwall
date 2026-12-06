@@ -17,10 +17,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .decisions import answer, open_decisions
 from .landing import BaseHealth
 from .queue_runner import run_queue, wait_for_attention
 from .queue_store import QueueError, QueueStore
-from .run_store import TERMINAL_STATES, state_root
+from .run_store import TERMINAL_STATES, state_root, utc_now
 from .scheduler import WorkflowRunError
 
 __all__ = ["add_queue_commands", "add_tasks", "handle_queue", "show_payload"]
@@ -76,6 +77,13 @@ def add_queue_commands(subparsers: Any) -> None:
 
     explain = commands.add_parser("explain", help="Show the one rule holding a task.")
     explain.add_argument("task_id")
+
+    decide = commands.add_parser("decide", help="List the open decisions that need you.")
+    decide.add_argument("--json", action="store_true", dest="json_output")
+
+    answer_parser = commands.add_parser("answer", help="Answer a parked task's decision.")
+    answer_parser.add_argument("task_id")
+    answer_parser.add_argument("choice")
 
     commands.add_parser("doctor", help="Report queue state problems without changing anything.")
 
@@ -188,16 +196,71 @@ def _handle_cancel(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     return 0
 
 
+def _human_age(seconds: float) -> str:
+    total = int(max(0.0, seconds))
+    if total < 60:
+        return f"{total}s"
+    minutes = total // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours}h {minutes}m" if minutes else f"{hours}h"
+    days, hours = divmod(hours, 24)
+    return f"{days}d {hours}h" if hours else f"{days}d"
+
+
+def _handle_decide(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    decisions = open_decisions(QueueStore(env, Path(repo_root)).read(), now=utc_now(), env=env)
+    if args.json_output:
+        payload = [
+            {
+                "task_id": decision.task_id,
+                "reason": decision.reason,
+                "unblocks": decision.unblocks,
+                "age_seconds": decision.age_seconds,
+                "question": decision.question,
+                "evidence": decision.evidence,
+                "recommendation": decision.recommendation,
+            }
+            for decision in decisions
+        ]
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    if not decisions:
+        print("no open decisions")
+        return 0
+    for index, decision in enumerate(decisions, start=1):
+        print(
+            f"{index}. {decision.task_id}  {decision.reason}"
+            f"  unblocks {decision.unblocks}  waiting {_human_age(decision.age_seconds)}"
+        )
+        print(f"   question: {decision.question}")
+        print(f"   evidence: {decision.evidence}")
+        print(f"   recommended: {decision.recommendation}")
+    return 0
+
+
+def _handle_answer(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    answer(env, Path(repo_root), str(args.task_id), str(args.choice))
+    print(f"answered {args.task_id}")
+    return 0
+
+
 def _handle_run(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     snapshot = run_queue(env, Path(repo_root), max_concurrency=args.max_concurrency)
     tasks = snapshot.get("tasks") or {}
-    failed = [
-        task_id
-        for task_id, record in tasks.items()
-        if isinstance(record, Mapping) and record.get("state") == "failed"
-    ]
-    print(f"{len(tasks)} task(s); {len(failed)} failed")
-    return 1 if failed else 0
+    counts = {"failed": 0, "parked": 0, "held": 0}
+    for record in tasks.values():
+        if isinstance(record, Mapping) and record.get("state") in counts:
+            counts[str(record.get("state"))] += 1
+    print(
+        f"{len(tasks)} task(s); {counts['failed']} failed;"
+        f" {counts['parked']} parked; {counts['held']} held"
+    )
+    if counts["parked"]:
+        print("run 'pitwall agents queue decide' to see open decisions")
+    return 1 if counts["failed"] else 0
 
 
 def _handle_wait(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
@@ -215,6 +278,29 @@ def _route_provider(record: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _blocking_ancestors(
+    records: Mapping[str, Mapping[str, Any]], task_id: str
+) -> list[tuple[str, str]]:
+    """The parked or failed tasks *task_id* depends on, directly or transitively."""
+
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    stack = [str(dependency) for dependency in records.get(task_id, {}).get("dependsOn") or []]
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        record = records.get(current)
+        if record is None:
+            continue
+        state = record.get("state")
+        if state in {"parked", "failed"}:
+            found.append((current, str(state)))
+        stack.extend(str(dependency) for dependency in record.get("dependsOn") or [])
+    return sorted(found)
+
+
 def _handle_explain(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     task_id = str(args.task_id)
     store = QueueStore(env, Path(repo_root))
@@ -225,6 +311,19 @@ def _handle_explain(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
         return 1
 
     state = record.get("state")
+    if state == "parked":
+        print(f"parked: {record.get('parkReason')}; answer with queue answer")
+        return 0
+    if state == "held":
+        blockers = _blocking_ancestors(records, task_id)
+        if blockers:
+            named = ", ".join(
+                f"{ancestor} ({blocker_state})" for ancestor, blocker_state in blockers
+            )
+            print(f"held by {named}")
+        else:
+            print("task is held")
+        return 0
     if state not in {"pending", "ready"}:
         print(f"task is {state}")
         return 0
@@ -392,6 +491,10 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
             return _handle_wait(args, env, repo_root)
         if command == "explain":
             return _handle_explain(args, env, repo_root)
+        if command == "decide":
+            return _handle_decide(args, env, repo_root)
+        if command == "answer":
+            return _handle_answer(args, env, repo_root)
         if command == "doctor":
             return _handle_doctor(env, repo_root)
         raise QueueError(f"unknown queue command {command!r}")

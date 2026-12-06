@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from pitwall.agents.cli import build_parser
+from pitwall.agents.decisions import park
 from pitwall.agents.gate_config import parse_gate_config
 from pitwall.agents.landing import BaseHealth
 from pitwall.agents.queue_cli import handle_queue
@@ -343,7 +344,7 @@ def test_run_empty_queue_exits_zero(
     fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run_cli(["queue", "run"], fixture.env) == 0
-    assert capsys.readouterr().out.strip() == "0 task(s); 0 failed"
+    assert capsys.readouterr().out.strip() == "0 task(s); 0 failed; 0 parked; 0 held"
 
 
 def test_run_exit_one_when_a_task_fails(
@@ -362,7 +363,7 @@ def test_run_exit_one_when_a_task_fails(
 
     monkeypatch.setattr("pitwall.agents.queue_cli.run_queue", failing_run)
     assert run_cli(["queue", "run"], fixture.env) == 1
-    assert capsys.readouterr().out.strip() == "1 task(s); 1 failed"
+    assert capsys.readouterr().out.strip() == "1 task(s); 1 failed; 0 parked; 0 held"
 
 
 def test_explain_reports_ready_base_red_and_concurrency(
@@ -403,3 +404,170 @@ def test_show_table_lists_every_task(
     assert len(lines) == 3
     assert any("T-001" in line and "first title" in line for line in lines[1:])
     assert any("T-002" in line and "second title" in line for line in lines[1:])
+
+
+def park_at(fixture: QueueCLIFixture, task_id: str, reason: str, at: str, *, detail: str) -> None:
+    def apply(state: dict[str, Any]) -> None:
+        park(state, task_id, reason, detail=detail)
+        for record in state["tasks"]:
+            if record["id"] == task_id:
+                record["parkedAt"] = at
+
+    fixture.store.edit(apply)
+
+
+def test_decide_lists_ranked_decisions_plain_and_json(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_file = write_json(
+        fixture.root / "tasks.json",
+        [
+            task("root"),
+            task("dependent", dependsOn=["T-001"]),
+            task("independent"),
+        ],
+    )
+    assert run_cli(["queue", "add", "--file", str(tasks_file)], fixture.env) == 0
+    capsys.readouterr()
+    park_at(fixture, "T-001", "fix_rounds_exhausted", "2026-12-04T00:00:00Z", detail="gate red")
+    park_at(fixture, "T-003", "route_down", "2026-12-05T00:00:00Z", detail="route gone")
+
+    assert run_cli(["queue", "decide"], fixture.env) == 0
+    lines = capsys.readouterr().out.splitlines()
+
+    assert lines[0].startswith("1. T-001  fix_rounds_exhausted  unblocks 1  waiting ")
+    assert any(line.startswith("2. T-003  route_down  unblocks 0  waiting ") for line in lines)
+    assert any(line.strip().startswith("question: ") for line in lines)
+    assert any(line.strip().startswith("evidence: ") for line in lines)
+    assert any(line.strip().startswith("recommended: ") for line in lines)
+
+    assert run_cli(["queue", "decide", "--json"], fixture.env) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [entry["task_id"] for entry in payload] == ["T-001", "T-003"]
+    assert [entry["unblocks"] for entry in payload] == [1, 0]
+    assert set(payload[0]) == {
+        "task_id",
+        "reason",
+        "unblocks",
+        "age_seconds",
+        "question",
+        "evidence",
+        "recommendation",
+    }
+    assert payload[0]["age_seconds"] >= 0
+
+
+def test_decide_with_nothing_open_says_so(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_cli(["queue", "decide"], fixture.env) == 0
+    assert capsys.readouterr().out.strip() == "no open decisions"
+
+
+def test_answer_retry_requeues_parked_task_and_releases_dependents(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_file = write_json(
+        fixture.root / "tasks.json",
+        [task("root"), task("dependent", dependsOn=["T-001"])],
+    )
+    assert run_cli(["queue", "add", "--file", str(tasks_file)], fixture.env) == 0
+    capsys.readouterr()
+    park_at(fixture, "T-001", "merge_conflict", "2026-12-05T00:00:00Z", detail="conflict")
+
+    assert run_cli(["queue", "answer", "T-001", "retry"], fixture.env) == 0
+    assert capsys.readouterr().out.strip() == "answered T-001"
+
+    states = {record["id"]: record["state"] for record in fixture.store.read()["tasks"]}
+    assert states == {"T-001": "pending", "T-002": "pending"}
+
+
+def test_answer_unknown_choice_exits_one_with_message(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture.store.add([task("parked")])
+    park_at(fixture, "T-001", "base_red", "2026-12-05T00:00:00Z", detail="base")
+
+    assert run_cli(["queue", "answer", "T-001", "nonsense"], fixture.env) == 1
+    error = capsys.readouterr().err
+    assert "unknown answer 'nonsense'" in error
+    assert "Traceback" not in error
+    assert fixture.store.read()["tasks"][0]["state"] == "parked"
+
+
+def test_answer_edit_brief_with_spaces_is_one_argument(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture.store.add([task("parked")])
+    park_at(fixture, "T-001", "fix_rounds_exhausted", "2026-12-05T00:00:00Z", detail="red")
+
+    assert (
+        run_cli(
+            ["queue", "answer", "T-001", "edit_brief:new text here and more"],
+            fixture.env,
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.strip() == "answered T-001"
+
+    record = fixture.store.read()["tasks"][0]
+    assert record["state"] == "pending"
+    assert record["prompt"] == "new text here and more"
+    assert "brief" not in record
+
+
+def test_run_summary_reports_parked_and_held_and_exits_zero(
+    fixture: QueueCLIFixture,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def snapshot(
+        env: Any, repo_root: Path, *, runner: Any = None, max_concurrency: int | None = None
+    ) -> dict[str, Any]:
+        return {
+            "tasks": {
+                "T-001": {"id": "T-001", "state": "parked"},
+                "T-002": {"id": "T-002", "state": "held"},
+                "T-003": {"id": "T-003", "state": "pending"},
+            }
+        }
+
+    monkeypatch.setattr("pitwall.agents.queue_cli.run_queue", snapshot)
+    assert run_cli(["queue", "run"], fixture.env) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "3 task(s); 0 failed; 1 parked; 1 held",
+        "run 'pitwall agents queue decide' to see open decisions",
+    ]
+
+
+def test_explain_parked_and_held(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_file = write_json(
+        fixture.root / "tasks.json",
+        [task("root"), task("child", dependsOn=["T-001"]), task("grandchild", dependsOn=["T-002"])],
+    )
+    assert run_cli(["queue", "add", "--file", str(tasks_file)], fixture.env) == 0
+    capsys.readouterr()
+    park_at(fixture, "T-001", "fix_rounds_exhausted", "2026-12-05T00:00:00Z", detail="gate red")
+
+    assert run_cli(["queue", "explain", "T-001"], fixture.env) == 0
+    assert (
+        capsys.readouterr().out.strip() == "parked: fix_rounds_exhausted; answer with queue answer"
+    )
+
+    assert run_cli(["queue", "explain", "T-002"], fixture.env) == 0
+    assert capsys.readouterr().out.strip() == "held by T-001 (parked)"
+
+
+def test_doctor_ignores_unheld_lock_with_live_pid(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lock_path = fixture.store.directory / "runner.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.write_text(f"{os.getpid()}\n", encoding="utf-8")
+
+    assert run_cli(["queue", "doctor"], fixture.env) == 0
+    output = capsys.readouterr().out
+    assert "stale runner lock" not in output
