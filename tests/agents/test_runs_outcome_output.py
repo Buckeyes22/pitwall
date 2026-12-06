@@ -163,6 +163,7 @@ class RunsOutcomeOutputTests(unittest.TestCase):
         self.assertEqual(1, len(lines), merged.stdout)
         document = json.loads(lines[0])
         self.assertEqual({"status", "tipSha", "detail"}, set(document))
+        self.assertNotIn("hint", document)
         self.assertEqual("merged", document["status"])
         self.assertIsInstance(document["detail"], str)
         tip = rev(self.repo, integration_branch_name(QUEUE_ID))
@@ -175,10 +176,36 @@ class RunsOutcomeOutputTests(unittest.TestCase):
         lines = refused.stdout.strip().splitlines()
         self.assertEqual(1, len(lines), refused.stdout)
         document = json.loads(lines[0])
-        self.assertEqual({"status", "baseSha", "detail"}, set(document))
+        self.assertEqual({"status", "baseSha", "detail", "hint"}, set(document))
         self.assertEqual("refused", document["status"])
         self.assertIn("not on develop", document["detail"])
         self.assertEqual(self.base_sha, document["baseSha"])
+        hint = document["hint"]
+        self.assertIsInstance(hint, str)
+        self.assertTrue(hint, "the off-branch refusal names the checkout command")
+        self.assertIn("git -C", hint)
+        self.assertIn("develop", hint)
+
+    def test_json_refused_merge_carries_the_hint_its_refusal_site_sets(self) -> None:
+        # JSON carries "hint" only when the outcome has one. The busy-integration
+        # precheck refusal does set one, so the exact key set includes it.
+        self._deliver_and_ensure()
+        integration = ensure_integration(
+            self.env, self.repo, queue_id=QUEUE_ID, base_sha=self.base_sha
+        )
+        git(integration.path, "bisect", "start")
+        try:
+            refused = self._cli("runs", "merge", DISPATCH_ID, "--queue-id", QUEUE_ID, "--json")
+        finally:
+            git(integration.path, "bisect", "reset")
+        self.assertEqual(1, refused.returncode, refused.stdout + refused.stderr)
+        lines = refused.stdout.strip().splitlines()
+        self.assertEqual(1, len(lines), refused.stdout)
+        document = json.loads(lines[0])
+        self.assertEqual({"status", "tipSha", "detail", "hint"}, set(document))
+        self.assertEqual("refused", document["status"])
+        self.assertIn("bisect", document["detail"])
+        self.assertEqual(f"git -C {integration.path} bisect reset", document["hint"])
 
     def test_cleanup_help_describes_the_worktree_rule(self) -> None:
         result = self._cli("runs", "cleanup", "--help")
