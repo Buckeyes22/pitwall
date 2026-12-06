@@ -55,6 +55,7 @@ class OrchestratorToolTests(unittest.TestCase):
                 "answer_and_wait",
                 "wait_dispatch",
                 "steer_and_wait",
+                "queue",
             },
             names,
         )
