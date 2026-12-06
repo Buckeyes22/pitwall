@@ -354,7 +354,9 @@ pitwall agents queue push-check --json
 `queue push-check` is a local, read-only report. It fetches nothing, pushes
 nothing, opens no pull request and changes nothing in CI. It counts distinct task
 ids in first-parent merge commits whose subject names a `T-NNN` id, in
-`<remote>/<base>..<base>` as of the last fetch. It also counts merged tasks that
+`<remote>/<base>..<base>` as of the last fetch. The base is the branch the queue
+recorded in `run.json` when it first ran, so the verdict counts against that
+branch even when another branch is checked out. It also counts merged tasks that
 still sit on the queue's unlanded integration branch.
 
 The remote is the base branch's configured upstream remote, defaulting to
@@ -596,13 +598,31 @@ pitwall agents queue push-check
 ```
 
 Review the integration branch before landing. `pitwall agents runs land` is the
-only step that moves the base branch: it requires a clean checkout on the base
-branch, fast-forwards when the base has not moved, and first merges and gates a
-moved base before fast-forwarding. A conflict or a red tip leaves the base
-untouched. After a successful land it removes the integration branch and its
-worktree; the next run creates a fresh branch from the new base. When more than
-one queue integration branch exists, pass `--queue-id <queue-id>` to `runs land`.
-Nothing in this workflow pushes.
+only step that moves the base branch: it lands onto the branch the queue
+recorded in `run.json` when the queue first ran, and refuses from any other
+checkout (`the checkout at <path> is not on <base>`), moving nothing. It
+requires a clean checkout on that base branch, fast-forwards when the base has
+not moved, and first merges and gates a moved base before fast-forwarding. A
+conflict or a red tip leaves the base untouched. After a successful land it
+removes the integration branch and its worktree; the next run creates a fresh
+branch from the new base. When more than one queue integration branch exists,
+pass `--queue-id <queue-id>` to `runs land`. Nothing in this workflow pushes.
+
+### Using a git-flow branch model
+
+A queue and git-flow sit side by side when the queue lives on a long-lived
+branch instead of `main`:
+
+- Start the queue on `develop`, so its integration branch is created from
+  `develop` and every task merge is recorded there.
+- Land on `develop` with `pitwall agents runs land`; it refuses from `main` or
+  any other checkout.
+- Make releases with your own `git flow release` steps after landing. The queue
+  has no release step and moves no tag.
+- Do not register `pitwall-queue/` or `pitwall-agents/` as git-flow branch
+  types. They are the queue's working branches, not release branches.
+- git-flow's push options are your own publishing step, never the queue's. The
+  queue never pushes; `push-check` only reports what is unpushed.
 
 ## Worked example
 

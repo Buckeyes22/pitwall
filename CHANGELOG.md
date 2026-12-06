@@ -134,6 +134,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `pitwall agents runs merge` and `pitwall agents runs land` print the outcome
+  detail after the unchanged `status=` line (on stdout when the command exits 0,
+  on stderr otherwise) and take `--json`, which prints one object with the
+  status, the sha and the detail. Both merge commits now pass `--no-verify`, so a
+  maintainer's `commit-msg` or `pre-merge-commit` hook cannot block the queue,
+  and a merge that fails with no conflicted paths is reported as `refused` with
+  git's reason instead of `conflict`. `runs land` lands onto the base branch the
+  queue recorded in `run.json` when it first ran and refuses from any other
+  checkout; `queue push-check` counts against that branch too. A bisect, or a
+  multi-commit cherry-pick or revert, now counts as an operation in progress and
+  is named in the refusal, and `runs cleanup --help` says a run whose worktree
+  still exists is kept (use `runs discard`). See `docs/agents/delivery.md` and
+  `docs/agents/queue.md`.
+
 - Locked dnspython 2.9.2 and OpenTelemetry API/SDK 1.45.2 close CVE-2026-128089 and
   CVE-2026-126360. The dependency audit and SBOM include the patched versions.
 

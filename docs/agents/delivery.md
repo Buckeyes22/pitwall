@@ -16,8 +16,8 @@ what a queue reuses later; this page documents only the Stage 1 surface.
 
 ```bash
 pitwall agents runs deliver <dispatch-id>
-pitwall agents runs merge <dispatch-id> [--resume] [--queue-id ID]
-pitwall agents runs land [--queue-id ID]
+pitwall agents runs merge <dispatch-id> [--resume] [--queue-id ID] [--json]
+pitwall agents runs land [--queue-id ID] [--json]
 pitwall agents runs evidence <sha>
 ```
 
@@ -26,6 +26,15 @@ pitwall agents runs evidence <sha>
 run's integration branch and prints `status=<status> tip=<sha>`. `land`
 fast-forwards the base branch and prints `status=<status> base=<sha>`.
 `evidence` prints the recorded entries for one commit.
+
+`merge` and `land` print the outcome detail after the status line when there is
+one: the refusal reason, or git's own message when a merge could not be made.
+The status line itself is unchanged. The detail goes to stdout when the command
+exits `0` and to stderr when it does not, so a caller that parses the first line
+sees the same text as before. With `--json` each command prints one object
+instead of those lines: `{"status": ..., "tipSha": ..., "detail": ...}` for
+`merge` and `{"status": ..., "baseSha": ..., "detail": ...}` for `land`, with
+`null` for a sha that does not exist. Exit codes are unchanged.
 
 Exit codes are `0` success, `1` red or refused, and `2` usage. A bare
 `merge`, `land`, or `evidence` that cannot find what it needs exits `1` or `2`
@@ -174,9 +183,10 @@ also branch from the current tip. A read-only dependency is ready when it has
 Only the runtime merges, one task at a time per run, under `merge.lock`. A
 merge:
 
-1. Refuses if git already has a merge, rebase, cherry-pick, or revert in
-   progress, and refuses if an unfinished merge state exists without
-   `--resume`.
+1. Refuses if git already has a merge, rebase, cherry-pick, revert, a
+   multi-commit cherry-pick or revert (the sequencer), or a bisect in progress,
+   and refuses if an unfinished merge state exists without `--resume`. The
+   detail names the operation.
 2. Requires a green `quick` evidence entry for the delivery sha bound to the
    current `setupHash`; an empty gate configuration is refused.
 3. Merges the task branch with `--no-ff`, so each task is one first-parent
@@ -189,6 +199,13 @@ A conflict aborts cleanly and reports `conflict`; the integration tree is left
 clean and the task goes back for a fix round that merges the integration tip
 into the task branch. A red merge tip reports `red` and marks nothing merged.
 The task is never marked merged when its tip is not in the integration branch.
+
+The runtime's `--no-ff` merge commits (task merges and the land merge) pass
+`--no-verify`, so a maintainer's `commit-msg` or `pre-merge-commit` hook cannot
+block them; the delivery commit is already created with `--no-verify`. A merge
+that fails with no conflicted paths, for example because signing failed, is
+`refused` with git's reason in the detail, not `conflict`, because retrying
+may succeed once the environment is fixed.
 
 Every step (`lock`, `precheck`, `merge`, `gates`, `verify`) is written to
 `merge-state-<task_id>.json` before and after it runs. `runs merge --resume`
@@ -206,8 +223,15 @@ through unchecked.
 
 `runs land` is the only step that moves the base branch:
 
-- The checkout must be on the base branch, clean, and free of an in-progress
-  merge; a detached `HEAD` is a usage error.
+- The base branch is the one the queue recorded in `run.json` when it first
+  ran, not whichever branch happens to be checked out. The checkout must be on
+  that base branch; from any other checkout `land` refuses with
+  `the checkout at <path> is not on <base>` and moves nothing. A queue with no
+  recorded base branch keeps the old behaviour and uses the current branch,
+  and a `run.json` that does not parse exits `1` naming the file.
+- The checkout must be clean and free of an in-progress merge, rebase,
+  cherry-pick, revert, sequencer operation, or bisect; a detached `HEAD` is a
+  usage error.
 - If the base has not moved, the runtime fast-forwards it to the gated
   integration tip.
 - If the base has moved, the runtime first merges the base into the
