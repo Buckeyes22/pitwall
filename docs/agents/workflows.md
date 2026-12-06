@@ -126,6 +126,10 @@ A task with `gates` or `merge` takes the delivery path instead of the plain veri
 
 Task keys are optional: `gates` (extra argv arrays), `merge` (boolean, write mode plus an isolated or `auto` workspace), `fixRoute` (validated like `route`), and `maxFixRounds` (non-negative, default 3). `defaults` may carry `gates` and `maxFixRounds`. A task with either `gates` or `merge` has its `verify` commands folded into its extra `quick` gates. Workflow state gains `deliverySha`, `gateRounds`, and `mergeState`; `merged` joins the terminal-success states only for tasks that merge. The runner adds no daemon or database, and documents without the new keys validate and run exactly as before.
 
+## Persistent project queue
+
+For repository work that outlives one workflow document, the project queue keeps a persistent list of dependent tasks, runs ready ones through the same scheduler and delivery path, parks what needs a decision, and reports what completed while you were away. See [the project queue](queue.md) for its state, commands, parking reasons and limits.
+
 ## Resume guarantees
 
 Resume verifies the workflow digest, canonical registry digest, Git common-directory identity, successful task results, retained write worktrees, and absence of a live scheduler. Completed `succeeded` and `verified` tasks never rerun. Incomplete tasks receive new attempts while their earlier attempt history remains intact. A task persisted as `waiting_for_answer` (a scheduler that died mid-wait) becomes `pending` and re-enters the wait loop for its paused dispatch on resume instead of dispatching fresh; the final cancellation sweep also converts `waiting_for_answer` to `cancelled`. A merge a crash cut off is continued with `runs merge --resume`, which reads its per-task merge state and does not create a second merge commit.

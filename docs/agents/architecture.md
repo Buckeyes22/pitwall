@@ -109,6 +109,10 @@ The runtime adds opt-in isolated worktrees, the local doctor, explicit discovery
 
 Stage 1 extends a workflow task that declares `gates` or `merge`: the runtime makes the delivery commit, runs the maintainer's gate commands in the task worktree, writes commit-bound evidence under the private state root, loops bounded fix rounds, and merges onto an integration branch `pitwall-queue/<workflow-id>` under a merge lock. `runs land` fast-forwards the base branch only after gating the integration tip, and a serial per-task merge state file makes an interrupted merge resumable. No runtime path calls `git push`; the executor push guard is a guard, not a boundary, because executors run as the maintainer's OS user. The evidence store is likewise protected against mistakes and casual forgery, not against a hostile process with the same account. See [verified delivery](delivery.md).
 
+## Project queue
+
+The persistent project queue is a second task source for the same foreground scheduler, not a new service. It stores one queue per repository outside the working tree under the private state root, re-reads `queue.json` each cycle, and runs ready tasks through the existing `_execute_task`, delivery, gate, fix-round and merge path under one `runner.lock`. Parking, ranked decisions, `queue answer`, the away summary and the local read-only push verdict are operator surfaces over that state; nothing in the queue pushes, opens a pull request or changes CI. The queue locks are file locks on one host and the evidence and push guards remain guards rather than security boundaries, because executors run as the maintainer's OS user. See [the project queue](queue.md) for state, commands, parking reasons and limits.
+
 ## Clean-room constraint
 
 Devchain informed the capability analysis, but this implementation is independently designed for this repository and must not copy Elastic License 2.0 source code.

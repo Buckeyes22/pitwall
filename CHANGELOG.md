@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The per-repository project queue keeps a persistent list of dependent tasks,
+  runs ready ones through the existing scheduler and verified-delivery path, and
+  parks what needs an operator decision. `pitwall agents queue` adds, shows and
+  edits tasks, starts the foreground runner, blocks in `wait`, explains and
+  answers parked work, and reports an away summary and a local read-only push
+  verdict. See `docs/agents/queue.md`.
+
 - GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
   prompting guidance. Both routes accept low through max plus Codex's ultra setting and
   reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability

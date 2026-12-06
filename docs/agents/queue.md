@@ -1,0 +1,476 @@
+# Persistent project queue
+
+The project queue runs a repository's dependent tasks from one persistent list.
+It is the same foreground runtime as [host-neutral workflows](workflows.md) with a
+different task source: it re-reads the queue each cycle, dispatches ready tasks,
+and sends every attempt through the existing delivery, gate, fix-round and merge
+path described in [verified delivery](delivery.md). There is no daemon, database
+or web service, and nothing in the queue calls `git push`.
+
+One queue belongs to one repository. The directory is keyed by the repository's
+resolved Git common directory, so linked worktrees of the same repository share
+the queue.
+
+## State location and files
+
+The queue lives outside the working tree at:
+
+```text
+${XDG_STATE_HOME:-~/.local/state}/pitwall/agents/queues/<queue-key>/
+```
+
+`PITWALL_AGENTS_STATE_HOME` relocates the whole state root. `queue-key` is the
+SHA-256 hex digest of the repository's resolved `git rev-parse --git-common-dir`.
+The first twelve characters of the directory name are the queue id, which names
+the integration branch `pitwall-queue/<queue-id>`.
+
+| File | Contents |
+| --- | --- |
+| `queue.json` | The queue document: `schemaVersion`, `nextId`, `tasks`, and `lastSeenAt` after `queue since --mark`. |
+| `queue.json.prev` | The last good queue document, used only in the restore hint. |
+| `config.json` | Gate configuration, `push` thresholds, `inspection` settings, `concurrency` limits, and the gate `setupHash`. |
+| `config.json.prev` | The last good configuration document. |
+| `queue.lock` | Lock held for every queue write. |
+| `runner.lock` | The one-runner lock; a normal exit empties the pid breadcrumb, a crash leaves it for `queue doctor`. |
+| `prompts/<task-id>.md` | The brief snapshot written when the runner prepares runnable tasks. |
+| `run.json` | The integration base commit and base branch for tasks that use delivery. |
+| `gate-evidence.json` | Commit-bound gate evidence written by the shared delivery path; writes are serialized by `.gate-evidence.lock`. |
+| `gate-runs.jsonl` | The uncapped one-row-per-gate-run log. |
+| `gate-runs.archive.jsonl` | Rows moved out of `gate-runs.jsonl` when `GateRunLog.rotate` runs: it appends rows whose `at` is older than `keep_days` (default 400 days) to this file and writes back only the newer rows to the live log. No current command invokes `rotate`. |
+| `base-health.json` | The fail-closed base health record. |
+| `merge-state-<task-id>.json` | Per-task merge progress for a resumable merge. |
+| `merge.lock` | Held for the whole time a task is merged onto the integration branch, and while `runs land` lands it. |
+| `integration-<queue-id>.json` | Metadata for the `pitwall-queue/<queue-id>` integration branch: queue id, branch, recorded base sha, worktree path and creation time. |
+| `gate-slots/` | The per-repository gate slot directory that serializes gate runs. |
+
+Every queue and configuration write is atomic and keeps the previous good file.
+A file that does not parse stops the command with its path and a restore hint; it
+is never repaired silently. The evidence store, gate-run log, merge state and
+base health file are shared with the Stage 1 delivery path, which documents their
+fields in [verified delivery](delivery.md).
+
+## Task record
+
+`queue add --file tasks.json` accepts either a list of task objects or an object
+with a `tasks` list. The queue assigns ids in order (`T-001`, `T-002`, ...); a
+task object may not carry its own `id`. Dependencies may name ids assigned in the
+same file, must name a task that exists, and the dependency graph must be
+acyclic.
+
+```json
+{
+  "tasks": [
+    {
+      "title": "Map the HTTP routes",
+      "mode": "read",
+      "priority": 5,
+      "route": {"provider": "codex", "model": "gpt-5.6-terra"},
+      "prompt": "List every HTTP route and the module that serves it."
+    },
+    {
+      "title": "Check the route docs",
+      "mode": "read",
+      "dependsOn": ["T-001"],
+      "route": {"provider": "codex", "model": "gpt-5.6-terra"},
+      "prompt": "Compare the route list with the agent documentation and name gaps."
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Assigned by the queue as `T-NNN`; ids grow past three digits when needed. |
+| `title` | Optional short label used by `show`, `explain`, `decide` and `since`. |
+| `brief` | The task prompt. A string that names an existing repository-relative file is read as that file; otherwise it is the prompt text. |
+| `prompt` | The prompt as a string, or an object with `text` or a repository-relative `file`. `brief` wins when both are set. |
+| `dependsOn` | Task ids that must be `merged` or `succeeded` before this task can start. |
+| `priority` | Integer used for ordering; higher runs first. Default `0`. |
+| `mode` | `read` or `write`. Default `write`. |
+| `route` | The scheduler route object, or a named route; validated when the runner normalizes the task. |
+| `gates` | Extra `quick` gate argv arrays appended to the configured gates. |
+| `merge` | Boolean; a write task with `merge` uses the integration branch. |
+| `fixRoute` | Optional stronger route used by `retry_stronger_route`. |
+| `maxFixRounds` | Non-negative red-gate fix rounds. Default `3`. |
+| `timeoutSeconds` | Per-attempt timeout; default `1140`, the scheduler default. |
+| `state` | One of the queue states below. New tasks default to `pending`. |
+| `attempts` | One record per dispatch attempt, using the workflow attempt shape. |
+| `gateRounds` | One record per red-gate fix round when the delivery path runs. |
+| `deliverySha`, `mergedSha` | The delivery commit and the integration commit that contains it. |
+| `mergeState` | The last per-task merge step and status. |
+| `cost` | Per-task usage when the queue recorded it; otherwise absent or `null`. |
+| `parkReason`, `parkDetail`, `parkedAt` | Why a parked task stopped and the evidence for the decision. |
+| `outcome`, `error`, `verificationPath`, `finishedAt` | The terminal failure detail, evidence path and finish time. |
+
+A task has no `title` requirement, but a runnable task needs a non-empty `brief`,
+`prompt` or `title`. The runner snapshots the resolved prompt under the queue
+directory, so editing the source file later does not change a task already being
+prepared.
+
+## Queue states
+
+Queue states are named so that the workflow runner keeps its own meanings. The
+queue translates workflow states at the adapter boundary and persists only its
+own names.
+
+| Queue state | Meaning | Workflow state at the boundary |
+| --- | --- | --- |
+| `proposed` | A task added in the `proposed` state. It never starts until `queue approve`. | None; it is never dispatched. |
+| `pending` | Queued, including a task whose dependencies are not satisfied. | `pending` |
+| `ready` | A task whose dependencies are satisfied; the runner also accepts `pending`. | `ready` |
+| `running` | A dispatch is active. | `running` |
+| `waiting_for_answer` | The dispatch has an open ask and the scheduler is waiting for an answer. | `waiting_for_answer` |
+| `delivered` | A delivery commit exists and the task has not entered gate rounds yet. | `running` with `deliverySha` |
+| `gated` | Gate rounds are recorded for the task. | `running` with `gateRounds` |
+| `merged` | A write task's delivery is in the integration tip. | `merged` |
+| `succeeded` | A read task, or a write task that finished without merging, completed. | `succeeded` or `verified` |
+| `parked` | The task cannot continue without an operator decision. It is resumable. | The failed workflow state that preceded parking. |
+| `held` | A dependency is parked or failed, so the task cannot start. It returns to `pending` when the blocker clears. | `blocked` |
+| `cancelled` | The task was cancelled and will not run. | `cancelled` |
+| `failed` | The task ended in a failure the queue does not park. Dependents are blocked. | `failed`, `timed_out`, `verification_failed`, `blocked` or `skipped` |
+
+`merged` is the success state for a write task that merged; `succeeded` is the
+success state for a read task and for a write task that completed without
+merging. Either state satisfies a dependency, whatever the dependent's mode.
+Parking does not fail the task: a parked task and its `held` dependents keep
+their place until `queue answer`.
+
+## Runner
+
+```bash
+pitwall agents queue run
+pitwall agents queue run --max-concurrency 3
+```
+
+`queue run` is foreground and single-scheduler per queue. It acquires
+`runner.lock` non-blocking; a second runner exits 1 with "already has an active
+runner". It re-reads `queue.json` each cycle, picks `pending` and `ready` tasks
+whose dependencies are `merged` or `succeeded`, sorts them by priority descending
+and then by id, and starts them through the scheduler's `_execute_task` path.
+
+Concurrency defaults to 5. The `concurrency` section of `config.json` can set
+`maxConcurrency` and a lower `providerConcurrency` per harness; `--max-concurrency`
+overrides `maxConcurrency` for that run. A provider limit pauses new work for that
+harness without stopping other providers.
+
+The runner stays in the foreground until no task is runnable and no future is
+active. SIGINT and SIGTERM cancel active work and mark remaining active tasks
+`cancelled`. On a normal exit it prints one line with the task count and the
+counts of `failed`, `parked` and `held` tasks, and reminds the session to run
+`queue decide` when anything is parked. It exits 1 when any task in the queue is
+`failed`, whether that failure happened in this run or earlier; parked tasks
+alone do not set the exit code.
+
+A restart resumes from the files, not from memory. A task found `running` or
+`waiting_for_answer` whose recorded dispatch is no longer alive is put back to
+`pending`; a waiting task carries its paused dispatch id, so the runner re-enters
+that dispatch's ask wait instead of starting a fresh executor.
+
+For tasks that use delivery, the first run pins the base commit and branch in
+`run.json` and creates or reuses `pitwall-queue/<queue-id>`. Later runs use the
+same base until the integration branch is landed.
+
+```bash
+pitwall agents queue wait
+pitwall agents queue wait --timeout 600
+```
+
+`queue wait` blocks without dispatching, running gates or spending tokens. It
+reads the queue about twice a second and returns one word:
+
+- `decision` when a task is `parked` or `waiting_for_answer`.
+- `base_red` when the base health record is red.
+- `idle` when the queue is empty or no task is active.
+- `timeout` when `--timeout` seconds pass first.
+
+It exits 0 for `decision`, `base_red` and `idle`, and 1 for `timeout`.
+
+## Commands
+
+Global exit codes are `0` success, `1` a domain refusal or a report that found
+problems, and `2` an argparse usage error. Individual commands add the
+differences below.
+
+| Command | Arguments and flags | Exit |
+| --- | --- | --- |
+| `queue add` | `--file FILE` (required) | 0 added; 1 invalid file or task; 2 missing or malformed arguments |
+| `queue show` | `--json` | 0; 1 when the queue state cannot be read |
+| `queue set` | `id key=value ...`, or `section JSON_FILE` | 0 changed; 1 unknown field or invalid value; 2 missing values or a section without exactly one file |
+| `queue approve` | `task_id` | 0 approved; 1 the task is not `proposed` or does not exist |
+| `queue cancel` | `task_id` | 0 cancelled; 1 the task is `merged` or does not exist |
+| `queue run` | `--max-concurrency N` | 0 no failed tasks; 1 any task is `failed`, the runner is already active, or `N` is not positive; 2 malformed flag |
+| `queue wait` | `--timeout SECONDS` | 0 decision, red base or idle; 1 timeout |
+| `queue explain` | `task_id` | 0 explained; 1 no such task |
+| `queue decide` | `--json` | 0, including "no open decisions"; 1 unreadable state |
+| `queue answer` | `task_id choice` | 0 recorded; 1 unknown task, wrong state or unoffered choice |
+| `queue since` | `--window last-seen\|24h\|7d`, `--mark`, `--json` | 0; 1 unreadable state; 2 bad flag or window |
+| `queue push-check` | `--json` | Always 0, even when the report cannot be built |
+| `queue doctor` | none | 0 no problems; 1 problems reported |
+
+`queue add` prints each assigned id on its own line. `queue show` prints a tab
+table of id, state, priority, mode, dependencies and title; `--json` prints the
+stored document plus the effective configuration. `queue approve` moves only a
+`proposed` task to `pending`. `queue cancel` accepts any task that has not
+merged, including a proposed one.
+
+```bash
+pitwall agents queue approve T-002
+pitwall agents queue cancel T-003
+```
+
+### set
+
+`queue set` has two forms. The task form takes one or more `key=value` pairs;
+each value is parsed as JSON when it is valid JSON and otherwise stays a string.
+
+```bash
+pitwall agents queue set T-001 priority=10
+pitwall agents queue set T-002 dependsOn='["T-001"]'
+pitwall agents queue set T-002 route='{"provider":"codex","model":"gpt-5.6-terra"}'
+```
+
+Settable task keys are `priority`, `title`, `dependsOn`, `mode`, `route`,
+`gates`, `merge`, `maxFixRounds`, `brief`, `prompt` and `timeoutSeconds`. A task
+id cannot be changed. Changing `dependsOn` revalidates the graph.
+
+The configuration form replaces one section from a JSON file:
+
+```bash
+pitwall agents queue set gates gates.json
+pitwall agents queue set push push.json
+pitwall agents queue set inspection inspection.json
+pitwall agents queue set concurrency concurrency.json
+```
+
+- `gates` is parsed as a gate configuration and updates `setupHash`; the delivery
+  page describes its keys.
+- `push` accepts `minTasks`, `warnTasks` and `maxAgeHours`; omitted keys keep
+  their defaults, and `maxAgeHours` must be a positive number.
+- `concurrency` accepts `maxConcurrency` and `providerConcurrency`, both positive
+  integers per key.
+- `inspection` is stored as given. No command in this stage reads it.
+
+`queue explain` prints the one rule holding a task: the park reason, the parked
+or failed ancestors for a held task, the dependency it waits on, a red base, or
+the concurrency limit. It prints `ready` when none of those apply. It never
+changes state.
+
+## Parking, decisions and answers
+
+A task that cannot continue is moved to `parked` with one of six reason codes,
+and its transitive `pending` or `ready` dependents become `held`. Other tasks
+keep running. The runner stops only when nothing else is runnable.
+
+| Reason | When it is recorded | Choices accepted by `queue answer` |
+| --- | --- | --- |
+| `fix_rounds_exhausted` | Red gates used every `maxFixRounds` round. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
+| `merge_conflict` | The merge hit a conflict that was not fixed. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
+| `ask_unanswered` | A dispatch ask has no auto-answer, or the ask bound was reached. | One of the option ids the ask offered, as listed by `queue decide` |
+| `base_red` | Base health was red at the integration tip. `retry` keeps the delivered work and retries only the merge; the other three retry reasons start a fresh attempt. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
+| `route_down` | Preflight failed or the executor exited 78. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
+| `gate_command_needed` | A task needs gates and none are configured; the proposed gates are the detail. | `yes` or `no` |
+
+For `fix_rounds_exhausted`, `merge_conflict` and `route_down`, `retry` dispatches a
+fresh attempt, clearing the last attempt's resumable status, delivery sha, gate
+rounds and merge state.
+`retry_stronger_route` first replaces the route with the task's `fixRoute`, so it
+fails if no stronger route is configured. `edit_brief:<text>` replaces the
+prompt with the text after the colon and drops `brief`. `cancel` ends the task.
+A `base_red` retry keeps its delivered work: it clears only the merge state and
+retries the merge. The other three retry reasons start a fresh attempt.
+
+For `gate_command_needed`, `yes` applies the proposed gates to `config.json`,
+then retries; `no` cancels the task. For `ask_unanswered`, the choice must be one
+of the option ids in the ask. When the task is still `waiting_for_answer` and its
+worker is alive, `queue answer` only writes the answer to the dispatch mailbox;
+the running worker continues by itself and the task record is not changed. When
+the task is parked as `ask_unanswered` and no worker is alive, `queue answer`
+writes the answer and returns the task to `pending` with the paused dispatch
+recorded, so the next `queue run` resumes that dispatch's ask wait. An ask whose
+options include `abort` accepts `abort` like any other offered id. See [the
+orchestrator channel](orchestrator-channel.md) for the mailbox contract.
+
+```bash
+pitwall agents queue decide
+pitwall agents queue decide --json
+pitwall agents queue answer T-003 yes
+pitwall agents queue answer T-004 retry
+pitwall agents queue answer T-005 'edit_brief:Add the missing migration and its test.'
+```
+
+`queue decide` lists one entry per parked task and one per live
+`waiting_for_answer` task with an open ask. Entries are ranked by how many tasks
+the decision unblocks (transitive dependents), then by age, then by task id. Each
+entry prints the question, the evidence (the failing command and first error line,
+the proposed gates, or the ask options) and a recommendation. The recommendation
+comes from the ask's default or first option, recommends `retry_stronger_route`
+when a `fixRoute` is set for exhausted fix rounds, and otherwise comes from the
+last failure summary for a parked task. `--json` prints the same fields as
+objects. With nothing open it prints `no open decisions`.
+
+## since
+
+```bash
+pitwall agents queue since
+pitwall agents queue since --window 24h
+pitwall agents queue since --window 7d --mark
+pitwall agents queue since --window last-seen --json
+```
+
+`queue since` reports what finished, what is stuck, what is waiting on you and
+what the recorded dispatches cost. It reads the queue and the observations usage
+ledger only; it never runs a task, a gate or a merge.
+
+`--window` accepts `last-seen` (the default), `24h` or `7d`. `last-seen` starts at
+`lastSeenAt` in `queue.json`; before any mark it has no lower bound and covers the
+whole recorded queue. `24h` and `7d` are relative to now. `--mark` records the
+current time as the next `lastSeenAt`, and is the only write the command makes.
+
+The text report has four parts:
+
+- `merged`: write tasks merged and read tasks succeeded inside the window.
+- `stuck`: failed tasks inside the window, plus every task still `parked`
+  whatever its age, with its reason.
+- `waiting on you`: the open decisions and how many tasks each unblocks.
+- `cost` and `pushed`.
+
+Cost is summed from the runtime's per-dispatch usage records over every attempt
+and gate round of the task. A task whose dispatches left no usage record shows
+`null`, not zero; the total is `null` when no task has a record. The text report
+prints `cost: n/a` in that case. `pushed` is always `no`: this command performs
+no push. `--json` adds the raw per-task costs and the ten most recent task events.
+
+## push-check
+
+```bash
+pitwall agents queue push-check
+pitwall agents queue push-check --json
+```
+
+`queue push-check` is a local, read-only report. It fetches nothing, pushes
+nothing, opens no pull request and changes nothing in CI. It counts distinct task
+ids in first-parent merge commits whose subject names a `T-NNN` id, in
+`<remote>/<base>..<base>` as of the last fetch. It also counts merged tasks that
+still sit on the queue's unlanded integration branch.
+
+The remote is the base branch's configured upstream remote, defaulting to
+`origin`. When there is no remote-tracking ref, it counts from the start of the
+base branch and says so in the detail.
+
+The first verdict row that applies, top to bottom, is printed:
+
+| Verdict | When |
+| --- | --- |
+| `NOTHING` | Nothing is unpushed. |
+| `BLOCKED` | Base health is red at the tip, or the remote ref has commits the base lacks. |
+| `LARGE` | At least `warnTasks` merged tasks. This warns; it never blocks. |
+| `READY` | At least `minTasks` merged tasks, or the oldest unpushed task is older than `maxAgeHours` when that is set. |
+| `NOT YET` | Below `minTasks`. |
+
+The thresholds live under `push` in `config.json`: `minTasks` defaults to 10,
+`warnTasks` to 50, and `maxAgeHours` is unset by default. The exit code is always
+0, including when the report cannot be built; that error goes to stderr.
+
+## MCP tool and skill
+
+An MCP server running for the orchestrator role exposes the `queue` tool with two
+operations. `show` returns the stored queue document plus the effective
+configuration. `add` takes a `tasks` array, validates it exactly like
+`pitwall agents queue add --file`, and returns the assigned ids. The tool does
+not run, answer or cancel anything; those stay on the CLI. Specialist roles do
+not get the tool.
+
+The `## Project queue` section of the
+[subagent model routing skill](../../plugins/claude/skills/subagent-model-routing/SKILL.md#project-queue)
+tells an orchestrating session to add tasks from a JSON file, start the runner as
+a background job, block in `queue wait`, use `queue explain` and `queue decide`,
+and keep the queue directory on one machine.
+
+## Integration branch workflow
+
+For a write task with `merge`, the runner delivers a commit, runs the configured
+gates, merges onto the integration branch, and gates the new tip. The base branch
+does not move during the queue run.
+
+```bash
+pitwall agents queue set gates gates.json
+pitwall agents queue run
+git log --oneline --first-parent pitwall-queue/<queue-id>
+pitwall agents runs land
+pitwall agents queue push-check
+```
+
+Review the integration branch before landing. `pitwall agents runs land` is the
+only step that moves the base branch: it requires a clean checkout on the base
+branch, fast-forwards when the base has not moved, and first merges and gates a
+moved base before fast-forwarding. A conflict or a red tip leaves the base
+untouched. After a successful land it removes the integration branch and its
+worktree; the next run creates a fresh branch from the new base. When more than
+one queue integration branch exists, pass `--queue-id <queue-id>` to `runs land`.
+Nothing in this workflow pushes.
+
+## Worked example
+
+```bash
+cat > queue-tasks.json <<'JSON'
+{
+  "tasks": [
+    {
+      "title": "Map the HTTP routes",
+      "mode": "read",
+      "priority": 5,
+      "route": {"provider": "codex", "model": "gpt-5.6-terra"},
+      "prompt": "List every HTTP route and the module that serves it."
+    },
+    {
+      "title": "Check the route docs",
+      "mode": "read",
+      "dependsOn": ["T-001"],
+      "route": {"provider": "codex", "model": "gpt-5.6-terra"},
+      "prompt": "Compare the route list with the agent documentation and name gaps."
+    }
+  ]
+}
+JSON
+
+pitwall agents queue add --file queue-tasks.json
+pitwall agents queue show
+pitwall agents queue run
+```
+
+To wait without spending tokens while the run continues:
+
+```bash
+pitwall agents queue wait --timeout 600
+pitwall agents queue explain T-002
+pitwall agents queue decide
+pitwall agents queue since --window 24h --mark
+pitwall agents queue doctor
+```
+
+If the queue parks a task, read `queue decide`, then answer it:
+
+```bash
+pitwall agents queue answer T-002 retry
+pitwall agents queue run
+```
+
+## Limits
+
+- The queue locks and run leases are files on one host. A queue directory shared
+  across machines is unsupported, and `queue doctor` says so.
+- The queue is not a security boundary. An executor runs as the maintainer's OS
+  user and can write any file that user can, including the queue, evidence,
+  merge state and base health files. The before-and-after comparison and
+  validation on read catch mistakes and ordinary tampering, not a hostile
+  process with the same account.
+- The push guard is a guard, not a boundary. It points the executor's
+  `core.hooksPath` at a private refusing hook, but `git push --no-verify`,
+  unsetting the variables, or using the maintainer's own credentials gets past
+  it. A real boundary needs credentials the executor does not hold, or branch
+  protection on the remote.
+- Cost covers only dispatches that left usage records. A task run by a dispatch
+  with no usage record shows `null`, not zero, and the total is `null` when no
+  task has a record.
+- The queue never pushes, opens a pull request or changes CI. `runs land` moves
+  the local base branch; publishing it is the operator's step.
