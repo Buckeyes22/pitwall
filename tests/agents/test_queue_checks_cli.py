@@ -8,6 +8,7 @@ import subprocess
 import sys
 import types
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +16,17 @@ import pytest
 
 from pitwall.agents.checks import build_report, dismiss
 from pitwall.agents.cli import build_parser
+from pitwall.agents.evidence import GateRunLog
 from pitwall.agents.queue_cli import handle_queue
 from pitwall.agents.queue_store import QueueStore
 
 IMPORTANT = "no-test-runner"
 IMPORTANT_TITLE = "No test runner found"
+SIGNATURE = "sig-1"
+GUARD_ID = "guard-1"
+GUARD_TITLE = "No repeated signature sig-1"
+DID_NOT_HOLD = f"guard-did-not-hold:{GUARD_ID}"
+CORRUPT_KEY = "guards-registry-corrupt"
 
 
 @dataclass
@@ -66,6 +73,61 @@ def add_queue(fixture: Fixture, capsys: pytest.CaptureFixture[str]) -> None:
     )
     assert run_cli(["queue", "add", "--file", str(tasks_file)], fixture.env) == 0
     capsys.readouterr()
+
+
+def iso_days_ago(days: float) -> str:
+    moment = datetime.now(UTC) - timedelta(days=days)
+    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def write_registry(repo: Path, *, date: str, state: str = "active") -> Path:
+    path = repo / ".pitwall" / "guards.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "guards": [
+                    {
+                        "id": GUARD_ID,
+                        "title": GUARD_TITLE,
+                        "explanation": "The signature must not return.",
+                        "kind": "instruction",
+                        "guards": {"signature": SIGNATURE, "class": None, "area": None},
+                        "gate": None,
+                        "taskId": "T-900",
+                        "date": date,
+                        "state": state,
+                    }
+                ],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def write_incidents(store: QueueStore, at: str) -> None:
+    log = GateRunLog(store.directory)
+    for offset in range(2):
+        log.append(
+            {
+                "at": at,
+                "green": False,
+                "command": "pytest -q",
+                "signature": SIGNATURE,
+                "taskId": f"T-{900 + offset:03d}",
+                "error": "test failed",
+                "pathCounts": {"src": 1},
+            }
+        )
+
+
+def give_a_failing_guard(fixture: Fixture) -> None:
+    write_registry(fixture.repo, date=iso_days_ago(2))
+    write_incidents(fixture.store, at=iso_days_ago(1))
 
 
 def test_checks_prints_report_and_writes_only_with_a_queue(
@@ -128,6 +190,81 @@ def test_plan_without_a_queue_exits_1(fixture: Fixture, capsys: pytest.CaptureFi
     captured = capsys.readouterr()
     assert captured.err.startswith("pitwall agents:")
     assert "queue add" in captured.err
+
+
+def test_show_describes_a_guard_that_did_not_hold(
+    fixture: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_queue(fixture, capsys)
+    give_a_failing_guard(fixture)
+
+    assert run_cli(["queue", "checks", "show", DID_NOT_HOLD], fixture.env) == 0
+    output = capsys.readouterr().out
+    assert "A guard did not hold" in output
+    assert "why: 2 matching failure(s) returned after this guard was added." in output
+    assert (
+        "next: Open the guard with `queue guards`, then retire it or ask for a stronger one."
+        in output
+    )
+
+
+def test_show_describes_the_corrupt_registry_item(
+    fixture: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_queue(fixture, capsys)
+    registry = fixture.repo / ".pitwall" / "guards.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text("{not json", encoding="utf-8")
+
+    assert run_cli(["queue", "checks", "show", CORRUPT_KEY], fixture.env) == 0
+    output = capsys.readouterr().out
+    assert "The guard registry is corrupt" in output
+    assert "why:" in output
+    assert "next:" in output
+
+
+def test_plan_for_a_dynamic_key_adds_one_proposed_read_task_with_source_checks(
+    fixture: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_queue(fixture, capsys)
+    give_a_failing_guard(fixture)
+
+    assert run_cli(["queue", "checks", "plan", DID_NOT_HOLD], fixture.env) == 0
+    output = capsys.readouterr().out
+    document = fixture.store.read()
+    assert len(document["tasks"]) == 2
+    planned = document["tasks"][-1]
+    assert planned["state"] == "proposed"
+    assert planned["mode"] == "read"
+    assert planned["source"] == "checks"
+    assert "A guard did not hold" in planned["title"]
+    assert DID_NOT_HOLD in planned["prompt"]
+    assert "investigation" in planned["prompt"].lower()
+    assert planned["id"] in output
+    assert f"queue approve {planned['id']}" in output
+
+
+def test_show_and_plan_still_reject_an_unknown_key_with_exit_1_and_one_line(
+    fixture: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_queue(fixture, capsys)
+    for command in ("show", "plan"):
+        assert run_cli(["queue", "checks", command, "not-a-key"], fixture.env) == 1
+        captured = capsys.readouterr()
+        assert captured.err.startswith("pitwall agents:")
+        assert captured.err.count("\n") == 1
+        assert "unknown suggestion" in captured.err
+
+
+def test_show_of_a_dynamic_key_that_is_not_in_the_current_report_is_rejected(
+    fixture: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_queue(fixture, capsys)
+
+    assert run_cli(["queue", "checks", "show", "guard-did-not-hold:nope"], fixture.env) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("pitwall agents:")
+    assert captured.err.count("\n") == 1
 
 
 def test_gates_without_a_queue_exits_1(

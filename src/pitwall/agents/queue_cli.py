@@ -606,18 +606,6 @@ def _render_checks(report: Mapping[str, Any]) -> None:
         print("no open suggestions")
 
 
-def _checks_suggestion(key: str) -> dict[str, Any]:
-    """One catalogue suggestion, including ones already resolved in this repository."""
-
-    from .checks import _CATALOGUE, ChecksError
-
-    entry = _CATALOGUE.get(key)
-    if entry is None:
-        raise ChecksError(f"unknown suggestion {key!r}")
-    priority, title, why, next_step = entry
-    return {"key": key, "priority": priority, "title": title, "why": why, "next": next_step}
-
-
 def _render_gates_proposal(proposal: Mapping[str, Any]) -> None:
     for phase in ("quick", "full"):
         commands = proposal.get(phase) or []
@@ -669,7 +657,15 @@ def _handle_checks_gates(args: Any, env: Mapping[str, str], store: QueueStore) -
 
 
 def _handle_checks(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
-    from .checks import ChecksError, build_report, dismiss, restore, set_hidden, write_report
+    from .checks import (
+        ChecksError,
+        build_report,
+        dismiss,
+        restore,
+        set_hidden,
+        suggestion_detail,
+        write_report,
+    )
 
     store = QueueStore(env, Path(repo_root))
     command = getattr(args, "checks_command", None)
@@ -682,7 +678,7 @@ def _handle_checks(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
             _render_checks(report)
         return 0
     if command == "show":
-        item = _checks_suggestion(str(args.key))
+        item = suggestion_detail(env, Path(repo_root), str(args.key))
         print(f"[{item['priority']}] {item['title']}")
         print(f"why: {item['why']}")
         print(f"next: {item['next']}")
@@ -693,7 +689,7 @@ def _handle_checks(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
         )
         return 0
     if command == "plan":
-        item = _checks_suggestion(str(args.key))
+        item = suggestion_detail(env, Path(repo_root), str(args.key))
         store = QueueStore(env, Path(repo_root))
         if not store.path.is_file():
             raise ChecksError(
