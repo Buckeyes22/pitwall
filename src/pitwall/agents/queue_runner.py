@@ -1,0 +1,779 @@
+"""Foreground queue runner (spec 6.3).
+
+The queue runner is the workflow scheduler with a different task source. It
+re-reads ``queue.json`` every cycle, picks tasks whose dependencies are
+satisfied up to ``maxConcurrency`` and the per-provider limits, and executes
+each through the scheduler's existing :func:`_execute_task` path. A small
+adapter (:class:`_QueueController`) exposes the handful of attributes those
+helpers use and persists every change through :class:`QueueStore`, so delivery,
+gates, fix rounds and merges are shared rather than copied.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Mapping
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .landing import BaseHealth
+from .merge import ensure_integration, integration_branch_name
+from .queue_store import QUEUE_STATES, QueueStore
+from .registry import load_registry
+from .run_store import (
+    atomic_write_bytes,
+    atomic_write_json,
+    ensure_private_directory,
+    state_root,
+    utc_now,
+)
+from .scheduler import (
+    TaskRunner,
+    WorkflowRunError,
+    _auto_answer,
+    _execute_task,
+    _pid_alive,
+    _ProductionRunner,
+    _task_uses_delivery,
+    _WorkflowFileLock,
+)
+from .workflow import validate_workflow
+
+__all__ = ["ready_task_ids", "run_queue", "wait_for_attention"]
+
+_RUNNABLE_STATES = frozenset(
+    {"pending", "ready", "running", "waiting_for_answer", "delivered", "gated"}
+)
+_FAILURE_STATES = frozenset({"failed", "timed_out", "verification_failed", "blocked", "skipped"})
+_ACTIVE_STATES = frozenset({"pending", "ready", "running", "waiting_for_answer"})
+_DECISION_STATES = frozenset({"parked", "waiting_for_answer"})
+_DEFAULT_MAX_CONCURRENCY = 5
+_DEFAULT_TIMEOUT_SECONDS = 1140
+_DEFAULT_MAX_FIX_ROUNDS = 3
+_POLL_SECONDS = 0.1
+_ATTENTION_POLL_SECONDS = 0.5
+
+
+def _priority(record: Mapping[str, Any]) -> int:
+    value = record.get("priority", 0)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value
+
+
+def _records(state: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    tasks = state.get("tasks", {})
+    if isinstance(tasks, Mapping):
+        return {str(task_id): record for task_id, record in tasks.items()}
+    if isinstance(tasks, list):
+        return {
+            str(record["id"]): record
+            for record in tasks
+            if isinstance(record, Mapping) and isinstance(record.get("id"), str)
+        }
+    return {}
+
+
+def ready_task_ids(state: Mapping[str, Any]) -> list[str]:
+    """Pending tasks whose dependencies are satisfied, in run order.
+
+    A dependency is satisfied when it is ``merged`` or ``succeeded``, whatever
+    its mode: a write task whose delivery had no changes succeeds without
+    merging, and its dependents must still start. A failed or unfinished
+    dependency leaves the dependent unready. Ties break by priority descending
+    and then by id.
+    """
+
+    records = _records(state)
+    ready: list[str] = []
+    for task_id, record in records.items():
+        if record.get("state") not in {"pending", "ready"}:
+            continue
+        satisfied = True
+        for dependency in record.get("dependsOn") or []:
+            dependency_record = records.get(str(dependency))
+            if dependency_record is None or dependency_record.get("state") not in {
+                "merged",
+                "succeeded",
+            }:
+                satisfied = False
+                break
+        if satisfied:
+            ready.append(task_id)
+    ready.sort(key=lambda task_id: (-_priority(records[task_id]), task_id))
+    return ready
+
+
+def _queue_to_scheduler_state(record: Mapping[str, Any]) -> str:
+    state = record.get("state")
+    if state in {"delivered", "gated"}:
+        return "running"
+    if state == "failed":
+        outcome = record.get("outcome")
+        if isinstance(outcome, str) and outcome in _FAILURE_STATES:
+            return outcome
+        return "failed"
+    if isinstance(state, str) and state in QUEUE_STATES:
+        return state
+    return "failed"
+
+
+def _scheduler_to_queue_state(record: Mapping[str, Any]) -> str:
+    state = record.get("state")
+    if state == "merged":
+        return "merged"
+    if state in {"succeeded", "verified"}:
+        return "succeeded"
+    if state == "running":
+        if record.get("gateRounds"):
+            return "gated"
+        if record.get("deliverySha"):
+            return "delivered"
+        return "running"
+    if state == "waiting_for_answer":
+        return "waiting_for_answer"
+    if state == "cancelled":
+        return "cancelled"
+    if state in _FAILURE_STATES:
+        return "failed"
+    if isinstance(state, str) and state in QUEUE_STATES:
+        return state
+    return "failed"
+
+
+def _record_from_view(task_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
+    record = dict(view)
+    record["id"] = task_id
+    scheduler_state = str(record.get("state") or "failed")
+    queue_state = _scheduler_to_queue_state(record)
+    record["state"] = queue_state
+    if queue_state == "failed":
+        outcome = record.get("outcome")
+        if not isinstance(outcome, str) or outcome not in _FAILURE_STATES:
+            outcome = scheduler_state if scheduler_state in _FAILURE_STATES else "failed"
+        record["outcome"] = outcome
+    else:
+        record.pop("outcome", None)
+    return record
+
+
+class _QueueController:
+    """The scheduler-facing view of one queue, backed by ``QueueStore``.
+
+    It exposes the attributes ``_execute_task`` and its helpers use on a
+    :class:`~pitwall.agents.scheduler._StateController`: ``directory``,
+    ``state`` (with ``workflowId`` = the queue id, ``baseSha`` and ``tasks``),
+    ``lock`` and ``mutate``. Every mutation runs inside ``QueueStore.edit``, so
+    it takes the queue lock, re-reads the file and writes atomically.
+    """
+
+    def __init__(
+        self,
+        store: QueueStore,
+        queue_id: str,
+        *,
+        base_sha: str | None = None,
+        prompt_snapshots: Mapping[str, str] | None = None,
+    ) -> None:
+        self.store = store
+        self.queue_id = queue_id
+        self.directory = store.directory
+        self.base_sha = base_sha
+        self.prompt_snapshots = dict(prompt_snapshots or {})
+        self.lock = threading.RLock()
+        self.state: dict[str, Any] = {
+            "workflowId": queue_id,
+            "baseSha": base_sha,
+            "promptSnapshots": dict(self.prompt_snapshots),
+            "tasks": {},
+        }
+        self.refresh()
+
+    def _view(self, document: Mapping[str, Any]) -> dict[str, Any]:
+        tasks: dict[str, dict[str, Any]] = {}
+        for record in document["tasks"]:
+            view = dict(record)
+            view["state"] = _queue_to_scheduler_state(record)
+            if not isinstance(view.get("attempts"), list):
+                view["attempts"] = []
+            tasks[str(record["id"])] = view
+        return {
+            "workflowId": self.queue_id,
+            "baseSha": self.base_sha,
+            "promptSnapshots": dict(self.prompt_snapshots),
+            "tasks": tasks,
+        }
+
+    def refresh(self) -> None:
+        with self.lock:
+            self.state = self._view(self.store.read())
+
+    def set_base(self, base_sha: str) -> None:
+        with self.lock:
+            self.base_sha = base_sha
+            self.state["baseSha"] = base_sha
+
+    def update_prompts(self, snapshots: Mapping[str, str]) -> None:
+        with self.lock:
+            self.prompt_snapshots = dict(snapshots)
+
+    def mutate(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        with self.lock:
+
+            def apply(document: dict[str, Any]) -> None:
+                view = self._view(document)
+                callback(view)
+                document["tasks"] = [
+                    _record_from_view(str(record["id"]), view["tasks"][str(record["id"])])
+                    for record in document["tasks"]
+                ]
+                self.state = view
+
+            self.store.edit(apply)
+
+
+@dataclass(frozen=True)
+class _RuntimeConfig:
+    gates: Mapping[str, Any] = field(default_factory=dict)
+    max_concurrency: int = _DEFAULT_MAX_CONCURRENCY
+    provider_concurrency: Mapping[str, int] = field(default_factory=dict)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _positive_integer(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise WorkflowRunError(f"{field} must be a positive integer")
+    return value
+
+
+def _runtime_config(store: QueueStore, override: int | None) -> _RuntimeConfig:
+    config = store.config()
+    section = config.get("concurrency") or {}
+    if not isinstance(section, Mapping):
+        raise WorkflowRunError("queue concurrency section must be an object")
+    if override is not None:
+        maximum = _positive_integer(override, "max_concurrency")
+    else:
+        maximum = _positive_integer(
+            section.get("maxConcurrency", _DEFAULT_MAX_CONCURRENCY), "queue maxConcurrency"
+        )
+    provider_concurrency: dict[str, int] = {}
+    raw_provider = section.get("providerConcurrency") or {}
+    if not isinstance(raw_provider, Mapping):
+        raise WorkflowRunError("queue providerConcurrency must be an object")
+    for harness, value in raw_provider.items():
+        if not isinstance(harness, str) or not harness:
+            raise WorkflowRunError("queue providerConcurrency keys must be non-empty strings")
+        provider_concurrency[harness] = _positive_integer(
+            value, f"queue providerConcurrency.{harness}"
+        )
+    return _RuntimeConfig(
+        gates=dict(config.get("gates") or {}),
+        max_concurrency=maximum,
+        provider_concurrency=provider_concurrency,
+    )
+
+
+def _inside_repo(repo_root: Path, relative: str) -> Path | None:
+    candidate = Path(relative)
+    if candidate.is_absolute() or ".." in candidate.parts:
+        return None
+    root = Path(repo_root).resolve()
+    resolved = (root / candidate).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError:
+        return None
+    return resolved if resolved.is_file() else None
+
+
+def _prompt_text(record: Mapping[str, Any], repo_root: Path) -> str:
+    task_id = str(record.get("id"))
+    for key in ("brief", "prompt"):
+        value = record.get(key)
+        if isinstance(value, str) and value.strip():
+            if key == "brief":
+                path = _inside_repo(repo_root, value)
+                if path is not None:
+                    return path.read_text(encoding="utf-8")
+            return value
+        if isinstance(value, Mapping):
+            if isinstance(value.get("text"), str) and value["text"]:
+                return str(value["text"])
+            if isinstance(value.get("file"), str):
+                path = _inside_repo(repo_root, str(value["file"]))
+                if path is not None:
+                    return path.read_text(encoding="utf-8")
+    title = record.get("title")
+    if isinstance(title, str) and title.strip():
+        return title
+    raise WorkflowRunError(f"queue task {task_id} has no brief, prompt or title")
+
+
+def _prepare_prompt_snapshots(
+    store: QueueStore, repo_root: Path, document: Mapping[str, Any]
+) -> dict[str, str]:
+    prompt_dir = store.directory / "prompts"
+    ensure_private_directory(prompt_dir)
+    snapshots: dict[str, str] = {}
+    for record in document["tasks"]:
+        if record.get("state") not in _RUNNABLE_STATES:
+            continue
+        task_id = str(record["id"])
+        relative = f"prompts/{task_id}.md"
+        target = store.directory / relative
+        data = _prompt_text(record, repo_root).encode("utf-8")
+        try:
+            unchanged = target.read_bytes() == data
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            atomic_write_bytes(target, data)
+        snapshots[task_id] = relative
+    return snapshots
+
+
+def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
+    definition: dict[str, Any] = {
+        "route": record.get("route"),
+        "mode": record.get("mode", "write"),
+        "prompt": {"file": f"prompts/{task_id}.md"},
+        "dependsOn": list(record.get("dependsOn") or []),
+        "contextFrom": record.get("contextFrom") or [],
+        "timeoutSeconds": record.get("timeoutSeconds", _DEFAULT_TIMEOUT_SECONDS),
+        "workspace": record.get("workspace") or "auto",
+        "retry": record.get("retry"),
+        "verify": record.get("verify") or [],
+        "gates": record.get("gates") or [],
+        "merge": bool(record.get("merge", False)),
+        "maxFixRounds": record.get("maxFixRounds", _DEFAULT_MAX_FIX_ROUNDS),
+    }
+    if record.get("fixRoute") is not None:
+        definition["fixRoute"] = record["fixRoute"]
+    if record.get("askSupport"):
+        definition["askSupport"] = True
+    if record.get("maxAsks") is not None:
+        definition["maxAsks"] = record["maxAsks"]
+    return definition
+
+
+def _stub_definition(record: Mapping[str, Any]) -> dict[str, Any]:
+    """A valid stand-in so inactive tasks can still be dependency targets."""
+
+    return {
+        "route": {"provider": "opencode", "model": "inactive/queue-task"},
+        "mode": "read",
+        "prompt": {"text": "inactive queue task"},
+        "dependsOn": list(record.get("dependsOn") or []),
+    }
+
+
+def _normalize_queue(
+    store: QueueStore,
+    repo_root: Path,
+    document: Mapping[str, Any],
+    runtime: _RuntimeConfig,
+    registry: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    snapshots = _prepare_prompt_snapshots(store, repo_root, document)
+    definitions: dict[str, dict[str, Any]] = {}
+    for record in document["tasks"]:
+        task_id = str(record["id"])
+        if record.get("state") in _RUNNABLE_STATES:
+            definitions[task_id] = _task_definition(task_id, record)
+        else:
+            definitions[task_id] = _stub_definition(record)
+    raw = {
+        "schemaVersion": 1,
+        "name": f"queue-{store.directory.name[:12]}",
+        "defaults": {
+            "maxConcurrency": runtime.max_concurrency,
+            "providerConcurrency": dict(runtime.provider_concurrency),
+            "timeoutSeconds": _DEFAULT_TIMEOUT_SECONDS,
+            "workspace": "auto",
+            "failurePolicy": "continue",
+            "gates": dict(runtime.gates),
+            "maxFixRounds": _DEFAULT_MAX_FIX_ROUNDS,
+        },
+        "tasks": definitions,
+    }
+    try:
+        normalized, _warnings = validate_workflow(
+            raw,
+            source_path=store.directory / "queue.json",
+            repo_root=Path(repo_root),
+            registry=registry,
+            host="copilot",
+        )
+    except ValueError as exc:
+        raise WorkflowRunError(f"queue task definition is invalid: {exc}") from exc
+    return normalized, snapshots
+
+
+def _attach_base(
+    controller: _QueueController,
+    store: QueueStore,
+    env: Mapping[str, str],
+    repo_root: Path,
+    normalized: Mapping[str, Any],
+    queue_id: str,
+) -> None:
+    uses_integration = any(
+        task.get("mode") == "write" and _task_uses_delivery(task)
+        for task in normalized["tasks"].values()
+    )
+    if not uses_integration:
+        return
+    run_document = _read_json(store.directory / "run.json")
+    base_sha = run_document.get("baseSha")
+    if not isinstance(base_sha, str) or not base_sha:
+        base_sha = None
+    branch = integration_branch_name(queue_id)
+    exists = (
+        _run_git_quiet(repo_root, ["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"]) == 0
+    )
+    if base_sha is None or not exists or run_document.get("queueId") != queue_id:
+        base_sha = _head_sha(repo_root)
+        atomic_write_json(
+            store.directory / "run.json",
+            {
+                "queueId": queue_id,
+                "baseSha": base_sha,
+                "baseBranch": _branch_name(repo_root),
+            },
+        )
+    controller.set_base(base_sha)
+    ensure_integration(env, repo_root, queue_id=queue_id, base_sha=base_sha)
+
+
+def _run_git_quiet(repo_root: Path, argv: list[str]) -> int:
+    result = subprocess.run(
+        ["git", *argv],
+        cwd=str(repo_root),
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode
+
+
+def _head_sha(repo_root: Path) -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo_root),
+        capture_output=True,
+        check=True,
+    )
+    return result.stdout.decode("utf-8", errors="replace").strip()
+
+
+def _branch_name(repo_root: Path) -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=str(repo_root),
+        capture_output=True,
+        check=False,
+    )
+    return result.stdout.decode("utf-8", errors="replace").strip() or "HEAD"
+
+
+def _dispatch_alive(env: Mapping[str, str], dispatch_id: Any) -> bool:
+    if not isinstance(dispatch_id, str) or not dispatch_id:
+        return False
+    run_path = state_root(env) / "runs" / dispatch_id / "run.json"
+    try:
+        document = json.loads(run_path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return False
+    if not isinstance(document, dict):
+        return False
+    if document.get("state") in {
+        "succeeded",
+        "failed",
+        "timed_out",
+        "cancelled",
+        "preflight_failed",
+        "paused",
+    }:
+        return False
+    supervisor = document.get("supervisor")
+    pid = supervisor.get("pid") if isinstance(supervisor, Mapping) else None
+    return _pid_alive(pid)
+
+
+def _recover(controller: _QueueController, env: Mapping[str, str]) -> None:
+    def recover(state: dict[str, Any]) -> None:
+        for record in state["tasks"].values():
+            if record.get("state") != "running":
+                continue
+            attempts = record.get("attempts") or []
+            dispatch_id = attempts[-1].get("dispatchId") if attempts else None
+            if _dispatch_alive(env, dispatch_id):
+                continue
+            # ``_execute_task`` re-enters delivery when the last attempt
+            # succeeded; otherwise it dispatches a fresh attempt.
+            record["state"] = "pending"
+            record["finishedAt"] = None
+
+    controller.mutate(recover)
+
+
+def _block_dependents(state: dict[str, Any]) -> None:
+    changed = True
+    while changed:
+        changed = False
+        for record in state["tasks"].values():
+            if record.get("state") not in {"pending", "ready"}:
+                continue
+            dependencies = record.get("dependsOn") or []
+            if any(
+                (state["tasks"].get(str(dependency)) or {}).get("state") == "failed"
+                for dependency in dependencies
+            ):
+                record["state"] = "failed"
+                record["outcome"] = "blocked"
+                record["finishedAt"] = utc_now()
+                changed = True
+
+
+def _has_blocked_dependents(document: Mapping[str, Any]) -> bool:
+    records = {
+        str(record["id"]): record
+        for record in document.get("tasks", [])
+        if isinstance(record, Mapping)
+    }
+    for record in records.values():
+        if record.get("state") not in {"pending", "ready"}:
+            continue
+        if any(
+            (records.get(str(dependency)) or {}).get("state") == "failed"
+            for dependency in record.get("dependsOn") or []
+        ):
+            return True
+    return False
+
+
+def _snapshot(store: QueueStore, queue_id: str, base_sha: str | None) -> dict[str, Any]:
+    document = store.read()
+    return {
+        "queueId": queue_id,
+        "directory": str(store.directory),
+        "baseSha": base_sha,
+        "tasks": {str(record["id"]): record for record in document["tasks"]},
+    }
+
+
+def _record_lock_holder(lease: _WorkflowFileLock) -> None:
+    """Write this process's pid into the held ``runner.lock`` file.
+
+    The flock is the lock; the pid is only a breadcrumb so ``queue doctor``
+    can tell a crash (non-empty, unheld) from a clean exit (empty, unheld).
+    The lease's descriptor is opened write-only, so it is truncated first.
+    """
+
+    descriptor = lease.descriptor
+    if descriptor is None:
+        return
+    os.ftruncate(descriptor, 0)
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    os.write(descriptor, str(os.getpid()).encode("ascii"))
+
+
+def _clear_lock_holder(lease: _WorkflowFileLock) -> None:
+    """Empty the held ``runner.lock`` file so a normal exit leaves no pid."""
+
+    descriptor = lease.descriptor
+    if descriptor is None:
+        return
+    os.ftruncate(descriptor, 0)
+
+
+def run_queue(
+    env: Mapping[str, str],
+    repo_root: Path,
+    *,
+    runner: TaskRunner | None = None,
+    max_concurrency: int | None = None,
+) -> dict[str, Any]:
+    """Run the queue's ready tasks in the foreground until nothing is runnable."""
+
+    store = QueueStore(env, Path(repo_root))
+    ensure_private_directory(store.directory)
+    queue_id = store.directory.name[:12]
+    runner_lease = _WorkflowFileLock(store.directory, "runner.lock", nonblocking=True)
+    if not runner_lease.acquire():
+        raise WorkflowRunError(f"queue {queue_id} already has an active runner")
+    _record_lock_holder(runner_lease)
+    cancel_event = threading.Event()
+    production = runner if isinstance(runner, _ProductionRunner) else None
+
+    def request_cancel(_signum: int, _frame: Any) -> None:
+        cancel_event.set()
+        if production is not None:
+            production.cancel_active()
+
+    old_handlers: dict[int, Any] = {}
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                old_handlers[signum] = signal.getsignal(signum)
+                signal.signal(signum, request_cancel)
+
+        runtime = _runtime_config(store, max_concurrency)
+        document = store.read()
+        if not document["tasks"]:
+            return _snapshot(store, queue_id, None)
+        registry = load_registry()
+        normalized, snapshots = _normalize_queue(
+            store, Path(repo_root), document, runtime, registry
+        )
+        controller = _QueueController(store, queue_id, base_sha=None, prompt_snapshots=snapshots)
+        _recover(controller, env)
+        selected_runner: TaskRunner = runner or _ProductionRunner(registry, env)
+        futures: dict[Future[tuple[str, str | None]], tuple[str, str]] = {}
+        harness_active: dict[str, int] = {}
+
+        with ThreadPoolExecutor(
+            max_workers=runtime.max_concurrency, thread_name_prefix="pitwall-queue"
+        ) as executor:
+            while not cancel_event.is_set():
+                document = store.read()
+                if not document["tasks"]:
+                    break
+                if _has_blocked_dependents(document):
+                    controller.mutate(_block_dependents)
+                normalized, snapshots = _normalize_queue(
+                    store, Path(repo_root), document, runtime, registry
+                )
+                controller.update_prompts(snapshots)
+                controller.refresh()
+                _attach_base(controller, store, env, Path(repo_root), normalized, queue_id)
+                auto = _auto_answer(normalized, env, registry)
+                active_ids = {task_id for task_id, _harness in futures.values()}
+                ready = [
+                    task_id
+                    for task_id in ready_task_ids(controller.state)
+                    if task_id not in active_ids
+                ]
+                for task_id in ready:
+                    if cancel_event.is_set() or len(futures) >= runtime.max_concurrency:
+                        break
+                    harness = normalized["tasks"][task_id]["route"]["provider"]
+                    limit = runtime.provider_concurrency.get(harness, runtime.max_concurrency)
+                    if harness_active.get(harness, 0) >= limit:
+                        continue
+                    future = executor.submit(
+                        _execute_task,
+                        task_id,
+                        normalized,
+                        controller,
+                        env,
+                        Path(repo_root),
+                        selected_runner,
+                        cancel_event,
+                        auto,
+                    )
+                    futures[future] = (task_id, harness)
+                    harness_active[harness] = harness_active.get(harness, 0) + 1
+                if not futures:
+                    break
+                completed, _pending = wait(
+                    tuple(futures), timeout=_POLL_SECONDS, return_when=FIRST_COMPLETED
+                )
+                for future in completed:
+                    task_id, harness = futures.pop(future)
+                    harness_active[harness] -= 1
+                    try:
+                        task_state, verification_path = future.result()
+                    except Exception as exc:  # recorded as a task failure; run continues
+                        task_state, verification_path = "failed", None
+
+                        def record_error(
+                            state: dict[str, Any],
+                            task_id: str = task_id,
+                            message: str = str(exc),
+                        ) -> None:
+                            state["tasks"][task_id]["error"] = message
+
+                        controller.mutate(record_error)
+
+                    def complete(
+                        state: dict[str, Any],
+                        task_id: str = task_id,
+                        task_state: str = task_state,
+                        verification_path: str | None = verification_path,
+                    ) -> None:
+                        record = state["tasks"][task_id]
+                        record["state"] = task_state
+                        record["verificationPath"] = verification_path
+                        record["finishedAt"] = utc_now()
+                        if task_state in _FAILURE_STATES:
+                            _block_dependents(state)
+
+                    controller.mutate(complete)
+
+        if cancel_event.is_set():
+
+            def cancel_remaining(state: dict[str, Any]) -> None:
+                for record in state["tasks"].values():
+                    if record.get("state") in {
+                        "pending",
+                        "ready",
+                        "running",
+                        "waiting_for_answer",
+                    }:
+                        record["state"] = "cancelled"
+                        record["finishedAt"] = utc_now()
+
+            controller.mutate(cancel_remaining)
+        return _snapshot(store, queue_id, controller.state.get("baseSha"))
+    finally:
+        for restore_signum, handler in old_handlers.items():
+            signal.signal(restore_signum, handler)
+        _clear_lock_holder(runner_lease)
+        runner_lease.release()
+
+
+def wait_for_attention(
+    env: Mapping[str, str],
+    repo_root: Path,
+    *,
+    timeout_seconds: float | None = None,
+) -> str:
+    """Block until a decision, a red base or an idle queue needs the session."""
+
+    store = QueueStore(env, Path(repo_root))
+    deadline = (
+        None if timeout_seconds is None else time.monotonic() + max(0.0, float(timeout_seconds))
+    )
+    while True:
+        document = store.read()
+        tasks = document["tasks"]
+        if not tasks:
+            return "idle"
+        if any(task.get("state") in _DECISION_STATES for task in tasks):
+            return "decision"
+        if BaseHealth(store.directory).is_red():
+            return "base_red"
+        if not any(task.get("state") in _ACTIVE_STATES for task in tasks):
+            return "idle"
+        if deadline is None:
+            time.sleep(_ATTENTION_POLL_SECONDS)
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return "timeout"
+        time.sleep(min(_ATTENTION_POLL_SECONDS, remaining))
