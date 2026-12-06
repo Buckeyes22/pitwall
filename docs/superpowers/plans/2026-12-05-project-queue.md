@@ -1,14 +1,14 @@
-# Project Queue Implementation Plan (Stages 1 to 3)
+# Project Queue Implementation Plan (Stages 1 to 6)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this repository the maintainer's routing rule overrides who implements: every implementation task is dispatched to a non-Claude executor through Pitwall, and the controller (Claude) reviews the diff and commits. Executors never commit.
 
 **Goal:** Give Pitwall's agent routing a delivery half: commit-bound gate evidence, fix rounds, a serial gated merge onto an integration branch, a persistent per-repository queue, parked tasks with ranked decisions, an away summary, and a local push verdict.
 
-**Architecture:** New stdlib-only modules under `src/pitwall/agents/` reuse `RunStore`, `RepositoryLock`, `atomic_write_json`, the mailbox, and `_execute_task`. Stage 1 adds delivery, gates, evidence and merge to workflow tasks. Stage 2 adds a queue that feeds the same scheduler path. Stage 3 adds parking, decisions, `since` and `push-check`. No daemon, no database, no new dependency.
+**Architecture:** New stdlib-only modules under `src/pitwall/agents/` reuse `RunStore`, `RepositoryLock`, `atomic_write_json`, the mailbox, and `_execute_task`. Stage 1 adds delivery, gates, evidence and merge to workflow tasks. Stage 2 adds a queue that feeds the same scheduler path. Stage 3 adds parking, decisions, `since` and `push-check`. Stage 4 adds read-only checks advice, Stage 5 the repeated-failure inspection and the guard registry, Stage 6 a local web board over the same functions. No daemon, no database, no new dependency.
 
 **Tech Stack:** Python 3.14.7, stdlib only (argparse, subprocess, fcntl, json, hashlib), pytest with the existing `tests/agents/` fixtures, git CLI.
 
-**Spec:** `docs/superpowers/specs/2026-12-05-project-queue-design.md` (sections 5 to 7 and 11 to 13; sections 8 to 10 are Stages 4 to 6, added to this plan later as continuation tasks).
+**Spec:** `docs/superpowers/specs/2026-12-05-project-queue-design.md` (sections 5 to 7 and 11 to 13 for Stages 1 to 3; sections 8 to 10 for Stages 4 to 6, planned in Tasks 21 to 31 below).
 
 ## Global Constraints
 
@@ -43,7 +43,7 @@ Risk tiers for the `pitwall:subagent-model-routing` skill; the controller picks 
 
 ## File Structure
 
-Create in `src/pitwall/agents/`: `gate_config.py`, `failure_signature.py`, `evidence.py`, `gates.py`, `delivery.py`, `git_guard.py`, `merge.py`, `landing.py`, `queue_store.py`, `queue_runner.py`, `queue_cli.py`, `decisions.py`, `since.py`, `push_check.py`. Modify: `workspace.py`, `dispatch.py`, `workflow.py`, `scheduler.py`, `cli.py`, `mcp_tools.py`. Tests in `tests/agents/` named `test_<module>.py`. Docs: create `docs/agents/queue.md`; modify `docs/agents/workflows.md`, `worktree-dispatch.md`, `architecture.md`, `CHANGELOG.md`.
+Create in `src/pitwall/agents/`: `gate_config.py`, `failure_signature.py`, `evidence.py`, `gates.py`, `delivery.py`, `git_guard.py`, `merge.py`, `landing.py`, `queue_store.py`, `queue_runner.py`, `queue_cli.py`, `decisions.py`, `since.py`, `push_check.py`; Stages 4 to 6 add `checks.py`, `inspection.py`, `guards.py`, `board.py` and the static page under `resources/board/`. Modify: `workspace.py`, `dispatch.py`, `workflow.py`, `scheduler.py`, `cli.py`, `mcp_tools.py`. Tests in `tests/agents/` named `test_<module>.py`. Docs: create `docs/agents/queue.md`; modify `docs/agents/workflows.md`, `worktree-dispatch.md`, `architecture.md`, `CHANGELOG.md`.
 
 ---
 
@@ -277,12 +277,166 @@ Create in `src/pitwall/agents/`: `gate_config.py`, `failure_signature.py`, `evid
 
 ---
 
-## Continuation (added when each stage is approved for planning)
+## Continuation: Stages 4 to 6
 
-Stages 4 to 6 (spec sections 8 to 10: checks advice, repeated failures and guard registry, the board) extend this plan as further tasks; they depend on Tasks 3, 4, 14 and 17 and add no tasks here until planned in detail.
+Spec sections 8 to 10 (checks advice, repeated failures and the guard registry, the board). They depend on Tasks 3, 4, 14, 16 and 17. Every CLI task in these stages also moves the release gates, so each stage ends with a pins task (the lessons of Stages 1 to 3: a new argparse flag is a counted surface; the CLI journey needs a fixture per command path; reviewed-binding hashes pin test files; a fake sha in a fixture trips detect-secrets).
+
+### Review Focus for Stages 4 to 6
+
+1. `queue checks` reads files and runs nothing: patched `subprocess`, `os.system` and `os.exec*` raise during every scan and report (Task 21).
+2. `queue checks gates --apply` never removes a configured gate, never runs one, and refuses without a tty answer or `--yes` (Task 22).
+3. The board is driven only through the key: no key, wrong key, a write without the page's own Origin (even with the key), and a wrong Host header are all refused; it binds 127.0.0.1 only; static files are a whitelist, so `..` and encoded traversal 404; the key is never printed or logged (Task 28).
+4. One task's red, fix, red loop is one incident; a full cap of three proposals drops nothing; a rejected signature stays rejected until its incidents in the window double (Task 24).
+5. A guard task never writes the registry; the runtime adds the entry after the merge, through the merge lock and the quick gates; a killed runtime commit recovers (Task 25).
+6. A corrupt report, state, inspection or registry file stops the command with the restore hint and nothing is repaired (Tasks 21, 24, 25).
+7. Every new command refuses cleanly with `pitwall agents: <message>` and exit 1 outside a git repository, never a traceback (Tasks 22, 26, 30).
+
+## Stage 4: Checks advice
+
+### Task 21: Checks scanner, report and state
+
+**Files:** Create `src/pitwall/agents/checks.py`; Test `tests/agents/test_checks.py`
+**Dependencies:** Tasks 3, 14. **Tier:** Mid.
+
+**Interfaces:**
+- `class ChecksError(ValueError)`.
+- `scan_project(repo_root: Path) -> dict[str, Any]`: reads files only, under `repo_root` (a symlink resolving outside it is not read); returns `{"schemaVersion": 1, "existing": [{"key": str, "kind": "linter" | "typecheck" | "test" | "ci" | "precommit" | "lockfile", "tool": str, "source": str, "argv": list[str] | None}], "suggestions": [{"key": str, "priority": "important" | "useful" | "optional", "title": str, "why": str, "next": str}]}`. Inputs: `pyproject.toml`, `package.json`, `Makefile` targets, `.github/workflows/`, `.forgejo/workflows/`, `.pre-commit-config.yaml`, lockfiles and marker files (`ruff.toml`, `mypy.ini`, `tox.ini`, `.eslintrc*`, `tsconfig.json`).
+- Suggestion keys and priorities (fixed catalogue): important `no-gates-configured`, `noop-gate` (a configured gate argv that checks nothing: `true`, `["sh", "-c", "exit 0"]`, `["exit", "0"]`, `[":"]`), `no-test-runner`, `gate-always-red` (a gate command with 3 or more red rows and no green row in `gate-runs.jsonl`); useful `no-linter`, `no-type-check`, `tests-not-in-ci`, `manifest-without-lockfile`; optional `no-precommit`, `no-ci-config`. A suggestion that no longer applies disappears.
+- `build_report(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]`: `scan_project` plus the queue's gate configuration and `gate-runs.jsonl`, with `dismissed: bool` on each suggestion and a top-level `hidden: bool`.
+- `write_report(env, repo_root, report) -> Path | None`: writes `checks-report.json` under the queue state through `atomic_write_json`; returns `None` and writes nothing when the repository has no queue.
+- `dismiss(env, repo_root, key: str) -> None`, `restore(env, repo_root, key: str) -> None`, `set_hidden(env, repo_root, hidden: bool) -> None`: state in `checks-state.json` (`{"schemaVersion": 1, "dismissed": [...], "hidden": bool}`) under the queue lock; an unknown key raises `ChecksError`; a dismissed suggestion stays away across scans.
+
+- [ ] **Step 1: Write failing tests** — `test_scan_reads_files_and_runs_nothing` (patch `subprocess.run`, `subprocess.Popen`, `os.system` to raise); `test_detects_pyproject_ruff_mypy_pytest`; `test_detects_package_json_scripts_and_lockfile`; `test_makefile_targets_found`; `test_workflow_files_github_and_forgejo`; `test_precommit_config_found`; `test_each_catalogue_suggestion_fires_and_clears` (parametrized over every key); `test_noop_gate_variants`; `test_gate_always_red_needs_three_reds_and_no_green`; `test_report_written_only_with_a_queue`; `test_dismiss_restore_persist_and_dismissed_stays_away`; `test_unknown_key_raises`; `test_corrupt_state_stops_with_restore_hint_and_repairs_nothing`; `test_symlink_leaving_repo_is_not_read`.
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits.
+
+### Task 22: `queue checks` commands
+
+**Files:** Modify `src/pitwall/agents/queue_cli.py`, `src/pitwall/agents/checks.py`; Test `tests/agents/test_queue_checks_cli.py`
+**Dependencies:** Tasks 16, 21. **Tier:** Mid.
+
+**Interfaces:**
+- `queue checks` prints the report (existing checks, open suggestions with priority and next step; "the files say this is set up", never "this works"); `--json` prints the report document. With no queue it prints and writes nothing; with one it also writes `checks-report.json`.
+- `queue checks show <key>` prints what the suggestion's investigation and plan would cover. `queue checks plan <key>` adds one `proposed` read-mode task with `source: "checks"`, a title naming the suggestion and an inline `prompt` that asks for an investigation and a plan document as its output, then prints the task id; it starts only after `queue approve`. With no queue it exits 1 saying a queue must be created first. `queue checks dismiss <key>` / `restore <key>`; `queue checks off` / `on`.
+- `propose_gates(report: Mapping[str, Any], configured: Mapping[str, Any]) -> dict[str, Any]` in `checks.py` returns `{"quick": [argv, ...], "full": [argv, ...], "added": [...]}`: linters and type checkers into `quick`, the test runner added to `full`, built only from `existing` entries that carry an `argv`; every already configured command is kept in place.
+- `queue checks gates` prints the proposal; `--apply` writes it into the queue config through `QueueStore.set_config("gates", ...)` after the maintainer approves: it asks on a tty and refuses with exit 1 and a message naming `--yes` when stdin is not a tty and `--yes` is absent. It never removes a configured gate and never runs a command.
+- `queue show` prints one line `checks: <n> important suggestion(s) open` while an important suggestion is open and not dismissed, unless `queue checks off`.
+
+- [ ] **Step 1: Write failing tests** — `test_checks_prints_report_and_writes_only_with_a_queue`; `test_show_describes_one_suggestion`; `test_plan_adds_one_proposed_read_task_with_source_checks`; `test_plan_without_a_queue_exits_1`; `test_dismissed_card_does_not_return`; `test_off_hides_marker_and_report_but_touches_no_gate`; `test_gates_proposal_keeps_configured_commands`; `test_apply_asks_and_refuses_non_tty_without_yes`; `test_apply_with_yes_writes_gates_and_runs_nothing`; `test_red_marker_shows_while_important_open`; `test_commands_refuse_cleanly_outside_a_git_repo` (one line, exit 1, no traceback).
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits.
+
+### Task 23: Stage 4 documentation and release pins
+
+**Files:** Modify `docs/agents/queue.md`, `CHANGELOG.md`, `tests/release/cli_fixtures.json`, `tests/release/test_cli_all_commands_journey.py` (`EXPECTED_CLI_SURFACES` only), `scripts/release/run-user-journeys.sh` (the count in the J36 label only), `release_acceptance/denominator.json`, `release_acceptance/surface-test-map.json` (only if a new MCP surface exists; none is expected), `release_acceptance/reviewed-bindings.json`, `.secrets.baseline` (only if the scan reports a finding in a new fixture or test)
+**Dependencies:** Task 22. **Tier:** Small.
+
+- [ ] **Step 1:** Document `queue checks` in `docs/agents/queue.md` (reads files and runs nothing, the report, acting on it, the gates proposal and its approval, the marker and `off`) and add a changelog entry.
+- [ ] **Step 2:** Add one `cli_fixtures.json` entry per new command path (`pitwall|agents queue checks`, `... checks show`, `plan`, `dismiss`, `restore`, `gates`, `off`, `on`): run each exactly as the J36 harness does (a non-git temp directory, HOME and XDG under it), assert the real exit code and a short `stderr_contains` (`not a git repository` for commands that need the repository). Set `EXPECTED_CLI_SURFACES` and the label count to the new total printed by `test_every_argument_surface_is_registered_and_documented`.
+- [ ] **Step 3:** Move `release_acceptance/denominator.json` (`cli_arguments:cli` and `total`, with a dated reason note) by the same delta; run `uv run --frozen python -m tools.release_acceptance.bind_surfaces` to bind the new surfaces and refresh the hashes of the edited test files; run `uv run --frozen python -m tools.release_acceptance.review_records` and expect `review records are current`.
+- [ ] **Step 4:** Run, one suite at a time: `uv run pytest tests/release_acceptance -q -p no:randomly --no-cov | tail -3`; the J36 journey (`PITWALL_JOURNEY_HARNESS=1 uv run --frozen pytest -q -m release tests/release/test_cli_all_commands_journey.py -p no:randomly --no-cov | tail -4`, which uses the shared test database); `uv run python tools/security/check_secrets.py | tail -1`; whole-tree ruff, format check and `mypy --strict src/`. Expect every command to pass. **Step 5:** controller commits.
+
+## Stage 5: Repeated failures and the guard registry
+
+### Task 24: Inspection scan
+
+**Files:** Create `src/pitwall/agents/inspection.py`; Modify `src/pitwall/agents/gates.py` (one field); Test `tests/agents/test_inspection.py`, `tests/agents/test_gates.py`
+**Dependencies:** Tasks 3, 4, 14, 17. **Tier:** Mid.
+
+**Interfaces:**
+- `gates.py`: each `gate-runs.jsonl` row gains `"pathCounts": {top_level_path: files_changed}` beside the existing `paths` (the spec's "area" needs counts, which the existing rows do not carry). Rows written before this change lack the key; readers treat it as `{}`. Existing keys and their meaning do not change.
+- `@dataclass(frozen=True) class Incident: signature: str; task_id: str; command: str; area: str | None; at: str`.
+- `incidents(rows: Iterable[Mapping[str, Any]], *, now: str, window_days: int) -> list[Incident]`: red rows only, one incident per (signature, task) however many fix rounds it took; `area` is the top-level path with the highest `pathCounts` value (ties break alphabetically; `None` when the row has no counts).
+- `scan(env: Mapping[str, str], repo_root: Path, *, now: str | None = None, force: bool = False) -> list[str]`: returns the ids of tasks it added. Reads `config.inspection` with defaults `{"mode": "on", "minRepeats": 2, "windowDays": 30, "classMinRepeats": 2, "classWindowDays": 90, "classProjectRepeats": 3, "maxProposed": 3, "registryPath": ".pitwall/guards.json"}`; `mode: "off"` returns `[]`. A signature with `minRepeats` incidents inside `windowDays`, or a (command, area) pair due by the class rule (2 incidents in 90 days, or 3 across the project), becomes one `proposed` task with `source: "inspection"`, a title naming the signature (redacted text only), and an inline `prompt` that asks for the cheapest guard that works (a gate test written red first, an instruction line in the file the brief names, or nothing), tells the executor to write `guard-report.json` in its task directory (`{"kind": "gate" | "instruction" | "nothing", "explanation": "<one sentence>", "gateArgv": [...] | null, "test": "<test id>" | null}`) naming the gate command that runs its new test, and forbids it from editing the registry file. At most `maxProposed` inspection tasks are `proposed` at once; a due signature beyond the cap waits for the next scan and nothing is dropped. A scan changes nothing in `queue.json` except adding those tasks.
+- State `inspection.json` under the queue directory: `{"schemaVersion": 1, "snoozed": {task_id: until}, "rejected": {signature: incident_count_at_rejection}, "lastScan": str}`, rebuilt from the log on each scan. A cancelled inspection task rejects its signature until its incidents in the window reach double the recorded count. `snooze(env, repo_root, task_id: str, days: int = 14) -> None` holds a proposed task and proposes it again when the window expires and it still repeats. A scan run from `queue run` happens at most hourly (`lastScan`); `force=True` ignores that.
+
+- [ ] **Step 1: Write failing tests** — `test_path_counts_recorded_and_old_rows_read_as_empty` (gates); `test_one_task_red_fix_red_counts_once`; `test_two_tasks_same_signature_propose_one_task`; `test_below_min_repeats_proposes_nothing`; `test_window_excludes_old_incidents`; `test_class_and_area_due_at_two_in_ninety_days`; `test_class_due_at_three_across_the_project`; `test_cap_of_three_drops_nothing_and_next_scan_adds_the_rest`; `test_cancelled_proposal_stays_rejected_until_incidents_double`; `test_snooze_holds_then_reproposes_if_still_repeating`; `test_mode_off_scans_nothing`; `test_scan_changes_only_added_tasks`; `test_hourly_limit_and_force`; `test_secret_in_error_is_never_in_title_or_prompt`; `test_corrupt_inspection_state_stops_with_restore_hint`.
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits.
+
+### Task 25: Guard registry
+
+**Files:** Create `src/pitwall/agents/guards.py`; Test `tests/agents/test_guards.py`
+**Dependencies:** Tasks 8, 9, 24. **Tier:** Critical (merge path).
+
+**Interfaces:**
+- `class GuardsError(ValueError)`.
+- Registry file at `config.inspection.registryPath` (default `.pitwall/guards.json`), tracked: `{"schemaVersion": 1, "guards": [{"id": str, "title": str, "explanation": str, "kind": "gate" | "instruction" | "nothing", "guards": {"signature": str | None, "class": str | None, "area": str | None}, "gate": {"argv": list[str], "test": str} | None, "taskId": str, "date": str, "state": "active" | "retired"}]}`. `explanation` is one sentence (at most 300 characters, no newline); it never holds a log excerpt.
+- `read_registry(repo_root: Path, relative_path: str) -> dict[str, Any]`: validates on read; a corrupt file raises `GuardsError` with the restore hint; a missing file is an empty registry.
+- `guard_measures(entry: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]` returns `{"caughtSinceBuilt": int, "runsSinceBuilt": int, "lastRed": str | None}` for a gate guard (red rows after its date whose failing command and test match its `gate`); computed when shown and never written back.
+- `did_not_hold(entries: Sequence[Mapping[str, Any]], found: Sequence[Incident]) -> list[dict[str, Any]]`: an entry with only a signature is matched by signature, one with a class and area by class and area, counting only incidents after the entry's date.
+- `record_guard(env, repo_root, task_id: str) -> None` and `retire_guard(env, repo_root, guard_id: str) -> None`: a runtime commit with `source: "runtime"` through the merge path of Tasks 8 and 9 (read `merge.py`: take the merge lock, `ensure_integration`, write the registry in the integration worktree, commit, run the `quick` gates on the new tip, record the result); it lands with the rest on `queue land`. `record_guard` reads the task's validated `guard-report.json` and its `taskId`, builds the entry (signature, class, area from the inspection state), and is idempotent for a task already recorded. `retire_guard` sets `state: "retired"` and never deletes.
+
+- [ ] **Step 1: Write failing tests** — `test_registry_round_trip_and_missing_file_is_empty`; `test_explanation_must_be_one_sentence_without_excerpt`; `test_measures_computed_and_never_written`; `test_caught_counts_only_matching_red_rows_after_merge`; `test_did_not_hold_by_signature_and_by_class_and_area`; `test_incidents_before_the_guard_date_do_not_count`; `test_record_takes_merge_lock_and_runs_quick_gates`; `test_record_is_idempotent`; `test_retire_keeps_the_entry`; `test_corrupt_registry_stops_with_restore_hint_and_repairs_nothing`; `test_runtime_commit_lands_with_queue_land`; `test_killed_runtime_commit_recovers_without_a_second_commit` (kills a real process after the commit and before the gate).
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits.
+
+### Task 26: Inspection and guards wiring
+
+**Files:** Modify `src/pitwall/agents/queue_runner.py`, `src/pitwall/agents/queue_cli.py`, `src/pitwall/agents/decisions.py`, `src/pitwall/agents/checks.py`; Test `tests/agents/test_inspection_wiring.py`
+**Dependencies:** Tasks 22, 24, 25. **Tier:** Critical.
+
+**Interfaces:**
+- `queue inspection` runs `scan(..., force=True)` and lists the open repeated failures and the proposals; `queue inspection snooze <task_id> [--days 14]`. `queue guards` lists the registry with its measures; `queue guards retire <guard_id>`. `queue approve` and `queue cancel` already act on inspection proposals; cancel registers the rejection.
+- The runner calls `scan(..., force=False)` during its cycles (at most hourly). When a task with `source: "inspection"` merges, the runtime reads its `guard-report.json` (validate on read; a missing or invalid file parks the task with a decision saying so, never trusting executor text) and calls `record_guard`. For `kind: "gate"`: if a configured gate already runs the guard's `gateArgv` the guard is enforced when it merges; if none does, the task parks as `gate_command_needed` with the decision "add this gate command", and answering yes adds that argv to the `quick` gates through `QueueStore.set_config` (never removes a gate); approving the proposal never covers a configuration change.
+- `build_report` (Task 21) gains two things: open repeated failures, and one `important` item per guard that did not hold (`key: "guard-did-not-hold:<guard_id>"`), which stops nothing.
+
+- [ ] **Step 1: Write failing tests** — `test_runner_scans_at_most_hourly_and_adds_proposed_tasks`; `test_inspection_command_lists_and_forces_a_scan`; `test_merged_inspection_task_adds_a_registry_entry_after_the_merge`; `test_guard_task_that_wrote_the_registry_is_not_trusted` (the runtime entry comes from the validated report, not the worktree file); `test_missing_guard_report_parks_with_a_decision`; `test_unenforced_gate_guard_parks_gate_command_needed_and_yes_adds_the_gate`; `test_approving_the_proposal_does_not_change_gates`; `test_guard_did_not_hold_is_an_important_report_item_and_stops_nothing`; `test_guards_retire_command`; `test_commands_refuse_cleanly_outside_a_git_repo`.
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits.
+
+### Task 27: Stage 5 documentation and release pins
+
+**Files:** as Task 23 (documentation section "Repeated failures and guards" in `docs/agents/queue.md`; `CHANGELOG.md`; the J36 fixtures for `queue inspection`, `queue inspection snooze`, `queue guards`, `queue guards retire`; the surface count, label, denominator, reviewed-binding hashes and secrets baseline)
+**Dependencies:** Task 26. **Tier:** Small.
+
+- [ ] **Steps 1 to 5 as Task 23**, for the new commands and documentation. Also run `uv run pytest tests/agents -q -p no:randomly --no-cov -n 6 | tail -3` once and expect no failures.
+
+## Stage 6: The board
+
+### Task 28: Board server and API
+
+**Files:** Create `src/pitwall/agents/board.py`; Modify `src/pitwall/agents/resources.py` (one accessor); Test `tests/agents/test_board.py`
+**Dependencies:** Tasks 17, 18, 22, 26. **Tier:** Critical (security).
+
+**Interfaces:**
+- `create_server(env: Mapping[str, str], repo_root: Path, *, port: int = 0) -> BoardServer` over `http.server.ThreadingHTTPServer`, bound to `127.0.0.1` only; `BoardServer.key` (a `secrets.token_urlsafe(32)` made at creation), `.address` (`http://127.0.0.1:<port>/`, no key), `.serve_forever()`, `.shutdown()`. No framework and no import of anything outside the standard library and `pitwall.agents`; `board.py` is imported only when the command runs.
+- Static files are served from a whitelist (`index.html`, `board.css`, `board.js`) through `resources.board_asset(name: str) -> bytes`, which raises `ResourceError` for any other name; no filesystem path is built from the request. Static files need no key.
+- Every `/api/` request needs the key in the `X-Board-Key` header (constant-time compare) and a `Host` header equal to `127.0.0.1:<port>`; a `POST` also needs `Origin` equal to `http://127.0.0.1:<port>`; a write without the right Origin is refused even with the key. Request bodies are capped at 64 KiB and must be JSON objects.
+- Read endpoints, all returning JSON built by the same functions the commands use: `GET /api/queue` (tasks with state, route, round, dependencies), `/api/decisions` (from `decisions.open_decisions`), `/api/checks` (the report, guards with measures, open repeated failures, did-not-hold items), `/api/since` (`since_report(..., mark=False)`). Write endpoints: `POST /api/answer {"taskId", "choice"}` (`decisions.answer`), `/api/approve {"taskId"}`, `/api/cancel {"taskId"}`, `/api/checks/dismiss {"key"}`, `/api/checks/restore {"key"}`, `/api/inspection/snooze {"taskId", "days"}`. Each calls the same function and lock as its command, adds no engine, and returns `{"error": "<message>"}` with a 4xx status on `QueueError`, `ChecksError`, `GuardsError`, `WorkspaceError` or invalid input, never a traceback. No cost endpoint.
+- The server logs nothing that contains the key, and its default request logging is off.
+
+- [ ] **Step 1: Write failing tests** — `test_binds_loopback_only`; `test_api_without_key_or_with_wrong_key_is_403`; `test_post_without_origin_is_refused_even_with_the_key`; `test_post_with_a_foreign_origin_is_refused`; `test_wrong_host_header_is_refused`; `test_static_whitelist_only_and_traversal_404s` (plain, `%2e%2e`, absolute, backslash); `test_body_over_64_kib_is_413`; `test_non_object_json_is_400`; `test_answer_through_the_board_equals_the_command` (queue state identical); `test_approve_and_cancel_through_the_board`; `test_read_after_write_reflects_the_change`; `test_errors_are_json_never_a_traceback`; `test_key_is_never_in_stdout_stderr_or_log_output`; `test_board_module_not_imported_by_shim_or_startup_paths` (extend the existing import-weight tests' module list).
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits.
+
+### Task 29: Board page
+
+**Files:** Create `src/pitwall/agents/resources/board/index.html`, `src/pitwall/agents/resources/board/board.css`, `src/pitwall/agents/resources/board/board.js`; Modify the package data configuration so the three files ship in the wheel and sdist; Test `tests/agents/test_board_assets.py`
+**Dependencies:** Task 28. **Tier:** Mid.
+
+**Interfaces:** one static page with five views: **Board** (cards in columns ready, running, delivered and gated, merged, parked and held; each card shows route, round and dependencies), **Graph** (the dependency graph drawn as inline SVG from `/api/queue`, no library), **Decisions** (the ranked decisions with evidence, recommendation and Answer buttons posting to `/api/answer`), **Checks** (report and suggestions with dismiss, restore and plan buttons; guards with measures; open repeated failures with approve, cancel and snooze buttons; guard-did-not-hold items), **Since you left** (the `since` report as text). No cost views. The page reads its key from `location.hash`, removes it from the address bar with `history.replaceState`, sends it as `X-Board-Key`, polls every 3 seconds, and loads nothing from another origin (no CDN, no font, no analytics). Server data is written with `textContent`, never `innerHTML`.
+
+- [ ] **Step 1: Write failing tests** — `test_assets_ship_in_the_package` (read each file through `importlib.resources`); `test_page_has_the_five_views`; `test_no_external_urls_in_assets` (no `http://` or `https://` other than inside comments naming the spec); `test_no_innerhtml_eval_or_document_write_in_js`; `test_js_sends_the_key_header_and_clears_the_fragment`; `test_no_cost_view`; `test_pyproject_includes_the_board_assets` (the packaging configuration lists the directory).
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS. **Step 5:** controller commits; the controller then opens the page in a real browser against a seeded queue and checks every view and button (executors cannot see the page).
+
+### Task 30: `queue board` command, documentation and release pins
+
+**Files:** Modify `src/pitwall/agents/queue_cli.py`, `docs/agents/queue.md`, `docs/agents/architecture.md` (the stdlib-only wording and the new modules), `CHANGELOG.md`, and the Task 23 pin files; Test `tests/agents/test_queue_board_cli.py`
+**Dependencies:** Tasks 28, 29. **Tier:** Small.
+
+**Interfaces:** `queue board [--port N] [--no-browser] [--print-key]` starts the server in the foreground (no daemon), opens the default browser at `http://127.0.0.1:<port>/#key=<key>` through `webbrowser`, prints the address without the key, exits 0 on Ctrl-C. With `--no-browser`, or when no browser can be opened, it says so and prints the key only when `--print-key` is given. Outside a git repository it refuses cleanly (exit 1, one `pitwall agents:` line).
+
+- [ ] **Step 1: Write failing tests** — `test_board_prints_address_without_the_key`; `test_no_browser_says_so_and_print_key_is_opt_in`; `test_board_stops_cleanly_on_interrupt_with_exit_0`; `test_board_refuses_outside_a_git_repo`; `test_board_needs_no_daemon_and_leaves_no_background_process`.
+- [ ] **Step 2:** run → FAIL. **Step 3: Implement.** **Step 4:** PASS.
+- [ ] **Step 5:** Documentation: `queue.md` section "The board" (what it is, the five views, the key and Origin rule, loopback only, "not for exposure beyond the machine", no cost views); amend `architecture.md` where it says `pitwall.agents` serves no HTTP; changelog entry. Then the Task 23 steps 2 to 4 for `queue board`. **Step 6:** controller commits.
+
+### Task 31: Stages 4 to 6 full gate
+
+**Files:** none (verification only; fixes route back to an executor as new tasks)
+**Dependencies:** Tasks 23, 27, 30. **Tier:** Small.
+
+- [ ] **Step 1:** Run every command in `.github/workflows/ci.yml` locally, one suite at a time with `-n` capped at 8: whole-tree ruff and format check, the lint job, `mypy --strict src/`, `mypy tools/agents`, the Python policy guard, detect-secrets, markdown links (internal and external), semgrep, pip-audit, the docker builds, `make test-fast | tail -40`, the integration suite, then the journey runner once from a port-shifted copy outside the repository tree (port 18080 may be taken on the workstation).
+- [ ] **Step 2:** Expect every command to exit 0 and the matrix to report `0 unbound, 0 failing`. Fix any failure through a task before continuing; do not note it as a gap.
+- [ ] **Step 3:** Rewrite commit identity to the public convention, verify DCO and the tree hash, push to the same branch so the existing pull request carries Stages 4 to 6, and update its description.
 
 ## Self-Review (run when writing, recorded)
 
-- Spec coverage: 5.0 base pinning (Task 15); 5.1 (Task 5); 5.2 (Tasks 1 to 4); 5.3 (Tasks 6, 11); 5.4 (Tasks 8, 9); 5.5 (Task 9); 5.6 (Task 7); 5.7 (Tasks 10, 12); 6.1 to 6.4 (Tasks 14 to 16); 7.1 to 7.3 (Tasks 17, 18); 7.4 (Task 19); section 11 boundaries and docs (Tasks 13, 20, tests in 3, 4, 7).
+- Spec coverage: 5.0 base pinning (Task 15); 5.1 (Task 5); 5.2 (Tasks 1 to 4); 5.3 (Tasks 6, 11); 5.4 (Tasks 8, 9); 5.5 (Task 9); 5.6 (Task 7); 5.7 (Tasks 10, 12); 6.1 to 6.4 (Tasks 14 to 16); 7.1 to 7.3 (Tasks 17, 18); 7.4 (Task 19); section 11 boundaries and docs (Tasks 13, 20, tests in 3, 4, 7); 8.1 and 8.2 (Tasks 21 to 23); 9.1 to 9.4 (Tasks 24 to 27, with the `pathCounts` row field added in Task 24 because the spec's "area" needs file counts the Stage 1 rows do not carry); 10.1 to 10.3 (Tasks 28 to 30); the Stage 4 to 6 verification (Task 31).
 - Type consistency: `GateConfig`, `EvidenceStore`, `GateRunLog`, `run_gates` and `merge_task` signatures are used with the same names in Tasks 8, 9, 11 and 17; the runner `task` copy keys `adopt` and `fixOutput` are defined in Task 11 and consumed in Task 6's flag.
 - Known interaction to watch: Task 9 changes Task 8's behavior (`base_red`); Task 8's tests are updated in Task 9's diff.
+- Stages 4 to 6 interfaces: `Incident`, `scan`, `incidents` (Task 24) are consumed by Tasks 25, 26 and 28; `build_report` (Task 21) is extended in Task 26 and read by Task 28; the `guard-report.json` contract is defined in Task 24's brief and validated in Tasks 25 and 26.
