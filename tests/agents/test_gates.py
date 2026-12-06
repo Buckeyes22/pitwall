@@ -19,6 +19,7 @@ from pitwall.agents.evidence import EvidenceEntry, EvidenceStore, GateRunLog
 from pitwall.agents.failure_signature import signature
 from pitwall.agents.gate_config import GateCommand, GateConfig, parse_gate_config
 from pitwall.agents.gates import GateResult, NoGatesConfigured, run_gates
+from pitwall.agents.inspection import incidents
 
 TASK_ID = "task-1"
 DISPATCH_ID = "dispatch-1"
@@ -670,3 +671,58 @@ def test_edited_existing_entry_is_tamper_and_restored_exactly(tmp_path: Path) ->
     assert document["entries"][0] == original_entry
     assert document["entries"][1]["tampered"] is True
     assert document["entries"][1]["green"] is False
+
+
+def test_path_counts_recorded_and_old_rows_read_as_empty(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    state = tmp_path / "state"
+    store = EvidenceStore(state)
+    log = GateRunLog(state)
+
+    result = run_gates(
+        {},
+        worktree=repo,
+        config=config_of(py("pass")),
+        kind="quick",
+        store=store,
+        log=log,
+        task_id=TASK_ID,
+        dispatch_id=DISPATCH_ID,
+        round=0,
+        changed_paths=(
+            "file.txt",
+            "src/one.py",
+            "src/two.py",
+            "src/three.py",
+            "docs/readme.md",
+        ),
+        slot_dir=tmp_path / "slots",
+    )
+
+    assert result.green is True
+    row = list(log.rows())[0]
+    assert row["paths"] == ["docs", "file.txt", "src"]
+    assert row["pathCounts"] == {"docs": 1, "file.txt": 1, "src": 3}
+
+    old_row = {
+        "at": "2026-01-01T00:00:00Z",
+        "taskId": "T-001",
+        "dispatchId": "dispatch-old",
+        "round": 0,
+        "kind": "quick",
+        "command": "pytest -q",
+        "error": "error: old row",
+        "signature": signature("pytest -q", "error: old row"),
+        "paths": ["src"],
+        "sha": "b" * 40,
+        "green": False,
+        "void": False,
+    }
+    log.append(old_row)
+    reread = list(log.rows())[-1]
+    assert "pathCounts" not in reread
+
+    found = incidents([reread], now="2026-01-02T00:00:00Z", window_days=30)
+
+    assert len(found) == 1
+    assert found[0].area is None

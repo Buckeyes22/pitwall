@@ -226,6 +226,18 @@ def _top_level_paths(changed_paths: Sequence[str]) -> list[str]:
     return sorted({path.split("/", 1)[0] for path in changed_paths if path})
 
 
+def _path_counts(changed_paths: Sequence[str]) -> dict[str, int]:
+    """Count changed files per top-level path for the inspection scan's area rule."""
+
+    counts: dict[str, int] = {}
+    for path in changed_paths:
+        if not path:
+            continue
+        top_level = path.split("/", 1)[0]
+        counts[top_level] = counts.get(top_level, 0) + 1
+    return counts
+
+
 def _validated_changed_paths(changed_paths: Sequence[str]) -> tuple[str, ...]:
     """Validate caller-supplied delivery paths and de-duplicate them in order."""
 
@@ -340,6 +352,7 @@ def run_gates(
                         else None
                     ),
                     "paths": _top_level_paths(changed_paths_for_run),
+                    "pathCounts": _path_counts(changed_paths_for_run),
                     "sha": start_sha,
                     "green": green,
                     "void": void,
