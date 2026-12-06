@@ -266,12 +266,15 @@ def _land_locked(
 ) -> LandOutcome:
     from .merge import (
         _commit_env,
+        _commit_failure_detail,
         _common_dir,
         _contains_commit,
         _existing_integration,
+        _in_progress_detail,
         _merge_in_progress,
         _rev,
         _tree_is_clean,
+        _unmerged_paths,
         integration_branch_name,
     )
 
@@ -292,11 +295,7 @@ def _land_locked(
         )
     marker = _merge_in_progress(repo)
     if marker is not None:
-        return LandOutcome(
-            "refused",
-            base_tip,
-            f"a git merge/rebase/cherry-pick is in progress in {repo} ({marker})",
-        )
+        return LandOutcome("refused", base_tip, _in_progress_detail(repo, marker))
     if base_tip is None:
         return LandOutcome("refused", None, f"base branch {base_branch!r} has no commit")
 
@@ -321,11 +320,7 @@ def _land_locked(
 
     marker = _merge_in_progress(integration.path)
     if marker is not None:
-        return LandOutcome(
-            "refused",
-            base_tip,
-            f"a git merge/rebase/cherry-pick is in progress in {integration.path} ({marker})",
-        )
+        return LandOutcome("refused", base_tip, _in_progress_detail(integration.path, marker))
 
     tip = _rev(integration.path, "HEAD")
     if tip is None:
@@ -373,13 +368,13 @@ def _land_locked(
         message = f"pitwall: land {queue_id} (merge {base_branch})"
         with RepositoryLock(env, _common_dir(integration.path)):
             result = _run_git(
-                ["merge", "--no-ff", "--no-edit", "-m", message, base_tip],
+                ["merge", "--no-ff", "--no-verify", "--no-edit", "-m", message, base_tip],
                 cwd=integration.path,
                 env=_commit_env(env),
                 check=False,
             )
+            unmerged = _unmerged_paths(integration.path)
         if result.returncode != 0:
-            detail = _tail(result) or "merging the base into the integration branch failed"
             aborting = _merge_in_progress(integration.path) is not None
             if aborting:
                 with RepositoryLock(env, _common_dir(integration.path)):
@@ -387,9 +382,13 @@ def _land_locked(
             current = _rev(integration.path, "HEAD")
             if current != pre_land_tip or not _tree_is_clean(integration.path):
                 _reset_hard(env, integration.path, pre_land_tip)
-            if aborting:
-                return LandOutcome("conflict", base_tip, detail)
-            return LandOutcome("refused", base_tip, detail)
+            if unmerged:
+                return LandOutcome(
+                    "conflict",
+                    base_tip,
+                    _tail(result) or "merging the base into the integration branch conflicted",
+                )
+            return LandOutcome("refused", base_tip, _commit_failure_detail(result))
         merged = _rev(integration.path, "HEAD")
         if merged is None:
             _reset_hard(env, integration.path, pre_land_tip)

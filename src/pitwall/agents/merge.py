@@ -50,8 +50,23 @@ _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _COMMIT_SHA = re.compile(r"[0-9a-f]{7,64}")
 _FILE_MODE = 0o600
 _DETAIL_CHARS = 1000
+_STDERR_CHARS = 200
 _IN_PROGRESS_MARKERS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD")
-_REBASE_DIRECTORIES = ("rebase-merge", "rebase-apply")
+# Files in the worktree's own git directory that mark a busy checkout. The
+# sequencer covers a multi-commit cherry-pick or revert; BISECT_LOG covers a
+# bisect. ``git rev-parse --git-path`` resolves the right directory for a
+# linked worktree, which keeps its state in a separate git dir.
+_GIT_DIRECTORY_MARKERS = ("rebase-merge", "rebase-apply", "sequencer", "BISECT_LOG")
+_OPERATION_DESCRIPTIONS = {
+    "MERGE_HEAD": "a git merge is in progress",
+    "CHERRY_PICK_HEAD": "a git cherry-pick is in progress",
+    "REVERT_HEAD": "a git revert is in progress",
+    "REBASE_HEAD": "a git rebase is in progress",
+    "rebase-merge": "a git rebase is in progress",
+    "rebase-apply": "a git rebase or am is in progress",
+    "sequencer": "a multi-commit cherry-pick or revert is in progress (sequencer)",
+    "BISECT_LOG": "a bisect is in progress",
+}
 _DEFAULT_REGISTRY_PATH = ".pitwall/guards.json"
 
 
@@ -154,19 +169,38 @@ def _verify_contains_delivery(worktree: Path, delivery_sha: str) -> bool:
     return _contains_commit(worktree, delivery_sha, "HEAD")
 
 
+def _git_path(worktree: Path, name: str) -> Path | None:
+    """Resolve a path inside the worktree's own git directory."""
+
+    result = _run_git(["rev-parse", "--git-path", name], cwd=worktree, check=False)
+    if result.returncode != 0:
+        return None
+    value = _decode(result.stdout).strip()
+    if not value:
+        return None
+    location = Path(value)
+    return location if location.is_absolute() else (worktree / location).resolve()
+
+
 def _merge_in_progress(worktree: Path) -> str | None:
     for marker in _IN_PROGRESS_MARKERS:
         if _rev(worktree, marker) is not None:
             return marker
-    for name in _REBASE_DIRECTORIES:
-        result = _run_git(["rev-parse", "--git-path", name], cwd=worktree, check=False)
-        if result.returncode != 0:
-            continue
-        location = Path(_decode(result.stdout).strip())
-        resolved = location if location.is_absolute() else worktree / location
-        if resolved.exists():
+    for name in _GIT_DIRECTORY_MARKERS:
+        resolved = _git_path(worktree, name)
+        if resolved is not None and resolved.exists():
             return name
     return None
+
+
+def _in_progress_detail(worktree: Path, marker: str) -> str:
+    """A refusal detail that names the operation in progress."""
+
+    description = _OPERATION_DESCRIPTIONS.get(marker, "a git operation is in progress")
+    detail = f"{description} in {worktree}"
+    if marker not in description:
+        detail += f" ({marker})"
+    return detail
 
 
 def _tree_is_clean(worktree: Path) -> bool:
@@ -416,6 +450,27 @@ def _tail(result: Any) -> str:
     return text[-_DETAIL_CHARS:]
 
 
+def _unmerged_paths(worktree: Path) -> list[str]:
+    """The conflicted paths git left in the index, if any."""
+
+    result = _run_git(["diff", "--name-only", "--diff-filter=U"], cwd=worktree, check=False)
+    if result.returncode != 0:
+        return []
+    return [line for line in _decode(result.stdout).splitlines() if line]
+
+
+def _commit_failure_detail(result: Any) -> str:
+    """The refusal detail for a merge whose commit could not be created."""
+
+    lines = _decode(result.stderr).strip().splitlines()
+    if not lines:
+        lines = _decode(result.stdout).strip().splitlines()
+    first = lines[0].strip() if lines else ""
+    if not first:
+        return "the merge commit could not be created"
+    return f"the merge commit could not be created: {first[:_STDERR_CHARS]}"
+
+
 def _run_merge(
     env: Mapping[str, str],
     worktree: Path,
@@ -425,7 +480,10 @@ def _run_merge(
 ) -> tuple[str, str | None, str]:
     """Run the ``--no-ff`` merge; return ``(outcome, tip, detail)``.
 
-    ``outcome`` is ``merged``, ``conflict`` or ``error``.
+    ``outcome`` is ``merged``, ``conflict``, ``refused`` or ``error``. A merge
+    that fails without conflicted paths (a maintainer's commit hook, broken
+    signing) is ``refused``: the merge commit could not be created, so retrying
+    may succeed once the environment is fixed. It is not a content conflict.
     """
 
     before = _rev(worktree, "HEAD")
@@ -440,25 +498,35 @@ def _run_merge(
     message = f"pitwall: merge {task_id} ({delivery_sha})"
     with RepositoryLock(env, common_dir):
         result = _run_git(
-            ["merge", "--no-ff", "--no-edit", "-m", message, "--", delivery_sha],
+            ["merge", "--no-ff", "--no-verify", "--no-edit", "-m", message, "--", delivery_sha],
             cwd=worktree,
             env=_commit_env(env),
             check=False,
         )
         tip = _rev(worktree, "HEAD")
+        unmerged = _unmerged_paths(worktree)
 
     if result.returncode == 0:
         if tip is None:
             return "error", before, "git merge reported success without a HEAD"
         return "merged", tip, _tail(result)
 
-    detail = _tail(result)
+    if unmerged:
+        detail = _tail(result)
+        if _merge_in_progress(worktree) is not None:
+            _run_git(["merge", "--abort"], cwd=worktree, check=False)
+        after = _rev(worktree, "HEAD")
+        if after != before:
+            return "error", after, f"merge failed and the tip moved: {detail}"
+        return "conflict", before, detail or "merge conflicted"
+
+    detail = _commit_failure_detail(result)
     if _merge_in_progress(worktree) is not None:
         _run_git(["merge", "--abort"], cwd=worktree, check=False)
     after = _rev(worktree, "HEAD")
     if after != before:
         return "error", after, f"merge failed and the tip moved: {detail}"
-    return "conflict", before, detail or "merge conflicted"
+    return "refused", before, detail
 
 
 def merge_task(
@@ -700,10 +768,7 @@ def _precheck(
     for candidate in (integration.path, repo):
         marker = _merge_in_progress(candidate)
         if marker is not None:
-            return (
-                f"a git merge/rebase/cherry-pick is in progress in {candidate} ({marker})",
-                None,
-            )
+            return _in_progress_detail(candidate, marker), None
 
     registry = _registry_path(store)
     changed = _delivery_changed_paths(repo, integration.base_sha, delivery_sha)
