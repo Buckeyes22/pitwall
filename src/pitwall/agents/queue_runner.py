@@ -23,12 +23,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .decisions import park
+from .decisions import park, record_inspection_guard
 from .evidence import GateRunLog
 from .gates import NoGatesConfigured
 from .landing import BaseHealth
 from .merge import ensure_integration, integration_branch_name
-from .queue_store import QUEUE_STATES, QueueStore, queue_directory
+from .queue_store import QUEUE_STATES, QueueError, QueueStore, queue_directory
 from .registry import load_registry
 from .run_store import (
     atomic_write_bytes,
@@ -62,6 +62,7 @@ _DEFAULT_MAX_CONCURRENCY = 5
 _DEFAULT_TIMEOUT_SECONDS = 1140
 _DEFAULT_MAX_FIX_ROUNDS = 3
 _POLL_SECONDS = 0.1
+_SCAN_SECONDS = 3600.0
 _ATTENTION_POLL_SECONDS = 0.5
 
 
@@ -775,6 +776,28 @@ def _clear_lock_holder(lease: _WorkflowFileLock) -> None:
     os.ftruncate(descriptor, 0)
 
 
+def _scan_inspection(env: Mapping[str, str], repo_root: Path) -> None:
+    """Run an inspection scan, swallowing a scan failure so the run goes on."""
+
+    from .inspection import InspectionError, scan
+
+    try:
+        scan(env, repo_root, force=False)
+    except InspectionError, QueueError:
+        return
+
+
+def _park_guard_task(store: QueueStore, task_id: str, reason: str, detail: str) -> None:
+    def apply(state: dict[str, Any]) -> None:
+        record = _document_record(state, task_id)
+        record["finishedAt"] = utc_now()
+        if reason == "gate_command_needed":
+            record["guardPending"] = True
+        park(state, task_id, reason, detail=detail)
+
+    store.edit(apply)
+
+
 def run_queue(
     env: Mapping[str, str],
     repo_root: Path,
@@ -823,7 +846,12 @@ def run_queue(
         with ThreadPoolExecutor(
             max_workers=runtime.max_concurrency, thread_name_prefix="pitwall-queue"
         ) as executor:
+            last_scan: float | None = None
             while not cancel_event.is_set():
+                now = time.monotonic()
+                if last_scan is None or now - last_scan >= _SCAN_SECONDS:
+                    last_scan = now
+                    _scan_inspection(env, Path(repo_root))
                 document = store.read()
                 if not document["tasks"]:
                     break
@@ -927,6 +955,13 @@ def run_queue(
                             _block_dependents(state)
 
                     controller.mutate(complete)
+                    if task_state == "merged":
+                        merged_record = _document_record(store.read(), task_id)
+                        if merged_record.get("source") == "inspection":
+                            reason, detail = record_inspection_guard(env, Path(repo_root), task_id)
+                            if reason is not None:
+                                _park_guard_task(store, task_id, reason, detail)
+                            controller.refresh()
 
         if cancel_event.is_set():
 

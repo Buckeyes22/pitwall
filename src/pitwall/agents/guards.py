@@ -31,6 +31,7 @@ from .workspace import RepositoryLock, _run_git
 __all__ = [
     "GuardsError",
     "did_not_hold",
+    "guard_gate_argv",
     "guard_measures",
     "read_registry",
     "record_guard",
@@ -307,6 +308,26 @@ def render_registry(document: Mapping[str, Any]) -> str:
     """Stable JSON text so a registry change is a minimal diff."""
 
     return json.dumps(_validate_document(document), indent=2, sort_keys=True) + "\n"
+
+
+def guard_gate_argv(env: Mapping[str, str], repo_root: Path, task_id: str) -> list[str] | None:
+    """Return a task's validated gate argv, or ``None`` for a non-gate guard.
+
+    The report is read and validated exactly as :func:`record_guard` does; a
+    missing, unreadable or invalid report raises :class:`GuardsError`.
+    """
+
+    if not isinstance(task_id, str) or not task_id:
+        raise GuardsError("task id must be a non-empty string")
+    store = QueueStore(env, Path(repo_root).resolve())
+    report = _read_guard_report(store, task_id)
+    if report["kind"] != "gate":
+        return None
+    gate = report["gate"]
+    if not isinstance(gate, Mapping):
+        raise GuardsError("gate report has no gate")
+    argv = gate.get("argv")
+    return [str(item) for item in argv] if isinstance(argv, list) else None
 
 
 def record_guard(env: Mapping[str, str], repo_root: Path, task_id: str) -> None:

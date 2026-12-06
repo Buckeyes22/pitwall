@@ -29,6 +29,7 @@ REASONS = (
     "base_red",
     "route_down",
     "gate_command_needed",
+    "guard_report_invalid",
 )
 
 _PARK_FIELDS = ("parkReason", "parkDetail", "parkedAt")
@@ -230,6 +231,11 @@ def _question(reason: str, title: str, task_id: str) -> str:
         return f"The route is down for {title} ({task_id}); retry?"
     if reason == "gate_command_needed":
         return f"Gate commands need approval for {title} ({task_id}); accept them?"
+    if reason == "guard_report_invalid":
+        return (
+            f"The guard report for {title} ({task_id}) is missing or invalid; "
+            "retry, or skip the guard?"
+        )
     return f"{title} ({task_id}) needs a decision."
 
 
@@ -389,6 +395,117 @@ def _gate_detail(task: Mapping[str, Any]) -> dict[str, Any]:
     return proposed
 
 
+def _first_line(message: str) -> str:
+    lines = message.splitlines()
+    return lines[0] if lines else message
+
+
+def _quick_commands(gates: Mapping[str, Any]) -> list[list[str]]:
+    raw = gates.get("quick")
+    commands: list[list[str]] = []
+    if isinstance(raw, list):
+        for command in raw:
+            if isinstance(command, list) and all(isinstance(item, str) for item in command):
+                commands.append(list(command))
+    return commands
+
+
+def record_inspection_guard(
+    env: Mapping[str, str], repo_root: Path, task_id: str
+) -> tuple[str | None, str]:
+    """Validate the report, check the gate, and record the guard.
+
+    Returns ``(None, "")`` on success, or ``(reason, detail)`` when the task
+    must be parked.
+    """
+
+    from . import guards
+
+    try:
+        argv = guards.guard_gate_argv(env, repo_root, task_id)
+    except guards.GuardsError as exc:
+        return "guard_report_invalid", _first_line(str(exc))
+    if argv is not None:
+        gates = QueueStore(env, repo_root).config()["gates"]
+        configured = _quick_commands(gates if isinstance(gates, Mapping) else {})
+        if argv not in configured:
+            quick = [*configured, argv]
+            return "gate_command_needed", json.dumps({"quick": quick})
+    try:
+        guards.record_guard(env, repo_root, task_id)
+    except guards.GuardsError as exc:
+        return "guard_report_invalid", _first_line(str(exc))
+    return None, ""
+
+
+def _finish_guard(state: dict[str, Any], task_id: str) -> None:
+    task = _task(state, task_id)
+    task["state"] = "merged"
+    for field in (*_PARK_FIELDS, "guardPending"):
+        task.pop(field, None)
+
+
+def _answer_guard_gate(
+    store: QueueStore,
+    env: Mapping[str, str],
+    repo_root: Path,
+    task_id: str,
+    choice: str,
+) -> None:
+    if choice == "no":
+        store.edit(lambda state: _finish_guard(state, task_id))
+        return
+    if choice != "yes":
+        raise QueueError(f"task {task_id} takes yes or no, not {choice!r}")
+    gates = store.config()["gates"]
+    configured = _quick_commands(gates if isinstance(gates, Mapping) else {})
+    from . import guards
+
+    try:
+        argv = guards.guard_gate_argv(env, repo_root, task_id)
+    except guards.GuardsError as exc:
+        raise QueueError(_first_line(str(exc))) from exc
+    if argv is None:
+        raise QueueError(f"task {task_id} has no gate to add")
+    merged = dict(gates) if isinstance(gates, Mapping) else {}
+    if argv not in configured:
+        configured = [*configured, argv]
+    merged["quick"] = configured
+    store.set_config("gates", merged)
+    try:
+        guards.record_guard(env, repo_root, task_id)
+    except guards.GuardsError as exc:
+        raise QueueError(_first_line(str(exc))) from exc
+    store.edit(lambda state: _finish_guard(state, task_id))
+
+
+def _answer_guard_report(
+    store: QueueStore,
+    env: Mapping[str, str],
+    repo_root: Path,
+    task_id: str,
+    choice: str,
+) -> None:
+    if choice not in {"retry", "skip"}:
+        raise QueueError(f"task {task_id} takes retry or skip, not {choice!r}")
+    if choice == "skip":
+        store.edit(lambda state: _finish_guard(state, task_id))
+        return
+    reason, detail = record_inspection_guard(env, repo_root, task_id)
+    if reason == "guard_report_invalid":
+        raise QueueError(detail)
+    if reason == "gate_command_needed":
+
+        def apply(state: dict[str, Any]) -> None:
+            record = _task(state, task_id)
+            record["guardPending"] = True
+            park(state, task_id, reason, detail=detail)
+
+        store.edit(apply)
+        return
+    store.edit(lambda state: _finish_guard(state, task_id))
+
+
 def _write_ask_answer(
     store: QueueStore,
     task: Mapping[str, Any],
@@ -465,7 +582,14 @@ def answer(env: Mapping[str, str], repo_root: Path, task_id: str, choice: str) -
     if state != "parked":
         raise QueueError(f"task {task_id} is {state}, not parked and not waiting on an ask")
 
+    if reason == "guard_report_invalid":
+        _answer_guard_report(store, env, repo_root, task_id, choice)
+        return
+
     if reason == "gate_command_needed":
+        if task.get("guardPending") is True:
+            _answer_guard_gate(store, env, repo_root, task_id, choice)
+            return
         if choice == "no":
             store.edit(lambda state: _cancel(state, task_id))
             return
