@@ -537,6 +537,50 @@
   "exit": 1,
   "stderr_contains": "not a git repository"
  },
+ "pitwall|agents queue guards": {
+  "argv": [
+   "agents",
+   "queue",
+   "guards"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue guards retire": {
+  "argv": [
+   "agents",
+   "queue",
+   "guards",
+   "retire",
+   "guard-x"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue inspection": {
+  "argv": [
+   "agents",
+   "queue",
+   "inspection"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue inspection snooze": {
+  "argv": [
+   "agents",
+   "queue",
+   "inspection",
+   "snooze",
+   "T-1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
  "pitwall|agents queue push-check": {
   "argv": [
    "agents",

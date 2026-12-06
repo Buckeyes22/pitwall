@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `off` and `on` act on one suggestion, and `queue show` warns on stderr while an important
   suggestion is open. See `docs/agents/queue.md`.
 
+- `pitwall agents queue inspection` forces a scan for repeated gate failures and lists the
+  open ones with the proposals a scan added; `inspection snooze` holds one proposal for a
+  while. `pitwall agents queue guards` lists the tracked guard registry with measures
+  computed from the gate-run log, and `guards retire` retires an entry without deleting it.
+  A scan adds `proposed` tasks with source `inspection` that run only after `queue approve`,
+  and a guard that did not hold is an important `queue checks` item. See
+  `docs/agents/queue.md`.
+
 - GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
   prompting guidance. Both routes accept low through max plus Codex's ultra setting and
   reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability

@@ -207,6 +207,8 @@ differences below.
 | `queue push-check` | `--json` | Always 0, even when the report cannot be built |
 | `queue doctor` | none | 0 no problems; 1 problems reported |
 | `queue checks` | `--json`; subcommands `show KEY`, `plan KEY`, `dismiss KEY`, `restore KEY`, `off`, `on`, `gates --apply --yes` | 0; 1 no queue for `plan` or `gates --apply`, an unknown key, a refusal without `--yes`, or unreadable state; 2 malformed arguments |
+| `queue inspection` | none; subcommand `snooze TASK_ID [--days N]` (default 14) | 0; 1 no queue or an unknown task; 2 malformed arguments |
+| `queue guards` | `--json`; subcommand `retire GUARD_ID` | 0; 1 no queue, an unknown guard, or an unreadable registry; 2 malformed arguments |
 
 `queue add` prints each assigned id on its own line. `queue show` prints a tab
 table of id, state, priority, mode, dependencies and title; `--json` prints the
@@ -249,7 +251,7 @@ pitwall agents queue set concurrency concurrency.json
   their defaults, and `maxAgeHours` must be a positive number.
 - `concurrency` accepts `maxConcurrency` and `providerConcurrency`, both positive
   integers per key.
-- `inspection` is stored as given. No command in this stage reads it.
+- `inspection` is read by the repeated-failure scan; omitted keys keep their defaults.
 
 `queue explain` prints the one rule holding a task: the park reason, the parked
 or failed ancestors for a held task, the dependency it waits on, a red base, or
@@ -437,6 +439,89 @@ checks: 2 important suggestion(s) open
 
 `queue checks off` hides the marker, and `queue checks on` shows it again. The
 line goes to stderr so it never changes the table `queue show` prints on stdout.
+
+## Repeated failures and guards
+
+Every red row in the gate-run log carries the failing command's name and the
+normalized first error line of its output: paths, line numbers, times, ids and
+shas removed, secrets redacted. That pair is the signature, so the same failure
+in two worktrees or on two commits is one signature. An incident is one task's
+red, fix, red loop; a task that fails three times in a row is still one
+incident, not three.
+
+A failure is proposed when the same signature has two incidents inside 30 days,
+or when a class and area pair reaches two incidents in 90 days or three across
+the project. The class is the failing gate command's name and the area is the
+top-level path where the failing task changed the most files. At most three
+inspection proposals are `proposed` at once; a signature beyond the cap waits
+for the next scan and nothing is dropped. A cancelled proposal rejects its
+signature until that signature's incidents double the count it had when it was
+cancelled. `queue inspection snooze <id> --days 14` holds one proposal; when the
+snooze expires and the failure still repeats, a later scan proposes it again.
+
+A proposal is an ordinary task in the `proposed` state with source `inspection`
+and a title naming the signature. It starts only after `queue approve <id>`;
+`queue cancel <id>` rejects it. Approving a proposal never changes the gate
+configuration.
+
+```bash
+pitwall agents queue inspection
+pitwall agents queue inspection snooze T-004 --days 14
+```
+
+`queue inspection` forces a scan now and lists the open repeated failures and
+the proposals the scan added; the runner scans by itself at most hourly.
+Inspection mode is `on` by default. To turn the whole scan off, write a section
+file and set it:
+
+```bash
+pitwall agents queue set inspection inspection.json
+```
+
+```json
+{"mode": "off"}
+```
+
+### the guard registry
+
+Guards live in `.pitwall/guards.json`, a tracked file (the `registryPath`
+inspection setting names another path if needed). One entry per guard holds its
+id, title, one-sentence explanation, kind, what it guards against, the task that
+built it, its date and `active` or `retired`. A guard's kind is `gate` (a test
+written red first), `instruction` (one line in the file the brief names) or
+`nothing`.
+
+The guard task never writes the registry. When an inspection task merges, the
+runtime reads the task's validated `guard-report.json` and records the entry
+through the merge path, as a task with source `runtime`; an edit the executor
+made to the registry file itself is ignored. The entry lands with the rest on
+`queue land`. Entries are never deleted: `queue guards retire <id>` marks one
+`retired` and keeps it.
+
+```bash
+pitwall agents queue guards
+pitwall agents queue guards --json
+pitwall agents queue guards retire guard-x
+```
+
+`queue guards` lists every entry with its kind, state and measures. The
+measures of a gate guard (caught n of m runs, last red) are computed from the
+gate-run log each time the registry is shown and are never written back.
+
+### a guard that did not hold
+
+A guard did not hold when its original signature, or its class and area, return
+after the guard merged. That shows up as one important item per guard, keyed
+`guard-did-not-hold:<guard_id>`, in `queue checks` and on the board. It stops
+nothing: the gates and the runner behave exactly as before.
+
+A gate guard has to run. Its report names the gate command that runs its new
+test. If a configured gate already runs that command, the guard is enforced when
+it merges. If none does, the task parks as `gate_command_needed` with the
+decision "add this gate command"; answering yes adds that argv to the `quick`
+gates and never removes a configured gate. Approving the proposal does not cover
+that configuration change. A missing or invalid `guard-report.json` parks the
+task as `guard_report_invalid` with decisions to retry it or skip it.
 
 ## MCP tool and skill
 
