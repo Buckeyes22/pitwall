@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from pitwall.agents import landing as landing_module
@@ -24,7 +25,7 @@ from pitwall.agents import merge as merge_module
 from pitwall.agents.evidence import EvidenceEntry, EvidenceStore, GateRunLog
 from pitwall.agents.gate_config import GateCommand, GateConfig
 from pitwall.agents.landing import land
-from pitwall.agents.merge import ensure_integration, merge_task
+from pitwall.agents.merge import _commit_failure_detail, ensure_integration, merge_task
 from pitwall.agents.queue_store import queue_directory
 from pitwall.agents.run_store import state_root, utc_now
 
@@ -40,6 +41,14 @@ GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_TERMINAL_PROMPT": "0",
 }
+
+
+@dataclass
+class FakeGitResult:
+    """The bytes attributes ``_commit_failure_detail`` reads from git's result."""
+
+    stdout: bytes = b""
+    stderr: bytes = b""
 
 
 def git(repo: Path, *args: str) -> str:
@@ -146,6 +155,33 @@ def break_signing(repo: Path) -> None:
 
     git(repo, "config", "commit.gpgsign", "true")
     git(repo, "config", "gpg.program", "false")
+
+
+def signing_failure_first_line(tmp_path: Path) -> str:
+    """Run the same failing merge in a scratch repo; return git's first stderr line."""
+
+    scratch = make_repo(tmp_path / "scratch")
+    add_branch(scratch, "task-a", {"a.txt": "a\n"})
+    break_signing(scratch)
+    result = subprocess.run(
+        ["git", "merge", "--no-ff", "--no-verify", "--no-edit", "-m", "repro", "task-a"],
+        cwd=scratch,
+        capture_output=True,
+        text=True,
+        env=GIT_ENV,
+    )
+    assert result.returncode != 0, result
+    lines = result.stderr.strip().splitlines()
+    assert lines, result.stderr
+    return lines[0].strip()
+
+
+def assert_refusal_names_git_error(detail: str, expected: str) -> None:
+    prefix = "the merge commit could not be created:"
+    assert detail.startswith(prefix), detail
+    reason = detail[len(prefix) :].strip()
+    assert reason, detail
+    assert reason == expected[:200], (reason, expected)
 
 
 def merge(
@@ -259,6 +295,7 @@ def test_merge_refuses_when_the_merge_commit_cannot_be_created(tmp_path: Path) -
 
     assert outcome.status == "refused", outcome
     assert "could not be created" in outcome.detail
+    assert_refusal_names_git_error(outcome.detail, signing_failure_first_line(tmp_path))
     worktree = integration_path(env)
     assert git(worktree, "rev-parse", "HEAD") == base_sha
     assert not merge_head(worktree)
@@ -345,9 +382,32 @@ def test_land_refuses_when_the_base_merge_commit_cannot_be_created(tmp_path: Pat
 
     assert outcome.status == "refused", outcome
     assert "could not be created" in outcome.detail
+    assert_refusal_names_git_error(outcome.detail, signing_failure_first_line(tmp_path))
     assert git(repo, "rev-parse", BASE_BRANCH) == maintainer_sha
     worktree = integration_path(env)
     assert git(worktree, "rev-parse", "HEAD") == tip
     assert not merge_head(worktree)
     assert git(worktree, "status", "--porcelain") == ""
     assert worktree.exists()
+
+
+def test_commit_failure_detail_falls_back_to_stdout() -> None:
+    result = FakeGitResult(stdout=b"\n  fatal: stdout reason  \nignored\n")
+
+    assert _commit_failure_detail(result) == (
+        "the merge commit could not be created: fatal: stdout reason"
+    )
+
+
+def test_commit_failure_detail_without_output_has_no_reason() -> None:
+    assert _commit_failure_detail(FakeGitResult()) == "the merge commit could not be created"
+
+
+def test_commit_failure_detail_truncates_the_reason_to_200_characters() -> None:
+    reason = "x" * 500
+
+    detail = _commit_failure_detail(FakeGitResult(stderr=f"  {reason}  \n".encode()))
+
+    prefix = "the merge commit could not be created: "
+    assert detail == prefix + reason[:200]
+    assert len(detail) == len(prefix) + 200
