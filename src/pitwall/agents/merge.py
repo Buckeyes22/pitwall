@@ -26,6 +26,7 @@ from .delivery import DELIVERY_AUTHOR_EMAIL, DELIVERY_AUTHOR_NAME
 from .evidence import EvidenceStore, GateRunLog
 from .gate_config import GateConfig
 from .gates import NoGatesConfigured, run_gates
+from .landing import BaseHealth, BaseHealthError
 from .queue_store import queue_directory
 from .run_store import atomic_write_json, ensure_private_directory, state_root, utc_now
 from .workspace import RepositoryLock, _run_git
@@ -36,6 +37,7 @@ __all__ = [
     "MergeStateError",
     "ensure_integration",
     "integration_branch_name",
+    "merge_lock",
     "merge_task",
 ]
 
@@ -236,9 +238,9 @@ def _ensure_integration_locked(
     path = (state_root(env) / "integration" / queue_id).resolve()
     metadata_path = queue_directory(env, repo) / f"integration-{queue_id}.json"
     metadata = _read_integration_metadata(metadata_path)
-    recorded_base = str(metadata.get("baseSha")) if metadata else base_sha
 
     if _branch_exists(common_dir, branch):
+        recorded_base = str(metadata.get("baseSha")) if metadata else base_sha
         registered = _worktree_for_branch(common_dir, branch)
         if registered is not None:
             if registered != path:
@@ -253,6 +255,9 @@ def _ensure_integration_locked(
         ensure_private_directory(path.parent)
         _run_git(["worktree", "add", str(path), branch], cwd=common_dir)
     else:
+        # A new branch must start from the caller's base; stale metadata from a
+        # landed or discarded integration must not pin an old commit.
+        recorded_base = base_sha
         if path.exists():
             raise MergeStateError(f"integration path {path} already exists")
         ensure_private_directory(path.parent)
@@ -273,7 +278,7 @@ def _ensure_integration_locked(
 
 
 @contextmanager
-def _merge_lock(directory: Path) -> Iterator[None]:
+def merge_lock(directory: Path) -> Iterator[None]:
     ensure_private_directory(directory)
     descriptor = os.open(directory / "merge.lock", os.O_RDWR | os.O_CREAT, _FILE_MODE)
     try:
@@ -495,7 +500,23 @@ def merge_task(
     state_path = state_directory / f"merge-state-{task_id}.json"
     setup_hash = config.setup_hash()
 
-    with _merge_lock(state_directory):
+    with merge_lock(state_directory):
+        if not resume:
+            health = BaseHealth(state_directory)
+            if health.is_red():
+                try:
+                    record = health.read()
+                except BaseHealthError:
+                    record = {}
+                if task_id != record.get("fixTask"):
+                    red_sha = record.get("sha")
+                    fix_task = record.get("fixTask")
+                    detail = f"base health is red on {red_sha}"
+                    if fix_task:
+                        detail += f"; fix task {fix_task} must merge first"
+                    else:
+                        detail += "; a repairing task or the maintainer must clear it"
+                    return MergeOutcome("base_red", None, None, detail)
         all_state = _read_state(state_path)
         if resume:
             if all_state is None:
@@ -828,6 +849,32 @@ def _merge_task_locked(
         contained = current is not None and _verify_contains_delivery(worktree, delivery_sha)
         if gate_green and contained:
             detail = f"merged {delivery_sha} at {current}"
+            health = BaseHealth(state_directory)
+            if config.base_gate and config.full:
+                full_result = run_gates(
+                    env,
+                    worktree=worktree,
+                    config=config,
+                    kind="full",
+                    store=store,
+                    log=log,
+                    task_id=task_id,
+                    dispatch_id=dispatch_id,
+                    round=int(state.get("gateRound") or 0),
+                    slot_dir=state_directory / "gate-slots",
+                )
+                if full_result.green:
+                    health.mark(current, red=False)
+                else:
+                    health.mark(current, red=True, fix_task=None)
+                    detail += f"; base health is now red on {current}"
+            else:
+                try:
+                    recorded = health.read()
+                except BaseHealthError:
+                    recorded = {}
+                if recorded.get("fixTask") is not None and task_id == recorded.get("fixTask"):
+                    health.mark(current, red=False)
             _finish_step(
                 state_path,
                 state,

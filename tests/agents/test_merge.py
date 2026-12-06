@@ -19,6 +19,7 @@ import pytest
 from pitwall.agents import merge as merge_module
 from pitwall.agents.evidence import EvidenceEntry, EvidenceStore, GateRunLog
 from pitwall.agents.gate_config import GateCommand, GateConfig
+from pitwall.agents.landing import BaseHealth
 from pitwall.agents.merge import (
     ensure_integration,
     integration_branch_name,
@@ -710,3 +711,51 @@ def test_red_reset_is_idempotent_on_resume(tmp_path: Path) -> None:
     assert again.status == "red"
     assert git(worktree, "rev-parse", "HEAD") == main_sha
     assert git(worktree, "rev-list", "--count", "HEAD") == commits
+
+
+def test_merge_refused_base_red_for_fresh_merge_but_not_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = make_repo(tmp_path / "repo")
+    main_sha = git(repo, "rev-parse", "main")
+    delivery_sha = add_branch(repo, "task-a", {"a.txt": "a\n"})
+    other_sha = add_branch(repo, "task-b", {"b.txt": "b\n"})
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    record_evidence(store, delivery_sha, config, task_id=TASK_ID)
+    record_evidence(store, other_sha, config, task_id=OTHER_TASK_ID)
+    prepare_integration(env, repo, main_sha)
+    real_run_gates = merge_module.run_gates
+
+    def interrupted(*args: Any, **kwargs: Any) -> Any:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(merge_module, "run_gates", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        merge(env, repo, store, log, config, delivery_sha=delivery_sha)
+    monkeypatch.setattr(merge_module, "run_gates", real_run_gates)
+
+    merge_tip = git(integration_path(env), "rev-parse", "HEAD")
+    BaseHealth(queue_directory(env, repo)).mark(merge_tip, red=True)
+
+    fresh = merge(
+        env,
+        repo,
+        store,
+        log,
+        config,
+        task_id=OTHER_TASK_ID,
+        branch="task-b",
+        delivery_sha=other_sha,
+    )
+    assert fresh.status == "base_red"
+    assert fresh.merged_sha is None
+    assert merge_tip in fresh.detail
+    assert not state_file(env, repo, OTHER_TASK_ID).exists()
+
+    # A resume is never refused for base health: it finishes the cut-off merge.
+    resumed = merge(env, repo, store, log, config, delivery_sha=delivery_sha, resume=True)
+    assert resumed.status == "merged"
+    assert resumed.tip_sha == merge_tip
