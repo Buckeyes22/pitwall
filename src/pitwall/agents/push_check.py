@@ -22,9 +22,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .base_pin import pinned_base_branch
 from .landing import BaseHealth, BaseHealthError
 from .merge import integration_branch_name
-from .queue_store import QueueStore
+from .queue_store import QueueStore, queue_directory
 from .workspace import _run_git
 
 __all__ = ["push_verdict", "register_push_check", "run_push_check"]
@@ -296,7 +297,9 @@ def run_push_check(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     """Run ``queue push-check``; always return 0, whatever it finds."""
 
     try:
-        base_branch = _branch_name(env, Path(repo_root))
+        repo = Path(repo_root)
+        pinned = pinned_base_branch(queue_directory(env, repo))
+        base_branch = pinned if pinned is not None else _branch_name(env, repo)
         result = push_verdict(env, repo_root, base_branch=base_branch)
     except Exception as exc:  # reason: push-check is advisory and read-only; any git/queue failure is reported on stderr and still exits 0
         print(f"pitwall agents: push-check: {exc}", file=sys.stderr)

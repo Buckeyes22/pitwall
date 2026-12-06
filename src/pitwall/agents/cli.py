@@ -375,7 +375,29 @@ def _runs_deliver(dispatch_id: str) -> int:
     return 0 if result.green else 1
 
 
-def _runs_merge(dispatch_id: str, resume: bool, queue_id: str | None) -> int:
+def _runs_outcome(
+    status: str,
+    label: str,
+    key: str,
+    sha: str | None,
+    detail: str,
+    *,
+    json_output: bool,
+    ok: bool,
+) -> None:
+    """Print a merge/land outcome: the unchanged status line, then its detail."""
+
+    if json_output:
+        print(json.dumps({"status": status, key: sha, "detail": detail}))
+        return
+    print(f"status={status} {label}={sha or 'none'}")
+    if detail:
+        print(detail, file=sys.stdout if ok else sys.stderr)
+
+
+def _runs_merge(
+    dispatch_id: str, resume: bool, queue_id: str | None, json_output: bool = False
+) -> int:
     from .evidence import EvidenceStore, GateRunLog
     from .merge import MergeStateError, merge_task
     from .workspace import _run_git
@@ -414,11 +436,20 @@ def _runs_merge(dispatch_id: str, resume: bool, queue_id: str | None) -> int:
     except (MergeStateError, OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
-    print(f"status={outcome.status} tip={outcome.tip_sha or 'none'}")
+    _runs_outcome(
+        outcome.status,
+        "tip",
+        "tipSha",
+        outcome.tip_sha,
+        outcome.detail,
+        json_output=json_output,
+        ok=outcome.status == "merged",
+    )
     return 0 if outcome.status == "merged" else 1
 
 
-def _runs_land(queue_id: str | None) -> int:
+def _runs_land(queue_id: str | None, json_output: bool = False) -> int:
+    from .base_pin import pinned_base_branch
     from .evidence import EvidenceStore, GateRunLog
     from .landing import BaseHealthError, land
     from .workspace import _run_git
@@ -434,16 +465,24 @@ def _runs_land(queue_id: str | None) -> int:
     selected = _runs_queue_id(queue_id, repo_root)
     if selected is None:
         return 2
-    head = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=repo_root, check=False)
-    base_branch = head.stdout.decode("utf-8", errors="replace").strip()
-    if head.returncode != 0 or not base_branch:
-        print(
-            "pitwall agents: the checkout is on a detached HEAD; land needs a base branch",
-            file=sys.stderr,
-        )
-        return 2
     try:
         directory = _runs_queue_directory(repo_root)
+        pinned = pinned_base_branch(directory)
+    except (OSError, ValueError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if pinned is not None:
+        base_branch = pinned
+    else:
+        head = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=repo_root, check=False)
+        base_branch = head.stdout.decode("utf-8", errors="replace").strip()
+        if head.returncode != 0 or not base_branch:
+            print(
+                "pitwall agents: the checkout is on a detached HEAD; land needs a base branch",
+                file=sys.stderr,
+            )
+            return 2
+    try:
         outcome = land(
             os.environ,
             repo_root,
@@ -456,8 +495,17 @@ def _runs_land(queue_id: str | None) -> int:
     except (BaseHealthError, OSError, ValueError, WorkspaceError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
-    print(f"status={outcome.status} base={outcome.base_sha or 'none'}")
-    return 0 if outcome.status in {"landed", "up_to_date"} else 1
+    ok = outcome.status in {"landed", "up_to_date"}
+    _runs_outcome(
+        outcome.status,
+        "base",
+        "baseSha",
+        outcome.base_sha,
+        outcome.detail,
+        json_output=json_output,
+        ok=ok,
+    )
+    return 0 if ok else 1
 
 
 def _runs_evidence(sha: str) -> int:
@@ -1896,7 +1944,16 @@ def _add_run_commands(subparsers: Any) -> None:
     logs.add_argument("dispatch_id")
     logs.add_argument("--channel", choices=("stdout", "stderr", "both"), default="stdout")
     cleanup = run_commands.add_parser(
-        "cleanup", help="Remove old finished runs and their worktrees."
+        "cleanup",
+        help=(
+            "Remove old finished runs; a run whose worktree still exists is kept "
+            "(use `runs discard` for it)."
+        ),
+        description=(
+            "Remove old finished runs; a run whose worktree still exists is kept "
+            "(use `runs discard` for it)."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     cleanup.add_argument("--older-than", type=_parse_age, metavar="DAYS")
     cleanup.add_argument("--all", action="store_true")
@@ -1912,10 +1969,12 @@ def _add_run_commands(subparsers: Any) -> None:
     merge.add_argument("dispatch_id")
     merge.add_argument("--resume", action="store_true")
     merge.add_argument("--queue-id", dest="queue_id")
+    merge.add_argument("--json", action="store_true", dest="json_output")
     land = run_commands.add_parser(
         "land", help="Fast-forward the base branch to the queue's integration tip."
     )
     land.add_argument("--queue-id", dest="queue_id")
+    land.add_argument("--json", action="store_true", dest="json_output")
     evidence = run_commands.add_parser(
         "evidence", help="Print the gate evidence recorded for one commit."
     )
@@ -2337,9 +2396,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.runs_command == "deliver":
         return _runs_deliver(args.dispatch_id)
     if args.runs_command == "merge":
-        return _runs_merge(args.dispatch_id, args.resume, args.queue_id)
+        return _runs_merge(args.dispatch_id, args.resume, args.queue_id, args.json_output)
     if args.runs_command == "land":
-        return _runs_land(args.queue_id)
+        return _runs_land(args.queue_id, args.json_output)
     if args.runs_command == "evidence":
         return _runs_evidence(args.sha)
     return _runs_cleanup(args.older_than, args.all)
