@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers parked work, and reports an away summary and a local read-only push
   verdict. See `docs/agents/queue.md`.
 
+- `pitwall agents queue checks` reads the repository's files and runs nothing: it reports
+  the checks the files show and the ones that look missing, each with a priority and one next
+  step, writes `checks-report.json` when a queue exists, and proposes gate commands that
+  `--apply` writes only after confirmation. `checks show`, `plan`, `dismiss`, `restore`,
+  `off` and `on` act on one suggestion, and `queue show` warns on stderr while an important
+  suggestion is open. See `docs/agents/queue.md`.
+
 - GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
   prompting guidance. Both routes accept low through max plus Codex's ultra setting and
   reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability

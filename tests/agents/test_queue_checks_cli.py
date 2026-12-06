@@ -130,6 +130,17 @@ def test_plan_without_a_queue_exits_1(fixture: Fixture, capsys: pytest.CaptureFi
     assert "queue add" in captured.err
 
 
+def test_gates_without_a_queue_exits_1(
+    fixture: Fixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for extra in (["gates"], ["gates", "--apply", "--yes"]):
+        assert run_cli(["queue", "checks", *extra], fixture.env) == 1
+        captured = capsys.readouterr()
+        assert captured.err.startswith("pitwall agents:")
+        assert captured.err.count("\n") == 1
+        assert "a queue must be created first" in captured.err
+
+
 def test_dismissed_card_does_not_return(
     fixture: Fixture, capsys: pytest.CaptureFixture[str]
 ) -> None:

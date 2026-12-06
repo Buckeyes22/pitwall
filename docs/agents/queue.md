@@ -206,6 +206,7 @@ differences below.
 | `queue since` | `--window last-seen\|24h\|7d`, `--mark`, `--json` | 0; 1 unreadable state; 2 bad flag or window |
 | `queue push-check` | `--json` | Always 0, even when the report cannot be built |
 | `queue doctor` | none | 0 no problems; 1 problems reported |
+| `queue checks` | `--json`; subcommands `show KEY`, `plan KEY`, `dismiss KEY`, `restore KEY`, `off`, `on`, `gates --apply --yes` | 0; 1 no queue for `plan` or `gates --apply`, an unknown key, a refusal without `--yes`, or unreadable state; 2 malformed arguments |
 
 `queue add` prints each assigned id on its own line. `queue show` prints a tab
 table of id, state, priority, mode, dependencies and title; `--json` prints the
@@ -370,6 +371,72 @@ The first verdict row that applies, top to bottom, is printed:
 The thresholds live under `push` in `config.json`: `minTasks` defaults to 10,
 `warnTasks` to 50, and `maxAgeHours` is unset by default. The exit code is always
 0, including when the report cannot be built; that error goes to stderr.
+
+## Checks suggestions
+
+`pitwall agents queue checks` reads the repository's files and runs nothing. It
+looks at manifests and build files (`pyproject.toml`, `package.json`, a
+`Makefile`), CI workflows under `.github/workflows/` and `.forgejo/workflows/`,
+pre-commit configuration, lockfiles and marker files such as `ruff.toml`,
+`mypy.ini`, `tsconfig.json` or `.eslintrc`, and reports the checks the files show
+and the ones that look missing. It never launches a linter, a test runner or a
+gate command. The wording is deliberate: the files say this is set up, never
+that it works.
+
+The report is printed, and with `--json` it prints the report document. When the
+repository has a queue it is also written to `checks-report.json` in the queue
+directory; when there is no queue nothing is written. Each suggestion carries a
+priority (`important`, `useful` or `optional`), a short title, why it fires, and
+one next step. The catalogue is fixed: `no-gates-configured`, `noop-gate`,
+`no-test-runner` and `gate-always-red` are important; `no-linter`,
+`no-type-check`, `tests-not-in-ci` and `manifest-without-lockfile` are useful;
+`no-precommit` and `no-ci-config` are optional. A suggestion that no longer
+applies disappears from the next scan.
+
+```bash
+pitwall agents queue checks
+pitwall agents queue checks --json
+```
+
+`queue checks show <key>` describes one suggestion: what it found, why it
+matters and the one next step. `queue checks plan <key>` adds one `proposed`
+read-mode task with source `checks`, whose prompt asks for an investigation and
+a plan document. It prints the new task id; the task starts only after
+`queue approve <id>`. With no queue, `plan` exits 1 and says a queue must be
+created first.
+
+`queue checks dismiss <key>` sets a suggestion aside and keeps it away across
+scans; `queue checks restore <key>` brings it back. `queue checks off` hides the
+report's suggestions and the marker below; `queue checks on` shows them again.
+Neither touches a gate or any other configuration.
+
+### gates proposal
+
+```bash
+pitwall agents queue checks gates
+pitwall agents queue checks gates --apply
+pitwall agents queue checks gates --apply --yes
+```
+
+`queue checks gates` prints a gate proposal built only from checks the files
+already show: linters and type checkers go to `quick`, the test runner is added
+to `full`, and every command already configured keeps its place. `--apply`
+writes the proposal into the queue's gate configuration after you confirm. On a
+terminal it asks first; with stdin not a terminal it refuses with exit 1 and a
+message naming `--yes`, so non-interactive use passes `--yes`. Applying never
+removes a configured gate and never runs a command.
+
+### the marker
+
+While at least one important suggestion is open and not dismissed, `queue show`
+prints one line on stderr:
+
+```text
+checks: 2 important suggestion(s) open
+```
+
+`queue checks off` hides the marker, and `queue checks on` shows it again. The
+line goes to stderr so it never changes the table `queue show` prints on stdout.
 
 ## MCP tool and skill
 

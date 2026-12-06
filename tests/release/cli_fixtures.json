@@ -415,6 +415,97 @@
   "exit": 1,
   "stderr_contains": "not a git repository"
  },
+ "pitwall|agents queue checks": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks dismiss": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "dismiss",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks gates": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "gates"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks off": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "off"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks on": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "on"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks plan": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "plan",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks restore": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "restore",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks show": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "show",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
  "pitwall|agents queue decide": {
   "argv": [
    "agents",
