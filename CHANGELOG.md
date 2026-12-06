@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pitwall agents worktrees list [--json]` shows every dispatch, integration and
+  foreign worktree with its run state, task, branch, path, changed count and
+  whether its delivery is merged; `pitwall agents worktrees prune [--dry-run]
+  [--force]` removes the ones Pitwall owns that have finished, are clean and are
+  merged, and never touches foreign worktrees or unmerged deliveries. A
+  `runs land` that moves the base now frees the finished task worktrees the same
+  way and names each removed or kept one in its output. See
+  `docs/agents/delivery.md`.
+
 - The per-repository project queue keeps a persistent list of dependent tasks,
   runs ready ones through the existing scheduler and verified-delivery path, and
   parks what needs an operator decision. `pitwall agents queue` adds, shows and

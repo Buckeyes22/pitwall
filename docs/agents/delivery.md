@@ -273,6 +273,57 @@ through unchecked.
 Nothing in `land` pushes; the base branch is the only ref outside
 `pitwall-queue/*` that moves.
 
+## Worktrees
+
+Pitwall creates one worktree per dispatch and one per integration branch under
+the state root. `runs discard` still removes a single owned run, and
+`runs cleanup` skips any run whose owned worktree still exists; use
+`worktrees prune` for bulk removal.
+
+```bash
+pitwall agents worktrees list [--json]
+pitwall agents worktrees prune [--dry-run] [--force]
+```
+
+`worktrees list` is read-only: it prints one row per directory under the state
+root's `worktrees/` and per registered `pitwall-agents/*` or `pitwall-queue/*`
+worktree of the current repository. The columns are `ID`, `STATE`, `TASK`,
+`CHANGED`, `MERGED` and `PATH`; `-` marks a value that does not apply,
+`(missing)` marks a registered directory that is gone, and `(foreign)` after an
+id marks a worktree no `workspace.json` owns, with `[N]` giving its
+changed-entry count. An empty repository prints `no worktrees`. A worktree is
+foreign when no `workspace.json` names it, or the one that does names a
+different dispatch, branch or path. `--json` prints one object,
+`{"worktrees": [...]}`, with `id`, `kind` (`dispatch`, `integration` or
+`foreign`), `state`, `task`, `branch`, `path`, `changed`, `present`, `owned`
+and `merged` per row.
+
+`worktrees prune` applies the same rule as the post-land cleanup below to every
+Pitwall worktree of the repository. It runs `git worktree prune` first, unless
+this is a dry run, then compares each worktree's recorded delivery with the
+queue's recorded base branch, or `HEAD` when there is no queue. Each decision
+is one line: `remove <path>`, `kept <path>: <reason>`, or `would remove <path>`
+in a `--dry-run`. `--force` also removes a dirty owned worktree. A foreign
+worktree, an operation in progress and an unmerged delivery are never removed,
+even with `--force`. When the current directory was inside a removed worktree,
+the last line is `now in a removed worktree; cd <repo root>`.
+
+After a `runs land` that moved the base (`landed` or `up_to_date`), Pitwall
+removes the queue tasks' worktrees that it owns when all of these hold:
+
+- the run is not `running`, `paused` or `waiting`;
+- no merge, rebase, cherry-pick, revert, sequencer operation or bisect is in
+  progress;
+- `git status` is clean;
+- the delivery is merged into the base.
+
+Each removal deletes the owned `pitwall-agents/<id>` branch through the same
+ownership-checked discard `runs discard` uses, and records `worktreeRemovedAt`
+on the task. Every removed or kept worktree is one line appended to the land
+detail, `removed worktree <path>` or `kept worktree <path>: <reason>`. A
+cleanup failure never changes the land status, and a refused land cleans
+nothing.
+
 ## Push guard
 
 Nothing in the runtime calls `git push`, and executors are told not to push. As

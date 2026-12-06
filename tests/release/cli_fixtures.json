@@ -893,6 +893,36 @@
   "exit": 0,
   "stdout_contains": "removed"
  },
+ "pitwall|agents worktrees": {
+  "argv": [
+   "agents",
+   "worktrees"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents worktrees list": {
+  "argv": [
+   "agents",
+   "worktrees",
+   "list",
+   "--json"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not inside a Git repository"
+ },
+ "pitwall|agents worktrees prune": {
+  "argv": [
+   "agents",
+   "worktrees",
+   "prune",
+   "--dry-run"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not inside a Git repository"
+ },
  "pitwall|agents workflow": {
   "argv": [
    "agents",
