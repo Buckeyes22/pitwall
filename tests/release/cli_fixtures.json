@@ -363,6 +363,145 @@
   "database": false,
   "exit": 0
  },
+ "pitwall|agents queue": {
+  "argv": [
+   "agents",
+   "queue"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue add": {
+  "argv": [
+   "agents",
+   "queue",
+   "add",
+   "--file",
+   "tasks.json"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "cannot read tasks.json"
+ },
+ "pitwall|agents queue answer": {
+  "argv": [
+   "agents",
+   "queue",
+   "answer",
+   "T-001"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue approve": {
+  "argv": [
+   "agents",
+   "queue",
+   "approve"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue cancel": {
+  "argv": [
+   "agents",
+   "queue",
+   "cancel"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue decide": {
+  "argv": [
+   "agents",
+   "queue",
+   "decide",
+   "extra"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue doctor": {
+  "argv": [
+   "agents",
+   "queue",
+   "doctor",
+   "extra"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue explain": {
+  "argv": [
+   "agents",
+   "queue",
+   "explain"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue push-check": {
+  "argv": [
+   "agents",
+   "queue",
+   "push-check"
+  ],
+  "database": false,
+  "exit": 0,
+  "stderr_contains": "push-check"
+ },
+ "pitwall|agents queue run": {
+  "argv": [
+   "agents",
+   "queue",
+   "run",
+   "--max-concurrency",
+   "x"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue set": {
+  "argv": [
+   "agents",
+   "queue",
+   "set"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue show": {
+  "argv": [
+   "agents",
+   "queue",
+   "show",
+   "extra"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue since": {
+  "argv": [
+   "agents",
+   "queue",
+   "since",
+   "--window",
+   "nope"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue wait": {
+  "argv": [
+   "agents",
+   "queue",
+   "wait",
+   "--timeout",
+   "x"
+  ],
+  "database": false,
+  "exit": 2
+ },
  "pitwall|agents runs": {
   "argv": [
    "agents",
@@ -392,6 +531,15 @@
   "database": false,
   "exit": 0
  },
+ "pitwall|agents runs deliver": {
+  "argv": [
+   "agents",
+   "runs",
+   "deliver"
+  ],
+  "database": false,
+  "exit": 2
+ },
  "pitwall|agents runs diff": {
   "argv": [
    "agents",
@@ -412,6 +560,25 @@
   "database": false,
   "exit": 1
  },
+ "pitwall|agents runs evidence": {
+  "argv": [
+   "agents",
+   "runs",
+   "evidence"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents runs land": {
+  "argv": [
+   "agents",
+   "runs",
+   "land",
+   "--queue-id"
+  ],
+  "database": false,
+  "exit": 2
+ },
  "pitwall|agents runs list": {
   "argv": [
    "agents",
@@ -430,6 +597,15 @@
   ],
   "database": false,
   "exit": 1
+ },
+ "pitwall|agents runs merge": {
+  "argv": [
+   "agents",
+   "runs",
+   "merge"
+  ],
+  "database": false,
+  "exit": 2
  },
  "pitwall|agents runs resume": {
   "argv": [
