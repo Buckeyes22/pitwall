@@ -33,9 +33,11 @@ from .run_store import atomic_write_json, ensure_private_directory, state_root, 
 from .workspace import RepositoryLock, _run_git
 
 __all__ = [
+    "AbortOutcome",
     "IntegrationWorktree",
     "MergeOutcome",
     "MergeStateError",
+    "abort_merge",
     "ensure_integration",
     "integration_branch_name",
     "merge_lock",
@@ -46,6 +48,7 @@ _STATE_SCHEMA_VERSION = 1
 _STEPS = ("lock", "precheck", "merge", "gates", "verify")
 _TERMINAL_STATUSES = frozenset({"merged", "conflict", "red", "base_red", "refused"})
 _OUTCOME_STATUSES = frozenset({"merged", "conflict", "red", "base_red", "refused"})
+_ABORT_STATUSES = frozenset({"removed", "none", "refused"})
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _COMMIT_SHA = re.compile(r"[0-9a-f]{7,64}")
 _FILE_MODE = 0o600
@@ -95,6 +98,18 @@ class MergeOutcome:
     def __post_init__(self) -> None:
         if self.status not in _OUTCOME_STATUSES:
             raise ValueError(f"unknown merge status: {self.status!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class AbortOutcome:
+    """The result of discarding a merge state file."""
+
+    status: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        if self.status not in _ABORT_STATUSES:
+            raise ValueError(f"unknown abort status: {self.status!r}")
 
 
 def integration_branch_name(queue_id: str) -> str:
@@ -648,6 +663,65 @@ def merge_task(
             log=log,
             dispatch_id=dispatch_id,
         )
+
+
+def abort_merge(
+    env: Mapping[str, str],
+    repo_root: Path,
+    *,
+    queue_id: str,
+    task_id: str,
+) -> AbortOutcome:
+    """Discard the merge state for one task without disturbing live work.
+
+    The state is removed only while the integration worktree has no git
+    operation in progress and its tip still matches the tip recorded in the
+    state. A state that cannot be validated (busy worktree, moved tip, corrupt
+    document) is refused and left in place, so the operator can inspect it.
+    """
+
+    _validate_identifier(queue_id, "queue id")
+    _validate_identifier(task_id, "task id")
+    repo = Path(repo_root).resolve()
+    state_directory = queue_directory(env, repo)
+    state_path = state_directory / f"merge-state-{task_id}.json"
+
+    with merge_lock(state_directory):
+        try:
+            state = _read_state(state_path)
+        except MergeStateError as exc:
+            return AbortOutcome("refused", str(exc))
+        if state is None:
+            return AbortOutcome("none", f"no merge state at {state_path}")
+
+        branch = integration_branch_name(queue_id)
+        worktree = _worktree_for_branch(_common_dir(repo), branch)
+        if worktree is not None:
+            marker = _merge_in_progress(worktree)
+            if marker is not None:
+                return AbortOutcome("refused", _in_progress_detail(worktree, marker))
+
+        recorded_tip = state.get("tipSha")
+        if isinstance(recorded_tip, str):
+            if worktree is None:
+                return AbortOutcome(
+                    "refused",
+                    f"integration branch {branch!r} has no worktree; cannot match the "
+                    f"recorded tip {recorded_tip}",
+                )
+            current_tip = _rev(worktree, "HEAD")
+            if current_tip != recorded_tip:
+                return AbortOutcome(
+                    "refused",
+                    f"the integration tip is {current_tip or 'not available'}, not the "
+                    f"recorded {recorded_tip}; the state no longer describes this branch",
+                )
+
+        try:
+            state_path.unlink()
+        except FileNotFoundError:
+            return AbortOutcome("none", f"no merge state at {state_path}")
+        return AbortOutcome("removed", f"removed merge state {state_path}")
 
 
 def _existing_integration(

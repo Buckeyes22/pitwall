@@ -294,6 +294,10 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             if field == "max_asks":
                 setattr(options, field, parse_max_asks(value, source=flag))
                 break
+            if flag == "--routing-base" and value.startswith("-"):
+                raise UsageError(
+                    f"--routing-base must be a commit or ref, not an option (got {value!r})"
+                )
             if not value or (choices is not None and value not in choices):
                 expected = "|".join(sorted(choices)) if choices else "COMMIT"
                 raise UsageError(f"{flag} expects {expected}")

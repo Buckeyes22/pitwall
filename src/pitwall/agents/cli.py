@@ -395,14 +395,42 @@ def _runs_outcome(
         print(detail, file=sys.stdout if ok else sys.stderr)
 
 
+def _runs_merge_abort(
+    dispatch_id: str, queue_id: str | None, repo_root: Path, json_output: bool
+) -> int:
+    from .merge import MergeStateError, abort_merge
+
+    selected = _runs_queue_id(queue_id, repo_root)
+    if selected is None:
+        return 2
+    try:
+        outcome = abort_merge(os.environ, repo_root, queue_id=selected, task_id=dispatch_id)
+    except (MergeStateError, OSError, ValueError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps({"status": outcome.status, "detail": outcome.detail}))
+    else:
+        print(f"status={outcome.status}")
+        if outcome.detail:
+            print(outcome.detail, file=sys.stdout if outcome.status != "refused" else sys.stderr)
+    return 0 if outcome.status in ("removed", "none") else 1
+
+
 def _runs_merge(
-    dispatch_id: str, resume: bool, queue_id: str | None, json_output: bool = False
+    dispatch_id: str,
+    resume: bool,
+    queue_id: str | None,
+    json_output: bool = False,
+    abort: bool = False,
 ) -> int:
     from .evidence import EvidenceStore, GateRunLog
     from .merge import MergeStateError, merge_task
     from .workspace import _run_git
 
     repo_root = Path.cwd()
+    if abort:
+        return _runs_merge_abort(dispatch_id, queue_id, repo_root, json_output)
     try:
         config = _runs_gate_config(repo_root)
     except (OSError, ValueError, WorkspaceError) as exc:
@@ -1967,7 +1995,13 @@ def _add_run_commands(subparsers: Any) -> None:
         "merge", help="Merge a delivered dispatch into the queue's integration branch."
     )
     merge.add_argument("dispatch_id")
-    merge.add_argument("--resume", action="store_true")
+    merge_mode = merge.add_mutually_exclusive_group()
+    merge_mode.add_argument("--resume", action="store_true")
+    merge_mode.add_argument(
+        "--abort",
+        action="store_true",
+        help="Discard a stale merge state for this task instead of merging.",
+    )
     merge.add_argument("--queue-id", dest="queue_id")
     merge.add_argument("--json", action="store_true", dest="json_output")
     land = run_commands.add_parser(
@@ -2396,7 +2430,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.runs_command == "deliver":
         return _runs_deliver(args.dispatch_id)
     if args.runs_command == "merge":
-        return _runs_merge(args.dispatch_id, args.resume, args.queue_id, args.json_output)
+        return _runs_merge(
+            args.dispatch_id, args.resume, args.queue_id, args.json_output, args.abort
+        )
     if args.runs_command == "land":
         return _runs_land(args.queue_id, args.json_output)
     if args.runs_command == "evidence":
