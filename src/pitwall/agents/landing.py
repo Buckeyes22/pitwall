@@ -115,6 +115,7 @@ class LandOutcome:
     status: str
     base_sha: str | None
     detail: str
+    hint: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in _OUTCOME_STATUSES:
@@ -317,6 +318,7 @@ def _land_locked(
         _contains_commit,
         _existing_integration,
         _in_progress_detail,
+        _in_progress_hint,
         _merge_in_progress,
         _rev,
         _tree_is_clean,
@@ -334,14 +336,23 @@ def _land_locked(
             base_tip,
             f"the checkout at {repo} is not on {base_branch}; "
             "land only fast-forwards the checked-out base branch",
+            f"git -C {repo} checkout {base_branch}",
         )
     if not _tree_is_clean(repo):
         return LandOutcome(
-            "refused", base_tip, f"the base checkout {repo} has uncommitted tracked changes"
+            "refused",
+            base_tip,
+            f"the base checkout {repo} has uncommitted tracked changes",
+            f"commit or stash the changes in {repo}, then run: pitwall agents runs land",
         )
     marker = _merge_in_progress(repo)
     if marker is not None:
-        return LandOutcome("refused", base_tip, _in_progress_detail(repo, marker))
+        return LandOutcome(
+            "refused",
+            base_tip,
+            _in_progress_detail(repo, marker),
+            _in_progress_hint(repo, marker),
+        )
     position = upstream_position(env, repo, base_branch)
     if position is not None:
         upstream, ahead, behind = position
@@ -351,13 +362,15 @@ def _land_locked(
                     f"base '{base_branch}' is {behind} commit(s) behind '{upstream}' "
                     "as of your last fetch; pull first, then land"
                 )
+                hint = f"git -C {repo} pull, then pitwall agents runs land"
             else:
                 detail = (
                     f"base '{base_branch}' has diverged from '{upstream}' "
                     f"({ahead} ahead, {behind} behind) as of your last fetch; "
                     "pull or rebase first, then land"
                 )
-            return LandOutcome("refused", base_tip, detail)
+                hint = f"git -C {repo} pull --rebase, then pitwall agents runs land"
+            return LandOutcome("refused", base_tip, detail, hint)
     if base_tip is None:
         return LandOutcome("refused", None, f"base branch {base_branch!r} has no commit")
 
@@ -382,7 +395,12 @@ def _land_locked(
 
     marker = _merge_in_progress(integration.path)
     if marker is not None:
-        return LandOutcome("refused", base_tip, _in_progress_detail(integration.path, marker))
+        return LandOutcome(
+            "refused",
+            base_tip,
+            _in_progress_detail(integration.path, marker),
+            _in_progress_hint(integration.path, marker),
+        )
 
     tip = _rev(integration.path, "HEAD")
     if tip is None:
@@ -410,13 +428,19 @@ def _land_locked(
             detail += f"; fix task {fix_task} must merge first"
         else:
             detail += "; a repairing task or the maintainer must clear it"
-        return LandOutcome("base_red", base_tip, detail)
+        return LandOutcome(
+            "base_red",
+            base_tip,
+            detail,
+            "fix the failing gate on the base, then run: pitwall agents runs land",
+        )
 
     if not _green_tip_evidence(store, tip, config.setup_hash()):
         return LandOutcome(
             "refused",
             base_tip,
             f"integration tip {tip} has no green evidence with setup hash {config.setup_hash()}",
+            "pitwall agents queue run to run the gates again, then pitwall agents runs land",
         )
 
     pre_land_tip = tip

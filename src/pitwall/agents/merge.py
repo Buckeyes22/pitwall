@@ -70,6 +70,19 @@ _OPERATION_DESCRIPTIONS = {
     "sequencer": "a multi-commit cherry-pick or revert is in progress (sequencer)",
     "BISECT_LOG": "a bisect is in progress",
 }
+# The command that abandons the operation each marker names. The sequencer is
+# shared by a multi-commit cherry-pick and a multi-commit revert; either abort
+# command resets it, and cherry-pick is the conventional one.
+_ABORT_COMMANDS = {
+    "MERGE_HEAD": "merge --abort",
+    "CHERRY_PICK_HEAD": "cherry-pick --abort",
+    "REVERT_HEAD": "revert --abort",
+    "REBASE_HEAD": "rebase --abort",
+    "rebase-merge": "rebase --abort",
+    "rebase-apply": "rebase --abort",
+    "sequencer": "cherry-pick --abort",
+    "BISECT_LOG": "bisect reset",
+}
 _DEFAULT_REGISTRY_PATH = ".pitwall/guards.json"
 
 
@@ -94,6 +107,7 @@ class MergeOutcome:
     merged_sha: str | None
     tip_sha: str | None
     detail: str
+    hint: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in _OUTCOME_STATUSES:
@@ -216,6 +230,13 @@ def _in_progress_detail(worktree: Path, marker: str) -> str:
     if marker not in description:
         detail += f" ({marker})"
     return detail
+
+
+def _in_progress_hint(worktree: Path, marker: str) -> str:
+    """The command that abandons the operation ``_in_progress_detail`` names."""
+
+    command = _ABORT_COMMANDS.get(marker, "merge --abort")
+    return f"git -C {worktree} {command}"
 
 
 def _tree_is_clean(worktree: Path) -> bool:
@@ -427,6 +448,7 @@ def _refuse(
     detail: str,
     *,
     tip_sha: str | None = None,
+    hint: str | None = None,
 ) -> MergeOutcome:
     fields: dict[str, Any] = {
         "status": "refused",
@@ -435,7 +457,7 @@ def _refuse(
         "tipSha": tip_sha if tip_sha is not None else state.get("tipSha"),
     }
     _finish_step(path, state, step, **fields)
-    return MergeOutcome("refused", None, fields["tipSha"], detail)
+    return MergeOutcome("refused", None, fields["tipSha"], detail, hint)
 
 
 def _state_mismatch(
@@ -622,6 +644,7 @@ def merge_task(
                     None,
                     all_state.get("tipSha"),
                     f"stale merge state at {state_path}: {mismatch}",
+                    f"pitwall agents runs merge {task_id} --abort to discard it, then merge again",
                 )
             if all_state.get("status") in _TERMINAL_STATUSES:
                 return MergeOutcome(
@@ -638,6 +661,8 @@ def merge_task(
                     None,
                     all_state.get("tipSha"),
                     f"an unfinished merge state exists at {state_path}; retry with --resume",
+                    f"pitwall agents runs merge {task_id} --resume, or discard it with "
+                    f"pitwall agents runs merge {task_id} --abort and merge again",
                 )
             state = _new_state(
                 queue_id=queue_id,
@@ -814,11 +839,16 @@ def _precheck(
     delivery_sha: str,
     config: GateConfig,
     store: EvidenceStore,
-) -> tuple[str, IntegrationWorktree | None]:
-    """Validate the merge against the pinned integration."""
+) -> tuple[str, IntegrationWorktree | None, str | None]:
+    """Validate the merge against the pinned integration.
+
+    Returns ``(problem, integration, hint)``; ``integration`` is ``None`` when the
+    precheck refused, and ``hint`` names the command that clears the refusal when
+    one is known.
+    """
 
     if not config.quick:
-        return "no quick gate commands are configured; refusing to merge unchecked", None
+        return "no quick gate commands are configured; refusing to merge unchecked", None, None
 
     entry = store.latest(delivery_sha, "quick", setup_hash=config.setup_hash())
     if entry is None or not entry.green or entry.tampered:
@@ -826,37 +856,43 @@ def _precheck(
             "no green quick evidence for delivery sha "
             f"{delivery_sha} with setup hash {config.setup_hash()}",
             None,
+            None,
         )
 
     if _rev(repo, f"{delivery_sha}^{{commit}}") is None:
-        return f"delivery sha {delivery_sha} is not a commit in {repo}", None
+        return f"delivery sha {delivery_sha} is not a commit in {repo}", None, None
     if _rev(repo, f"{branch}^{{commit}}") is None:
-        return f"branch {branch!r} does not resolve to a commit in {repo}", None
+        return f"branch {branch!r} does not resolve to a commit in {repo}", None, None
     if not _contains_commit(repo, delivery_sha, branch):
-        return f"branch {branch!r} does not contain the delivery sha {delivery_sha}", None
+        return f"branch {branch!r} does not contain the delivery sha {delivery_sha}", None, None
 
     problem, integration = _existing_integration(env, repo, queue_id)
     if integration is None:
-        return problem, None
+        return problem, None, None
 
     for candidate in (integration.path, repo):
         marker = _merge_in_progress(candidate)
         if marker is not None:
-            return _in_progress_detail(candidate, marker), None
+            return (
+                _in_progress_detail(candidate, marker),
+                None,
+                _in_progress_hint(candidate, marker),
+            )
 
     registry = _registry_path(store)
     changed = _delivery_changed_paths(repo, integration.base_sha, delivery_sha)
     if changed is None:
-        return f"cannot list the paths changed by delivery {delivery_sha}", None
+        return f"cannot list the paths changed by delivery {delivery_sha}", None, None
     if registry in changed:
         return (
             f"the task changes the guard registry {registry}; "
             "only the runtime writes it (queue guards retire)",
             None,
+            None,
         )
 
     state["baseSha"] = integration.base_sha
-    return "", integration
+    return "", integration, None
 
 
 def _merge_task_locked(
@@ -893,7 +929,7 @@ def _merge_task_locked(
             integration = _ensure_integration_locked(env, repo, common_dir, queue_id, recorded_base)
     else:
         _begin_step(state_path, state, "precheck")
-        problem, created = _precheck(
+        problem, created, hint = _precheck(
             env,
             repo,
             state=state,
@@ -904,7 +940,7 @@ def _merge_task_locked(
             store=store,
         )
         if created is None:
-            return _refuse(state_path, state, "precheck", problem)
+            return _refuse(state_path, state, "precheck", problem, hint=hint)
         integration = created
         _finish_step(state_path, state, "precheck")
 

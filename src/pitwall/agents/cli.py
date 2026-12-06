@@ -384,15 +384,23 @@ def _runs_outcome(
     *,
     json_output: bool,
     ok: bool,
+    hint: str | None = None,
 ) -> None:
     """Print a merge/land outcome: the unchanged status line, then its detail."""
 
     if json_output:
-        print(json.dumps({"status": status, key: sha, "detail": detail}))
+        document: dict[str, object] = {"status": status, key: sha, "detail": detail}
+        if hint is not None:
+            document["hint"] = hint
+        print(json.dumps(document))
         return
+    stream = sys.stdout if ok else sys.stderr
     print(f"status={status} {label}={sha or 'none'}")
     if detail:
-        print(detail, file=sys.stdout if ok else sys.stderr)
+        print(detail, file=stream)
+    if hint:
+        print("To resolve:", file=stream)
+        print(f"  {hint}", file=stream)
 
 
 def _runs_merge_abort(
@@ -472,6 +480,7 @@ def _runs_merge(
         outcome.detail,
         json_output=json_output,
         ok=outcome.status == "merged",
+        hint=outcome.hint,
     )
     return 0 if outcome.status == "merged" else 1
 
@@ -532,6 +541,7 @@ def _runs_land(queue_id: str | None, json_output: bool = False) -> int:
         outcome.detail,
         json_output=json_output,
         ok=ok,
+        hint=outcome.hint,
     )
     return 0 if ok else 1
 
