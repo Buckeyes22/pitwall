@@ -157,6 +157,19 @@ def test_refuses_a_corrupt_state_and_names_its_path(tmp_path: Path) -> None:
     assert path.exists()
 
 
+def test_refuses_when_the_recorded_tip_has_no_worktree(tmp_path: Path) -> None:
+    repo, env, worktree, _ = make_integration(tmp_path)
+    tip = git(worktree, "rev-parse", "HEAD").stdout.strip()
+    path = write_state(env, repo, tip_sha=tip)
+    git(repo, "worktree", "remove", "--force", str(worktree))
+
+    outcome = abort_merge(env, repo, queue_id=QUEUE_ID, task_id=TASK_ID)
+
+    assert outcome.status == "refused"
+    assert "has no worktree" in outcome.detail
+    assert path.exists()
+
+
 def _cli(repo: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(PITWALL), "agents", *args],
@@ -188,3 +201,58 @@ def test_cli_abort_together_with_resume_is_a_usage_error(tmp_path: Path) -> None
 
     assert result.returncode == 2
     assert "not allowed with" in result.stderr
+
+
+def test_cli_abort_refuses_a_moved_tip_with_exit_one(tmp_path: Path) -> None:
+    repo, env, worktree, _ = make_integration(tmp_path)
+    recorded = git(worktree, "rev-parse", "HEAD").stdout.strip()
+    path = write_state(env, repo, tip_sha=recorded)
+    (worktree / "moved.txt").write_text("moved\n", encoding="utf-8")
+    git(worktree, "add", "moved.txt")
+    git(worktree, "commit", "-q", "-m", "move the tip")
+    moved = git(worktree, "rev-parse", "HEAD").stdout.strip()
+
+    result = _cli(repo, env, "runs", "merge", TASK_ID, "--abort", "--queue-id", QUEUE_ID)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stdout.splitlines()[0] == "status=refused"
+    assert recorded in result.stderr
+    assert moved in result.stderr
+    assert path.exists()
+
+
+def test_cli_abort_removes_a_matching_state_with_exit_zero(tmp_path: Path) -> None:
+    repo, env, worktree, _ = make_integration(tmp_path)
+    tip = git(worktree, "rev-parse", "HEAD").stdout.strip()
+    path = write_state(env, repo, tip_sha=tip)
+
+    result = _cli(repo, env, "runs", "merge", TASK_ID, "--abort", "--queue-id", QUEUE_ID)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[0] == "status=removed"
+    assert not path.exists()
+
+
+def test_cli_abort_json_prints_one_object_with_status_and_detail(tmp_path: Path) -> None:
+    repo, env, worktree, _ = make_integration(tmp_path)
+    tip = git(worktree, "rev-parse", "HEAD").stdout.strip()
+    write_state(env, repo, tip_sha=tip)
+
+    result = _cli(
+        repo,
+        env,
+        "runs",
+        "merge",
+        TASK_ID,
+        "--abort",
+        "--queue-id",
+        QUEUE_ID,
+        "--json",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1
+    payload = json.loads(lines[0])
+    assert set(payload) == {"status", "detail"}
+    assert payload["status"] == "removed"
