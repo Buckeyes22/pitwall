@@ -1,24 +1,28 @@
-"""Read-only JSON endpoints for the queue board (plan Task 28b, part 1).
+"""JSON endpoints for the queue board (plan Task 28b, parts 1 and 2).
 
 Every handler calls the same functions the ``pitwall agents queue`` commands
 call, so the page shows exactly what the operator sees on the terminal. The
-handlers only read: the queue is never written, nothing is marked seen, and no
-subprocess runs. Domain refusals become :class:`BoardRequestError` so the
+read handlers never write and never mark anything seen; the write handlers call
+the command functions themselves, with the same validation and the same lock.
+No subprocess runs. Domain refusals become :class:`BoardRequestError` so the
 transport answers with a status and a message instead of a traceback.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
 from .board import BoardRequestError, Routes
 from .checks import ChecksError, build_report
-from .decisions import open_decisions
+from .checks import dismiss as dismiss_check
+from .checks import restore as restore_check
+from .decisions import answer, open_decisions
 from .evidence import GateRunLog
 from .guards import GuardsError, did_not_hold, guard_measures, read_registry
-from .inspection import incidents
+from .inspection import InspectionError, incidents
+from .inspection import snooze as snooze_inspection
 from .queue_store import QueueError, QueueStore
 from .run_store import utc_now
 from .since import render_text as render_since_text
@@ -29,6 +33,8 @@ __all__ = ["board_routes"]
 
 _DEFAULT_REGISTRY = ".pitwall/guards.json"
 _DEFAULT_WINDOW_DAYS = 30
+_DEFAULT_SNOOZE_DAYS = 14
+_MAX_SNOOZE_DAYS = 365
 _REPEATED_STATES = frozenset({"proposed", "pending", "held"})
 _COST_WORDS = ("cost", "spend", "price")
 
@@ -52,7 +58,7 @@ def _serve(build: Any) -> dict[str, Any]:
         result = build()
     except BoardRequestError:
         raise
-    except (QueueError, ChecksError, GuardsError, WorkspaceError) as exc:
+    except (QueueError, ChecksError, GuardsError, WorkspaceError, InspectionError) as exc:
         raise BoardRequestError(409, str(exc)) from exc
     except ValueError as exc:
         raise BoardRequestError(400, str(exc)) from exc
@@ -60,6 +66,27 @@ def _serve(build: Any) -> dict[str, Any]:
     if not isinstance(stripped, dict):
         raise BoardRequestError(500, "endpoint produced no document")
     return stripped
+
+
+def _text_field(body: Mapping[str, Any], name: str) -> str:
+    value = body.get(name)
+    if not isinstance(value, str) or not value:
+        raise BoardRequestError(400, f"{name} must be a non-empty string")
+    return value
+
+
+def _snooze_days(body: Mapping[str, Any]) -> int:
+    value = body.get("days", _DEFAULT_SNOOZE_DAYS)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise BoardRequestError(400, "days must be an integer from 1 to 365")
+    if not 1 <= value <= _MAX_SNOOZE_DAYS:
+        raise BoardRequestError(400, "days must be an integer from 1 to 365")
+    return value
+
+
+def _write(action: Callable[[], None]) -> dict[str, Any]:
+    action()
+    return {"ok": True}
 
 
 def _queue_document(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
@@ -167,11 +194,16 @@ def _checks(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
 
 def _since(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
     report = since_report(env, Path(repo_root), window="last-seen", mark=False)
-    return {"text": render_since_text(report), "report": report}
+    lines = [
+        line
+        for line in render_since_text(report).splitlines()
+        if not line.lower().startswith("cost")
+    ]
+    return {"text": "\n".join(lines), "report": report}
 
 
 def board_routes(env: Mapping[str, str], repo_root: Path) -> Routes:
-    """The read-only GET routes the board page calls."""
+    """The GET read routes and POST write routes the board page calls."""
 
     root = Path(repo_root)
 
@@ -187,9 +219,41 @@ def board_routes(env: Mapping[str, str], repo_root: Path) -> Routes:
     def since_endpoint(_body: dict[str, Any]) -> dict[str, Any]:
         return _serve(lambda: _since(env, root))
 
+    def answer_endpoint(body: dict[str, Any]) -> dict[str, Any]:
+        task_id = _text_field(body, "taskId")
+        choice = _text_field(body, "choice")
+        return _serve(lambda: _write(lambda: answer(env, root, task_id, choice)))
+
+    def approve_endpoint(body: dict[str, Any]) -> dict[str, Any]:
+        task_id = _text_field(body, "taskId")
+        return _serve(lambda: _write(lambda: QueueStore(env, root).approve(task_id)))
+
+    def cancel_endpoint(body: dict[str, Any]) -> dict[str, Any]:
+        task_id = _text_field(body, "taskId")
+        return _serve(lambda: _write(lambda: QueueStore(env, root).cancel(task_id)))
+
+    def dismiss_endpoint(body: dict[str, Any]) -> dict[str, Any]:
+        key = _text_field(body, "key")
+        return _serve(lambda: _write(lambda: dismiss_check(env, root, key)))
+
+    def restore_endpoint(body: dict[str, Any]) -> dict[str, Any]:
+        key = _text_field(body, "key")
+        return _serve(lambda: _write(lambda: restore_check(env, root, key)))
+
+    def snooze_endpoint(body: dict[str, Any]) -> dict[str, Any]:
+        task_id = _text_field(body, "taskId")
+        days = _snooze_days(body)
+        return _serve(lambda: _write(lambda: snooze_inspection(env, root, task_id, days)))
+
     return {
         ("GET", "/api/queue"): queue_endpoint,
         ("GET", "/api/decisions"): decisions_endpoint,
         ("GET", "/api/checks"): checks_endpoint,
         ("GET", "/api/since"): since_endpoint,
+        ("POST", "/api/answer"): answer_endpoint,
+        ("POST", "/api/approve"): approve_endpoint,
+        ("POST", "/api/cancel"): cancel_endpoint,
+        ("POST", "/api/checks/dismiss"): dismiss_endpoint,
+        ("POST", "/api/checks/restore"): restore_endpoint,
+        ("POST", "/api/inspection/snooze"): snooze_endpoint,
     }
