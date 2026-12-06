@@ -16,16 +16,29 @@ what a queue reuses later; this page documents only the Stage 1 surface.
 
 ```bash
 pitwall agents runs deliver <dispatch-id>
-pitwall agents runs merge <dispatch-id> [--resume] [--queue-id ID] [--json]
+pitwall agents runs merge <dispatch-id> [--resume | --abort] [--queue-id ID] [--json]
 pitwall agents runs land [--queue-id ID] [--json]
 pitwall agents runs evidence <sha>
 ```
 
 `deliver` commits the dispatch worktree and runs its `quick` gates, then prints
 `sha=<commit> gates=green|red`. `merge` merges the delivered dispatch onto the
-run's integration branch and prints `status=<status> tip=<sha>`. `land`
-fast-forwards the base branch and prints `status=<status> base=<sha>`.
+run's integration branch and prints `status=<status> tip=<sha>`. `merge --abort`
+discards a stale merge state instead of merging and prints `status=<status>`.
+`land` fast-forwards the base branch and prints `status=<status> base=<sha>`.
 `evidence` prints the recorded entries for one commit.
+
+`--resume` and `--abort` are mutually exclusive. `merge --abort` removes
+`merge-state-<task_id>.json` only when nothing is in progress in the
+integration worktree and the integration tip still equals the `tipSha` the
+state recorded, so a live merge is never disturbed. It reports exactly one of
+three statuses: `removed` (the state was discarded), `none` (there was no state
+to discard, a quiet success), or `refused` (the worktree is busy, the tip has
+moved, or the state does not parse; the file is left in place and the detail
+names it). `removed` and `none` exit `0`; `refused` exits `1`. The status line
+is always the first stdout line, and the detail follows it on stdout when the
+command exits `0` and on stderr when it exits `1`; `--json` prints one object
+with `status` and `detail` instead.
 
 `merge` and `land` print the outcome detail after the status line when there is
 one: the refusal reason, or git's own message when a merge could not be made.
@@ -38,7 +51,8 @@ instead of those lines: `{"status": ..., "tipSha": ..., "detail": ...}` for
 
 Exit codes are `0` success, `1` red or refused, and `2` usage. A bare
 `merge`, `land`, or `evidence` that cannot find what it needs exits `1` or `2`
-with a message rather than guessing. `deliver`, `merge`, and `land` read their
+with a message rather than guessing; `merge --abort` exits `0` when it had
+nothing to discard. `deliver`, `merge`, and `land` read their
 gate configuration from the per-repository queue state (`config.json`); a
 workflow run reads `defaults.gates` and the task's `gates` from the workflow
 document instead. There is no gate configuration in `pitwall.toml` and none is
@@ -211,6 +225,9 @@ Every step (`lock`, `precheck`, `merge`, `gates`, `verify`) is written to
 `merge-state-<task_id>.json` before and after it runs. `runs merge --resume`
 continues a merge a crash cut off without creating a second merge commit, and
 refuses state that belongs to another task, branch, or setup hash.
+`runs merge --abort` is the way out of a state that `--resume` will not take: it
+discards the file, subject to the checks above, without touching the integration
+branch.
 
 ## Base health and land
 
@@ -232,6 +249,17 @@ through unchecked.
 - The checkout must be clean and free of an in-progress merge, rebase,
   cherry-pick, revert, sequencer operation, or bisect; a detached `HEAD` is a
   usage error.
+- The base must not be behind or diverged from its upstream tracking ref as of
+  the last fetch. When the base is behind, `land` refuses with
+  `base 'main' is N commit(s) behind 'origin/main' as of your last fetch; pull
+  first, then land`; when it is both ahead and behind it refuses with
+  `base 'main' has diverged from 'origin/main' (A ahead, B behind) as of your
+  last fetch; pull or rebase first, then land` (counts and ref names as they
+  apply). Nothing is fetched: `land` only reads the tracking ref your last
+  fetch left behind, so pull first if that ref is stale. A base that is only
+  ahead of its upstream, or has no upstream or tracking ref (including a
+  `branch.<base>.remote` of `.`), lands as before, and there is no override
+  flag. This is the same comparison `queue push-check` makes.
 - If the base has not moved, the runtime fast-forwards it to the gated
   integration tip.
 - If the base has moved, the runtime first merges the base into the

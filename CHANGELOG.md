@@ -148,6 +148,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still exists is kept (use `runs discard`). See `docs/agents/delivery.md` and
   `docs/agents/queue.md`.
 
+- A stale merge state can now be discarded with `pitwall agents runs merge
+  <dispatch-id> --abort` (mutually exclusive with `--resume`). It prints
+  `status=removed`, `status=none` when there was no state, or `status=refused`
+  with the reason, and removes the state only when the integration worktree has
+  no merge, rebase, cherry-pick, revert, sequencer or bisect in progress and its
+  tip still matches the tip the state recorded; a state that does not parse is
+  refused with its path. `runs land` now refuses when the base branch is behind
+  or has diverged from its upstream tracking ref as of the last fetch, naming the
+  commits and telling you to pull or rebase first; nothing is fetched and there
+  is no override, while a base that is only ahead or has no upstream lands as
+  before. The first time a queue pins its base, a base that is already behind
+  prints one warning line and the run continues. A `--routing-base` value that
+  starts with `-` is rejected as a usage error instead of reaching git as an
+  option.
+
 - Locked dnspython 2.9.2 and OpenTelemetry API/SDK 1.45.2 close CVE-2026-128089 and
   CVE-2026-126360. The dependency audit and SBOM include the patched versions.
 

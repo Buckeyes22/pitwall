@@ -168,7 +168,10 @@ that dispatch's ask wait instead of starting a fresh executor.
 
 For tasks that use delivery, the first run pins the base commit and branch in
 `run.json` and creates or reuses `pitwall-queue/<queue-id>`. Later runs use the
-same base until the integration branch is landed.
+same base until the integration branch is landed. When the pin is made and the
+local base is already behind its upstream tracking ref, the runner prints one
+warning line to stderr saying so and continues on the local base; the queue
+never fetches, so pull before starting if that matters.
 
 ```bash
 pitwall agents queue wait
@@ -602,8 +605,11 @@ only step that moves the base branch: it lands onto the branch the queue
 recorded in `run.json` when the queue first ran, and refuses from any other
 checkout (`the checkout at <path> is not on <base>`), moving nothing. It
 requires a clean checkout on that base branch, fast-forwards when the base has
-not moved, and first merges and gates a moved base before fast-forwarding. A
-conflict or a red tip leaves the base untouched. After a successful land it
+not moved, and first merges and gates a moved base before fast-forwarding. It
+also refuses while the base is behind or has diverged from its upstream
+tracking ref as of the last fetch, naming the ref and the counts, so pull first
+and then land. A conflict or a red tip leaves the base untouched. After a
+successful land it
 removes the integration branch and its worktree; the next run creates a fresh
 branch from the new base. When more than one queue integration branch exists,
 pass `--queue-id <queue-id>` to `runs land`. Nothing in this workflow pushes.
@@ -615,6 +621,9 @@ branch instead of `main`:
 
 - Start the queue on `develop`, so its integration branch is created from
   `develop` and every task merge is recorded there.
+- Pull `develop` before landing. `runs land` refuses while `develop` is behind
+  or has diverged from `origin/develop` as of your last fetch, and the queue
+  never fetches, so bringing `develop` up to date is your step.
 - Land on `develop` with `pitwall agents runs land`; it refuses from `main` or
   any other checkout.
 - Make releases with your own `git flow release` steps after landing. The queue
