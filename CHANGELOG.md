@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a guard that did not hold is an important `queue checks` item. See
   `docs/agents/queue.md`.
 
+- `pitwall agents queue board` serves a local page for the queue on 127.0.0.1 with five
+  views (Board, Graph, Decisions, Checks, Since you left) and buttons that call the same
+  functions as the commands. It runs in the foreground, uses a random per-start key sent in
+  an `X-Board-Key` header, and is not for exposure beyond the machine. See
+  `docs/agents/queue.md`.
+
 - GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
   prompting guidance. Both routes accept low through max plus Codex's ultra setting and
   reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability

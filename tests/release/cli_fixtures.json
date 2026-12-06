@@ -404,6 +404,16 @@
   "exit": 1,
   "stderr_contains": "not a git repository"
  },
+ "pitwall|agents queue board": {
+  "argv": [
+   "agents",
+   "queue",
+   "board"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
  "pitwall|agents queue cancel": {
   "argv": [
    "agents",

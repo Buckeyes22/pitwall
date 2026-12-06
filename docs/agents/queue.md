@@ -209,6 +209,7 @@ differences below.
 | `queue checks` | `--json`; subcommands `show KEY`, `plan KEY`, `dismiss KEY`, `restore KEY`, `off`, `on`, `gates --apply --yes` | 0; 1 no queue for `plan` or `gates --apply`, an unknown key, a refusal without `--yes`, or unreadable state; 2 malformed arguments |
 | `queue inspection` | none; subcommand `snooze TASK_ID [--days N]` (default 14) | 0; 1 no queue or an unknown task; 2 malformed arguments |
 | `queue guards` | `--json`; subcommand `retire GUARD_ID` | 0; 1 no queue, an unknown guard, or an unreadable registry; 2 malformed arguments |
+| `queue board` | `--port N`, `--no-browser`, `--print-key` | 0 on Ctrl-C; 1 outside a git repository or a bad port; 2 malformed arguments |
 
 `queue add` prints each assigned id on its own line. `queue show` prints a tab
 table of id, state, priority, mode, dependencies and title; `--json` prints the
@@ -493,8 +494,9 @@ written red first), `instruction` (one line in the file the brief names) or
 
 The guard task never writes the registry. When an inspection task merges, the
 runtime reads the task's validated `guard-report.json` and records the entry
-through the merge path, as a task with source `runtime`; an edit the executor
-made to the registry file itself is ignored. The entry lands with the rest on
+through the merge path, as a task with source `runtime`. A task whose delivery
+changes the registry file itself is refused at merge, because only the runtime
+writes it. The entry lands with the rest on
 `queue land`. Entries are never deleted: `queue guards retire <id>` marks one
 `retired` and keeps it.
 
@@ -522,6 +524,47 @@ decision "add this gate command"; answering yes adds that argv to the `quick`
 gates and never removes a configured gate. Approving the proposal does not cover
 that configuration change. A missing or invalid `guard-report.json` parks the
 task as `guard_report_invalid` with decisions to retry it or skip it.
+
+## The board
+
+`queue board` serves a page about the queue and its decisions from the command
+itself. It runs in the foreground like `queue run`: there is no daemon, nothing
+stays listening after it stops, and Ctrl-C exits 0. It reads the same files as
+the commands and writes only through the same functions and locks, so the page
+and the terminal cannot disagree.
+
+The page has five views:
+
+| View | Content |
+| --- | --- |
+| Board | tasks as cards in columns by state, each with its route, round and dependencies |
+| Graph | the dependency graph drawn from the queue |
+| Decisions | the ranked list from `queue decide`, with evidence, a recommendation and Answer buttons |
+| Checks | the `queue checks` report and suggestions, the guards with their measures, open repeated failures and "guard did not hold" items |
+| Since you left | the `queue since` report as text |
+
+There are no cost views.
+
+The page's buttons call the same functions as the commands: approve and cancel a
+task, answer a decision, dismiss or restore a suggestion, and snooze an
+inspection proposal.
+
+Each start makes a random key. The page reads it from the URL fragment and sends
+it in an `X-Board-Key` header, then clears the fragment from the address bar; a
+request needs a Host header naming the loopback address, and a write also needs
+the page's own Origin. The key is never printed unless `--print-key` is given,
+and the printed address never contains it.
+
+The server binds 127.0.0.1 only and there is no host option. It is not for
+exposure beyond this machine.
+
+```bash
+pitwall agents queue board
+pitwall agents queue board --port 8765 --no-browser --print-key
+```
+
+`--port 0`, the default, picks a free port. `--no-browser` skips opening the
+default browser; when no browser can be opened the command says so.
 
 ## MCP tool and skill
 
