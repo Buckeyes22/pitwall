@@ -48,6 +48,7 @@ class Decision:
     question: str
     evidence: str
     recommendation: str
+    options: tuple[str, ...] = ()
 
 
 def _records(state: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -300,6 +301,36 @@ def _recommendation(task: Mapping[str, Any], reason: str, ask: Mapping[str, Any]
     return "answer_the_ask"
 
 
+def _ask_options(ask: Mapping[str, Any]) -> tuple[str, ...]:
+    offered: list[str] = []
+    for option in ask.get("context", {}).get("options", []):
+        if isinstance(option, Mapping):
+            option_id = option.get("id")
+            if isinstance(option_id, str):
+                offered.append(option_id)
+    return tuple(offered)
+
+
+def _options(
+    reason: str, task: Mapping[str, Any], ask: Mapping[str, Any] | None
+) -> tuple[str, ...]:
+    """The choices a board button can offer; `answer` must accept each one."""
+
+    if ask is not None:
+        return _ask_options(ask)
+    if reason == "fix_rounds_exhausted":
+        if task.get("fixRoute") is not None:
+            return ("retry", "retry_stronger_route", "cancel")
+        return ("retry", "cancel")
+    if reason in {"merge_conflict", "base_red", "route_down"}:
+        return ("retry", "cancel")
+    if reason == "gate_command_needed":
+        return ("yes", "no")
+    if reason == "guard_report_invalid":
+        return ("retry", "skip")
+    return ()
+
+
 def open_decisions(
     state: dict[str, Any], *, now: str, env: Mapping[str, str] | None = None
 ) -> list[Decision]:
@@ -349,6 +380,7 @@ def open_decisions(
                 question=question,
                 evidence=evidence,
                 recommendation=_with_failure(_recommendation(task, reason, ask), detail),
+                options=_options(reason, task, ask),
             )
         )
     decisions.sort(

@@ -133,9 +133,8 @@ def _decisions(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
         title = task.get("title")
         if isinstance(title, str):
             item["title"] = title
-        options = task.get("options")
-        if isinstance(options, list) and all(isinstance(option, str) for option in options):
-            item["options"] = list(options)
+        if decision.options:
+            item["options"] = list(decision.options)
         decisions.append(item)
     return {"decisions": decisions}
 

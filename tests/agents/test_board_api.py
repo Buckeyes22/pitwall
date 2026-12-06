@@ -127,7 +127,7 @@ def test_queue_endpoint_lists_tasks_with_dependencies_and_empty_without_a_queue(
 
 
 def test_decisions_endpoint_equals_open_decisions(fixture: ApiFixture) -> None:
-    fixture.store.add([task("first"), task("second", options=["retry", "cancel"])])
+    fixture.store.add([task("first"), task("second")])
 
     def hold(state: dict[str, Any]) -> None:
         park(state, "T-002", "base_red", detail="base is red")
@@ -147,6 +147,24 @@ def test_decisions_endpoint_equals_open_decisions(fixture: ApiFixture) -> None:
         for decision in open_decisions(fixture.store.read(), now=utc_now(), env=fixture.env)
     ]
     assert fixture.get("/api/decisions") == {"decisions": expected}
+
+
+def test_decisions_endpoint_offers_gate_choices(fixture: ApiFixture) -> None:
+    fixture.store.add([task("gated")])
+
+    def hold(state: dict[str, Any]) -> None:
+        park(
+            state,
+            "T-001",
+            "gate_command_needed",
+            detail=json.dumps({"quick": [["pytest", "-q"]]}),
+        )
+
+    fixture.store.edit(hold)
+
+    decision = fixture.get("/api/decisions")["decisions"][0]
+    assert decision["reason"] == "gate_command_needed"
+    assert decision["options"] == ["yes", "no"]
 
 
 def test_checks_endpoint_has_report_guards_repeated_and_did_not_hold(fixture: ApiFixture) -> None:

@@ -557,3 +557,137 @@ def test_gate_proposal_rendered_readably_in_evidence(fx: QueueFixture) -> None:
     assert decision.evidence == ("quick: pytest -q; ruff check src\nsetup: make setup")
     assert '{"' not in decision.evidence
     assert len(decision.evidence) <= 2000
+
+
+def _options(fx: QueueFixture) -> tuple[str, ...]:
+    decisions = open_decisions(fx.store.read(), now=utc_now(), env=fx.env)
+    assert len(decisions) == 1
+    return decisions[0].options
+
+
+def test_decision_options_fix_rounds_exhausted_without_fix_route(fx: QueueFixture) -> None:
+    fx.store.add([queue_task(title="exhausted")])
+    fx.store.edit(lambda state: park(state, "T-001", "fix_rounds_exhausted", detail="red"))
+
+    assert _options(fx) == ("retry", "cancel")
+
+
+def test_decision_options_fix_rounds_exhausted_with_fix_route(fx: QueueFixture) -> None:
+    fx.store.add([queue_task(title="exhausted", fixRoute={"provider": "p", "model": "m"})])
+    fx.store.edit(lambda state: park(state, "T-001", "fix_rounds_exhausted", detail="red"))
+
+    assert _options(fx) == ("retry", "retry_stronger_route", "cancel")
+
+
+@pytest.mark.parametrize("reason", ["merge_conflict", "base_red", "route_down"])
+def test_decision_options_retry_or_cancel(fx: QueueFixture, reason: str) -> None:
+    fx.store.add([queue_task(title="task")])
+    fx.store.edit(lambda state: park(state, "T-001", reason, detail="detail"))
+
+    assert _options(fx) == ("retry", "cancel")
+
+
+def test_decision_options_gate_command_needed(fx: QueueFixture) -> None:
+    fx.store.add([queue_task(title="gated")])
+    fx.store.edit(
+        lambda state: park(
+            state, "T-001", "gate_command_needed", detail=json.dumps({"quick": [["pytest", "-q"]]})
+        )
+    )
+
+    assert _options(fx) == ("yes", "no")
+
+
+def test_decision_options_guard_report_invalid(fx: QueueFixture) -> None:
+    fx.store.add([queue_task(title="guarded")])
+    fx.store.edit(lambda state: park(state, "T-001", "guard_report_invalid", detail="bad"))
+
+    assert _options(fx) == ("retry", "skip")
+
+
+def test_decision_options_come_from_open_ask(fx: QueueFixture) -> None:
+    dispatch = "00000000-0000-4000-8000-00000000d001"
+    make_ask(fx.env, dispatch, options=[{"id": "a", "text": "a"}, {"id": "b", "text": "b"}])
+    fx.store.add([queue_task(title="ask")])
+    fx.store.edit(
+        lambda state: (
+            park(state, "T-001", "ask_unanswered", detail="waiting"),
+            state["tasks"][0].update({"pausedDispatchId": dispatch}),
+        )
+    )
+
+    assert _options(fx) == ("a", "b")
+
+
+def test_decision_options_empty_when_no_choices_are_offered(fx: QueueFixture) -> None:
+    fx.store.add([queue_task(title="ask")])
+    fx.store.edit(lambda state: park(state, "T-001", "ask_unanswered", detail="waiting"))
+
+    assert _options(fx) == ()
+
+
+def test_decision_options_default_is_empty_tuple() -> None:
+    decision = Decision(
+        task_id="T-001",
+        reason="merge_conflict",
+        unblocks=0,
+        age_seconds=0.0,
+        question="q",
+        evidence="e",
+        recommendation="retry",
+    )
+
+    assert decision.options == ()
+
+
+@pytest.mark.parametrize(
+    ("reason", "answer_choice"),
+    [
+        ("fix_rounds_exhausted", "retry"),
+        ("fix_rounds_exhausted", "retry_stronger_route"),
+        ("fix_rounds_exhausted", "cancel"),
+        ("merge_conflict", "retry"),
+        ("merge_conflict", "cancel"),
+        ("base_red", "retry"),
+        ("base_red", "cancel"),
+        ("route_down", "retry"),
+        ("route_down", "cancel"),
+        ("gate_command_needed", "yes"),
+        ("gate_command_needed", "no"),
+        ("guard_report_invalid", "skip"),
+    ],
+)
+def test_every_offered_choice_is_accepted(
+    fx: QueueFixture, reason: str, answer_choice: str
+) -> None:
+    extra: dict[str, Any] = {}
+    if reason == "fix_rounds_exhausted":
+        extra["fixRoute"] = {"provider": "opencode", "model": "test/stronger"}
+    fx.store.add([queue_task(title="task", **extra)])
+    detail = (
+        json.dumps({"quick": [["pytest", "-q"]]}) if reason == "gate_command_needed" else "detail"
+    )
+    fx.store.edit(lambda state: park(state, "T-001", reason, detail=detail))
+
+    decision = open_decisions(fx.store.read(), now=utc_now(), env=fx.env)[0]
+    assert answer_choice in decision.options
+
+    answer(fx.env, fx.repo, "T-001", answer_choice)
+
+
+@pytest.mark.parametrize("choice", ["a", "b"])
+def test_every_offered_ask_choice_is_accepted(fx: QueueFixture, choice: str) -> None:
+    dispatch = "00000000-0000-4000-8000-00000000e001"
+    make_ask(fx.env, dispatch, options=[{"id": "a", "text": "a"}, {"id": "b", "text": "b"}])
+    fx.store.add([queue_task(title="ask")])
+    fx.store.edit(
+        lambda state: (
+            park(state, "T-001", "ask_unanswered", detail="waiting"),
+            state["tasks"][0].update({"pausedDispatchId": dispatch}),
+        )
+    )
+
+    decision = open_decisions(fx.store.read(), now=utc_now(), env=fx.env)[0]
+    assert choice in decision.options
+
+    answer(fx.env, fx.repo, "T-001", choice)
