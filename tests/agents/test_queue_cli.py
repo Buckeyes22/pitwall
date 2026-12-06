@@ -26,7 +26,7 @@ from pitwall.agents.landing import BaseHealth
 from pitwall.agents.queue_cli import handle_queue
 from pitwall.agents.queue_runner import run_queue
 from pitwall.agents.queue_store import QueueStore
-from pitwall.agents.run_store import state_root
+from pitwall.agents.run_store import state_root, utc_now
 from tests.agents.mcp_test_client import McpTestClient
 from tests.agents.test_scheduler_delivery import DeliveryRunner
 
@@ -571,3 +571,31 @@ def test_doctor_ignores_unheld_lock_with_live_pid(
     assert run_cli(["queue", "doctor"], fixture.env) == 0
     output = capsys.readouterr().out
     assert "stale runner lock" not in output
+
+
+def test_since_prints_text_and_json_and_marks(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture.store.add([task("landed", state="merged", finishedAt=utc_now())])
+
+    assert run_cli(["queue", "since", "--mark"], fixture.env) == 0
+    text = capsys.readouterr().out
+    assert "merged (1)" in text
+    assert "stuck (0)" in text
+    assert "waiting on you (0)" in text
+    assert "pushed: no" in text
+    assert fixture.store.read()["lastSeenAt"]
+
+    assert run_cli(["queue", "since", "--window", "24h", "--json"], fixture.env) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["window"] == "24h"
+    assert [item["id"] for item in payload["merged"]] == ["T-001"]
+    assert payload["pushed"] is False
+
+
+def test_push_check_command_exits_zero_and_prints_verdict(
+    fixture: QueueCLIFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_cli(["queue", "push-check"], fixture.env) == 0
+    output = capsys.readouterr().out
+    assert any(word in output for word in ("NOTHING", "BLOCKED", "LARGE", "READY", "NOT YET"))

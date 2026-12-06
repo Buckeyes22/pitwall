@@ -19,10 +19,13 @@ from typing import Any
 
 from .decisions import answer, open_decisions
 from .landing import BaseHealth
+from .push_check import register_push_check, run_push_check
 from .queue_runner import run_queue, wait_for_attention
 from .queue_store import QueueError, QueueStore
 from .run_store import TERMINAL_STATES, state_root, utc_now
 from .scheduler import WorkflowRunError
+from .since import render_text as render_since_text
+from .since import since_report
 
 __all__ = ["add_queue_commands", "add_tasks", "handle_queue", "show_payload"]
 
@@ -84,6 +87,22 @@ def add_queue_commands(subparsers: Any) -> None:
     answer_parser = commands.add_parser("answer", help="Answer a parked task's decision.")
     answer_parser.add_argument("task_id")
     answer_parser.add_argument("choice")
+
+    since_parser = commands.add_parser(
+        "since", help="Report what finished, what is stuck and what cost while you were away."
+    )
+    since_parser.add_argument(
+        "--window",
+        choices=("last-seen", "24h", "7d"),
+        default="last-seen",
+        help="How far back to look (default: since the last mark).",
+    )
+    since_parser.add_argument("--json", action="store_true", dest="json_output")
+    since_parser.add_argument(
+        "--mark", action="store_true", help="Remember this moment as the next last-seen point."
+    )
+
+    register_push_check(commands)
 
     commands.add_parser("doctor", help="Report queue state problems without changing anything.")
 
@@ -244,6 +263,20 @@ def _handle_decide(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
 def _handle_answer(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     answer(env, Path(repo_root), str(args.task_id), str(args.choice))
     print(f"answered {args.task_id}")
+    return 0
+
+
+def _handle_since(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    report = since_report(
+        env,
+        Path(repo_root),
+        window=str(args.window),
+        mark=bool(args.mark),
+    )
+    if args.json_output:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(render_since_text(report))
     return 0
 
 
@@ -495,6 +528,10 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
             return _handle_decide(args, env, repo_root)
         if command == "answer":
             return _handle_answer(args, env, repo_root)
+        if command == "since":
+            return _handle_since(args, env, repo_root)
+        if command == "push-check":
+            return run_push_check(args, env, repo_root)
         if command == "doctor":
             return _handle_doctor(env, repo_root)
         raise QueueError(f"unknown queue command {command!r}")
