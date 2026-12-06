@@ -137,6 +137,26 @@ def test_explanation_must_be_one_sentence_without_excerpt() -> None:
     assert make_entry(explanation="x" * 300)["explanation"] == "x" * 300
 
 
+def test_title_and_text_fields_must_be_one_line() -> None:
+    # Each call pins one of the ``_text`` / ``_optional_text`` newline checks.
+    with pytest.raises(GuardsError, match="title must be one line"):
+        make_entry(title="First line\nSecond line")
+    with pytest.raises(GuardsError, match="taskId must be one line"):
+        make_entry(task_id="T-001\nT-002")
+    with pytest.raises(GuardsError, match="signature must be one line"):
+        make_entry(signature="sig-abc\rsig-def")
+    with pytest.raises(GuardsError, match="class must be one line"):
+        make_entry(
+            signature=None,
+            command="pytest -q\nruff check",
+            area="src/pitwall",
+        )
+    with pytest.raises(GuardsError, match="area must be one line"):
+        make_entry(signature=None, command="pytest -q", area="src/pitwall\nsrc/other")
+    with pytest.raises(GuardsError, match="gate test must be one line"):
+        make_entry(gate={"argv": list(GATE_ARGV), "test": "tests/test_x.py::test_y\nother"})
+
+
 def test_gate_kind_requires_gate_and_other_kinds_forbid_it() -> None:
     with pytest.raises(GuardsError, match="gate"):
         make_entry(gate=None)
