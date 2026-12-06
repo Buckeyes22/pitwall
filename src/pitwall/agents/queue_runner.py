@@ -29,6 +29,7 @@ from .evidence import GateRunLog
 from .gates import NoGatesConfigured
 from .landing import BaseHealth, upstream_position
 from .merge import ensure_integration, integration_branch_name
+from .queue_events import emit_queue_event
 from .queue_store import QUEUE_STATES, QueueError, QueueStore, queue_directory
 from .registry import load_registry
 from .run_store import (
@@ -65,6 +66,17 @@ _DEFAULT_MAX_FIX_ROUNDS = 3
 _POLL_SECONDS = 0.1
 _SCAN_SECONDS = 3600.0
 _ATTENTION_POLL_SECONDS = 0.5
+
+
+@dataclass(frozen=True)
+class _PendingEvent:
+    """One queue lifecycle event collected while a lock is held."""
+
+    event: str
+    task_id: str
+    dispatch_id: str | None
+    data: dict[str, Any]
+    gate_round: Mapping[str, Any] | None = None
 
 
 def _priority(record: Mapping[str, Any]) -> int:
@@ -189,11 +201,15 @@ class _QueueController(_StateController):
         store: QueueStore,
         queue_id: str,
         *,
+        env: Mapping[str, str],
+        repo_root: Path,
         base_sha: str | None = None,
         prompt_snapshots: Mapping[str, str] | None = None,
     ) -> None:
         self.store = store
         self.queue_id = queue_id
+        self.env = dict(env)
+        self.repo_root = Path(repo_root)
         self.directory = store.directory
         self.base_sha = base_sha
         self.prompt_snapshots = dict(prompt_snapshots or {})
@@ -235,9 +251,11 @@ class _QueueController(_StateController):
             self.prompt_snapshots = dict(snapshots)
 
     def mutate(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        pending: list[_PendingEvent] = []
         with self.lock:
 
             def apply(document: dict[str, Any]) -> None:
+                before = _event_snapshot(document)
                 view = self._view(document)
                 callback(view)
                 document["tasks"] = [
@@ -245,8 +263,10 @@ class _QueueController(_StateController):
                     for record in document["tasks"]
                 ]
                 self.state = view
+                pending.extend(_transition_events(before, _event_snapshot(document)))
 
             self.store.edit(apply)
+        _emit_pending(self.env, self.repo_root, pending)
 
     def write(self) -> None:
         """Persist the current view through the store.
@@ -648,6 +668,151 @@ def _last_attempt(record: Mapping[str, Any]) -> Mapping[str, Any]:
     return {}
 
 
+_EventSnapshot = dict[str, dict[str, Any]]
+
+
+def _event_snapshot(document: Mapping[str, Any]) -> _EventSnapshot:
+    """The per-task fields needed to detect a lifecycle transition."""
+
+    snapshot: _EventSnapshot = {}
+    for record in document.get("tasks", []):
+        if not isinstance(record, Mapping):
+            continue
+        task_id = record.get("id")
+        if not isinstance(task_id, str):
+            continue
+        merge_state = record.get("mergeState")
+        gate_rounds = record.get("gateRounds")
+        snapshot[task_id] = {
+            "state": record.get("state"),
+            "deliverySha": record.get("deliverySha"),
+            "mergedSha": merge_state.get("mergedSha") if isinstance(merge_state, Mapping) else None,
+            "parkReason": record.get("parkReason"),
+            "parkDetail": record.get("parkDetail"),
+            "dispatchId": _last_attempt(record).get("dispatchId"),
+            "lastGateRound": gate_rounds[-1]
+            if isinstance(gate_rounds, list)
+            and gate_rounds
+            and isinstance(gate_rounds[-1], Mapping)
+            else None,
+        }
+    return snapshot
+
+
+def _transition_events(
+    before: Mapping[str, Mapping[str, Any]], after: Mapping[str, Mapping[str, Any]]
+) -> list[_PendingEvent]:
+    """Events for tasks whose persisted state changed in this edit.
+
+    Keying off the old state differing from the new one keeps a resumed or
+    re-entered transition from emitting its event a second time.
+    """
+
+    pending: list[_PendingEvent] = []
+    for task_id, new in after.items():
+        old = before.get(task_id)
+        if old is None:
+            continue
+        old_state = old.get("state")
+        new_state = new.get("state")
+        if new_state == old_state:
+            continue
+        dispatch_id = new.get("dispatchId")
+        if not isinstance(dispatch_id, str) or not dispatch_id:
+            dispatch_id = None
+        if new_state == "delivered":
+            pending.append(
+                _PendingEvent(
+                    "task.delivered",
+                    task_id,
+                    dispatch_id,
+                    {"deliverySha": new.get("deliverySha")},
+                )
+            )
+        elif new_state == "gated":
+            gate_round = new.get("lastGateRound")
+            if not isinstance(gate_round, Mapping):
+                gate_round = None
+            pending.append(
+                _PendingEvent(
+                    "task.gated",
+                    task_id,
+                    dispatch_id,
+                    {"green": bool(gate_round.get("green")) if gate_round else False, "gates": []},
+                    gate_round,
+                )
+            )
+        elif new_state == "merged":
+            pending.append(
+                _PendingEvent(
+                    "task.merged", task_id, dispatch_id, {"mergedSha": new.get("mergedSha")}
+                )
+            )
+        elif new_state == "parked":
+            reason = new.get("parkReason")
+            reason_text = reason if isinstance(reason, str) else ""
+            detail = str(new.get("parkDetail") or "")[:200]
+            pending.append(
+                _PendingEvent(
+                    "task.parked", task_id, dispatch_id, {"reason": reason_text, "detail": detail}
+                )
+            )
+            if reason_text == "base_red":
+                pending.append(
+                    _PendingEvent("queue.base_red", task_id, dispatch_id, {"detail": detail})
+                )
+    return pending
+
+
+def _failing_gate_names(
+    env: Mapping[str, str],
+    repo_root: Path,
+    task_id: str,
+    dispatch_id: str | None,
+    gate_round: Mapping[str, Any] | None,
+) -> list[str]:
+    """The commands of the red gate run that produced this gated transition."""
+
+    round_number = gate_round.get("round") if gate_round is not None else None
+    names: list[str] = []
+    try:
+        for row in GateRunLog(queue_directory(env, repo_root)).rows():
+            if row.get("taskId") != task_id or row.get("green") is not False:
+                continue
+            if dispatch_id is not None and row.get("dispatchId") != dispatch_id:
+                continue
+            if round_number is not None and row.get("round") != round_number:
+                continue
+            command = row.get("command")
+            if isinstance(command, str) and command and command not in names:
+                names.append(command)
+    except Exception:  # reason: event data is best effort; the transition already happened
+        return []
+    return names
+
+
+def _emit_pending(env: Mapping[str, str], repo_root: Path, pending: list[_PendingEvent]) -> None:
+    """Emit collected transitions after every queue and merge lock is released."""
+
+    for item in pending:
+        try:
+            data = dict(item.data)
+            if item.event == "task.gated":
+                data["gates"] = _failing_gate_names(
+                    env, repo_root, item.task_id, item.dispatch_id, item.gate_round
+                )
+            emit_queue_event(
+                env,
+                repo_root,
+                item.event,
+                task_id=item.task_id,
+                dispatch_id=item.dispatch_id,
+                data=data,
+            )
+        except Exception:  # reason: lifecycle events are fail-open by contract
+            continue
+
+
 def _stderr_tail(path: Any) -> str:
     if not isinstance(path, str) or not path:
         return ""
@@ -756,15 +921,20 @@ def _park_task(
     verification_path: str | None,
     error: BaseException | None,
 ) -> None:
+    pending: list[_PendingEvent] = []
+
     def apply(document: dict[str, Any]) -> None:
+        before = _event_snapshot(document)
         record = _document_record(document, task_id)
         record["verificationPath"] = verification_path
         record["finishedAt"] = utc_now()
         if error is not None:
             record["error"] = str(error)
         park(document, task_id, reason, detail=detail)
+        pending.extend(_transition_events(before, _event_snapshot(document)))
 
     store.edit(apply)
+    _emit_pending(store.env, store.repo_root, pending)
 
 
 def _snapshot(store: QueueStore, queue_id: str, base_sha: str | None) -> dict[str, Any]:
@@ -814,14 +984,19 @@ def _scan_inspection(env: Mapping[str, str], repo_root: Path) -> None:
 
 
 def _park_guard_task(store: QueueStore, task_id: str, reason: str, detail: str) -> None:
+    pending: list[_PendingEvent] = []
+
     def apply(state: dict[str, Any]) -> None:
+        before = _event_snapshot(state)
         record = _document_record(state, task_id)
         record["finishedAt"] = utc_now()
         if reason == "gate_command_needed":
             record["guardPending"] = True
         park(state, task_id, reason, detail=detail)
+        pending.extend(_transition_events(before, _event_snapshot(state)))
 
     store.edit(apply)
+    _emit_pending(store.env, store.repo_root, pending)
 
 
 def run_queue(
@@ -863,7 +1038,14 @@ def run_queue(
         normalized, snapshots = _normalize_queue(
             store, Path(repo_root), document, runtime, registry
         )
-        controller = _QueueController(store, queue_id, base_sha=None, prompt_snapshots=snapshots)
+        controller = _QueueController(
+            store,
+            queue_id,
+            env=env,
+            repo_root=Path(repo_root),
+            base_sha=None,
+            prompt_snapshots=snapshots,
+        )
         _recover(controller, env)
         selected_runner: TaskRunner = runner or _ProductionRunner(registry, env)
         futures: dict[Future[tuple[str, str | None]], tuple[str, str]] = {}
