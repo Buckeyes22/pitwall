@@ -22,7 +22,12 @@ import pytest
 from pitwall.agents.evidence import EvidenceStore, GateRunLog
 from pitwall.agents.gate_config import GateConfig
 from pitwall.agents.landing import BaseHealth, land
-from pitwall.agents.merge import ensure_integration, merge_task
+from pitwall.agents.merge import (
+    _ABORT_COMMANDS,
+    _in_progress_hint,
+    ensure_integration,
+    merge_task,
+)
 from pitwall.agents.queue_store import QueueStore, queue_directory
 from pitwall.agents.workspace import prepare_isolated_worktree
 from tests.agents.shim_test_support import PITWALL
@@ -45,6 +50,7 @@ from tests.agents.test_landing import (
 
 CLI_DISPATCH_ID = "11111111-1111-4111-8111-111111111111"
 OTHER_BRANCH = "task-a"
+SEQUENCER_BRANCH = "sequencer-source"
 LAND = "pitwall agents runs land"
 
 
@@ -170,6 +176,40 @@ def assert_cli_hint(
     assert "To resolve:" not in result.stdout, result.stdout
 
 
+def start_a_sequencer(repo: Path) -> None:
+    """Leave a real ``.git/sequencer`` in ``repo`` with a clean tracked tree.
+
+    A two-commit cherry-pick is started: the first patch adds a file and applies
+    cleanly, the second rewrites ``file.txt`` and conflicts with the base
+    branch's own change to it. ``--no-commit`` keeps git from also writing
+    ``CHERRY_PICK_HEAD``, so the sequencer is the marker the checkout reports,
+    and the ``reset --hard`` that restores a clean tree leaves it in place.
+    """
+
+    git(repo, "checkout", "-q", "-b", SEQUENCER_BRANCH, BASE_BRANCH)
+    try:
+        (repo / "added.txt").write_text("added\n", encoding="utf-8")
+        git(repo, "add", "added.txt")
+        git(repo, "commit", "-q", "-m", "first patch")
+        (repo / "file.txt").write_text("picked\n", encoding="utf-8")
+        git(repo, "commit", "-qam", "second patch")
+    finally:
+        git(repo, "checkout", "-q", BASE_BRANCH)
+    (repo / "file.txt").write_text("base moved\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "base branch change")
+
+    result = subprocess.run(
+        ["git", "cherry-pick", "--no-commit", f"{SEQUENCER_BRANCH}~2..{SEQUENCER_BRANCH}"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, "the second cherry-picked commit was expected to conflict"
+    assert (repo / git(repo, "rev-parse", "--git-path", "sequencer")).exists()
+    git(repo, "reset", "--hard", "-q")
+
+
 # --- land hint sites -------------------------------------------------------
 
 
@@ -235,6 +275,24 @@ def test_land_refuses_an_integration_worktree_in_progress_with_its_own_path(tmp_
     assert "bisect" in outcome.detail
     assert outcome.hint == f"git -C {worktree} bisect reset"
     git(worktree, "bisect", "reset")
+
+
+def test_land_refuses_a_sequencer_with_the_cherry_pick_abort(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo").resolve()
+    env = make_env(tmp_path)
+    store, log, config = queue(env, repo)
+    prepare_merged_task(env, repo, store, log, config)
+    start_a_sequencer(repo)
+
+    outcome = land(
+        env, repo, queue_id=QUEUE_ID, base_branch=BASE_BRANCH, config=config, store=store, log=log
+    )
+
+    assert outcome.status == "refused"
+    assert "cherry-pick" in outcome.detail
+    assert "sequencer" in outcome.detail
+    assert outcome.hint == f"git -C {repo} cherry-pick --abort"
+    git(repo, "cherry-pick", "--abort")
 
 
 def test_land_refuses_a_base_behind_its_upstream_with_the_pull_command(tmp_path: Path) -> None:
@@ -366,6 +424,31 @@ def test_merge_busy_integration_worktree_names_its_abort_command(tmp_path: Path)
     assert "bisect" in outcome.detail
     assert outcome.hint == f"git -C {integration.path} bisect reset"
     git(integration.path, "bisect", "reset")
+
+
+# --- the abort command for every in-progress marker ------------------------
+
+# The command each marker's abort must name. Spelled out here, not read back
+# from the module, so a changed value in the module's own table fails a test.
+EXPECTED_ABORT_COMMANDS = {
+    "MERGE_HEAD": "merge --abort",
+    "CHERRY_PICK_HEAD": "cherry-pick --abort",
+    "REVERT_HEAD": "revert --abort",
+    "REBASE_HEAD": "rebase --abort",
+    "rebase-merge": "rebase --abort",
+    "rebase-apply": "rebase --abort",
+    "sequencer": "cherry-pick --abort",
+    "BISECT_LOG": "bisect reset",
+}
+
+
+@pytest.mark.parametrize("marker", sorted(_ABORT_COMMANDS))
+def test_every_in_progress_marker_has_its_abort_command(tmp_path: Path, marker: str) -> None:
+    """Every marker a refusal can report names that marker's own abort command."""
+
+    assert set(EXPECTED_ABORT_COMMANDS) == set(_ABORT_COMMANDS)
+    expected = EXPECTED_ABORT_COMMANDS.get(marker, "<no expected command for this marker>")
+    assert _in_progress_hint(tmp_path, marker) == f"git -C {tmp_path} {expected}"
 
 
 # --- a refusal that has no known command -----------------------------------
