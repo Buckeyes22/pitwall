@@ -44,6 +44,7 @@ from .scheduler import (
     _execute_task,
     _pid_alive,
     _ProductionRunner,
+    _StateController,
     _task_uses_delivery,
     _WorkflowFileLock,
 )
@@ -167,7 +168,11 @@ def _record_from_view(task_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
     return record
 
 
-class _QueueController:
+def _no_document_change(_document: dict[str, Any]) -> None:
+    """Leave a queue document untouched; used for a flush-only store edit."""
+
+
+class _QueueController(_StateController):
     """The scheduler-facing view of one queue, backed by ``QueueStore``.
 
     It exposes the attributes ``_execute_task`` and its helpers use on a
@@ -240,6 +245,17 @@ class _QueueController:
                 self.state = view
 
             self.store.edit(apply)
+
+    def write(self) -> None:
+        """Persist the current view through the store.
+
+        ``_StateController.write`` flushes in-place edits to ``state``; the queue
+        view is only ever mutated through :meth:`mutate`, so this is a no-op
+        store round-trip kept for interface compatibility.
+        """
+
+        with self.lock:
+            self.store.edit(_no_document_change)
 
 
 @dataclass(frozen=True)
@@ -860,7 +876,7 @@ def run_queue(
                     except NoGatesConfigured as exc:  # a merge/gates task with no quick gates
                         failure = exc
                         task_state, verification_path = "failed", None
-                    except Exception as exc:  # recorded as a task failure; run continues
+                    except Exception as exc:  # reason: task failures are recorded per task; one failure must not stop the queue run
                         failure = exc
                         task_state, verification_path = "failed", None
 

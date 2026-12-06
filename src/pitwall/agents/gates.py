@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .evidence import EvidenceEntry, EvidenceStore, GateRunLog
 from .failure_signature import normalize_first_error, signature
@@ -90,7 +90,7 @@ class GateSlot(AbstractContextManager[int]):
             self._index = 0
             return 0
 
-    def __exit__(self, *exc_info: object) -> bool:
+    def __exit__(self, *exc_info: object) -> Literal[False]:
         descriptor = self._descriptor
         self._descriptor = None
         self._index = None

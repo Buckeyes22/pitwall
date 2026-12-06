@@ -414,7 +414,7 @@ class GateRunLog:
         return (json.dumps(row, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
 
     @classmethod
-    def _append_rows(cls, path: Path, rows: list[Mapping[str, Any]]) -> None:
+    def _append_rows(cls, path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
         ensure_private_directory(path.parent)
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, _FILE_MODE)
         try:

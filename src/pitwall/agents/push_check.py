@@ -142,7 +142,11 @@ def _parse_now(now: str | None) -> datetime:
 
 
 def _oldest_age_hours(commits: Sequence[Mapping[str, Any]], now: datetime) -> float | None:
-    times = [commit["at"] for commit in commits if isinstance(commit.get("at"), datetime)]
+    times: list[datetime] = []
+    for commit in commits:
+        at = commit.get("at")
+        if isinstance(at, datetime):
+            times.append(at)
     if not times:
         return None
     oldest = min(times)
@@ -294,7 +298,7 @@ def run_push_check(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     try:
         base_branch = _branch_name(env, Path(repo_root))
         result = push_verdict(env, repo_root, base_branch=base_branch)
-    except Exception as exc:
+    except Exception as exc:  # reason: push-check is advisory and read-only; any git/queue failure is reported on stderr and still exits 0
         print(f"pitwall agents: push-check: {exc}", file=sys.stderr)
         return 0
 

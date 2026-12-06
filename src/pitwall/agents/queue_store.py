@@ -223,9 +223,9 @@ def _validate_graph(tasks: Sequence[Mapping[str, Any]]) -> None:
 def _validate_queue(document: Any) -> dict[str, Any]:
     """Validate a queue document: structure plus a consistent dependency graph."""
 
-    _validate_shape(document)
-    _validate_graph(document["tasks"])
-    return document
+    validated = _validate_shape(document)
+    _validate_graph(validated["tasks"])
+    return validated
 
 
 def _validate_config(document: Any) -> dict[str, Any]:
@@ -407,7 +407,8 @@ class QueueStore:
             return [record["id"] for record in records]
 
     def _find(self, document: Mapping[str, Any], task_id: str) -> dict[str, Any]:
-        for task in document["tasks"]:
+        tasks: list[dict[str, Any]] = document["tasks"]
+        for task in tasks:
             if task.get("id") == task_id:
                 return task
         raise QueueNotFoundError(f"no task {task_id} in the queue")

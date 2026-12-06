@@ -50,15 +50,16 @@ class Decision:
 
 
 def _records(state: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        str(record["id"]): record
-        for record in state["tasks"]
-        if isinstance(record, Mapping) and isinstance(record.get("id"), str)
-    }
+    records: dict[str, dict[str, Any]] = {}
+    for record in state["tasks"]:
+        if isinstance(record, dict) and isinstance(record.get("id"), str):
+            records[str(record["id"])] = record
+    return records
 
 
 def _task(state: Mapping[str, Any], task_id: str) -> dict[str, Any]:
-    for record in state["tasks"]:
+    records: list[dict[str, Any]] = state["tasks"]
+    for record in records:
         if record.get("id") == task_id:
             return record
     raise QueueError(f"no task {task_id} in the queue")
@@ -402,11 +403,12 @@ def _write_ask_answer(
     if not pending:
         raise QueueError(f"task {task_id} has no open ask to answer")
     ask = pending[0]
-    offered = [
-        option.get("id")
-        for option in ask.get("context", {}).get("options", [])
-        if isinstance(option, Mapping) and isinstance(option.get("id"), str)
-    ]
+    offered: list[str] = []
+    for option in ask.get("context", {}).get("options", []):
+        if isinstance(option, Mapping):
+            option_id = option.get("id")
+            if isinstance(option_id, str):
+                offered.append(option_id)
     if choice not in offered:
         raise QueueError(
             f"choice {choice!r} is not offered for ask {ask['ask_id']}; "

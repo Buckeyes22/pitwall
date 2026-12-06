@@ -847,7 +847,7 @@ def _merge_task_locked(
             entry = store.latest(current, "quick", setup_hash=config.setup_hash())
         gate_green = entry is not None and entry.green and not entry.tampered
         contained = current is not None and _verify_contains_delivery(worktree, delivery_sha)
-        if gate_green and contained:
+        if gate_green and contained and current is not None:
             detail = f"merged {delivery_sha} at {current}"
             health = BaseHealth(state_directory)
             if config.base_gate and config.full:

@@ -17,7 +17,7 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Never
 
 from .gate_config import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -46,7 +46,7 @@ _DELIVERY_DEFAULTS_KEYS = {"gates", "maxFixRounds"}
 DEFAULT_MAX_FIX_ROUNDS = 3
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> Never:
     raise WorkflowError(message)
 
 
@@ -163,7 +163,7 @@ def _validate_prompt(prompt: Any, task_name: str, workflow_dir: Path) -> dict[st
 
 
 def _normalize_route(
-    route: Mapping[str, Any],
+    route: Any,
     *,
     task_name: str,
     registry_harnesses: Mapping[str, Any],
@@ -312,7 +312,7 @@ def _normalize_verify(verify: Any, task_name: str) -> list[list[str]]:
 def _normalize_max_fix_rounds(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         _fail(f"{field} must be a non-negative integer")
-    return value
+    return int(value)
 
 
 def _gate_config_payload(config: GateConfig, timeout_seconds: float) -> dict[str, Any]:
