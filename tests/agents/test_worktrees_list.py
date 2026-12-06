@@ -213,6 +213,37 @@ def test_branch_without_workspace_is_foreign(tmp_path: Path) -> None:
     assert f"{FOREIGN_ID} (foreign)" in text.stdout
 
 
+def test_ownership_requires_the_workspace_record_to_name_this_dispatch(
+    tmp_path: Path,
+) -> None:
+    """A clean owned dispatch is owned; a record naming another owner is foreign.
+
+    This pins both halves of the ownership rule without relying on any other
+    test: forcing ``owned`` False anywhere in the report must flip the first
+    row to ``foreign``, and ignoring the recorded owner must flip the second.
+    """
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    owned_tree = make_worktree(repo, env, DISPATCH_ID)
+    foreign_tree = make_worktree(repo, env, SECOND_ID)
+    record = Path(env["PITWALL_AGENTS_STATE_HOME"]) / "runs" / SECOND_ID / "workspace.json"
+    metadata = json.loads(record.read_text(encoding="utf-8"))
+    metadata["ownerDispatchId"] = FOREIGN_ID
+    record.write_text(json.dumps(metadata), encoding="utf-8")
+
+    rows = list_json(repo, env)
+
+    owned_row = row_for(rows, DISPATCH_ID)
+    assert owned_row["owned"] is True
+    assert owned_row["kind"] == "dispatch"
+    assert owned_row["path"] == str(owned_tree)
+
+    foreign_row = row_for(rows, SECOND_ID)
+    assert foreign_row["owned"] is False
+    assert foreign_row["kind"] == "foreign"
+    assert foreign_row["path"] == str(foreign_tree)
+
+
 def test_merged_delivery_sha_versus_unmerged(tmp_path: Path) -> None:
     repo = make_repo(tmp_path / "repo")
     env = make_env(tmp_path)
