@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import uuid
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +75,7 @@ class GitCommandError(WorkspaceError):
 class WorkspaceRequest:
     mode: str
     task_mode: str | None = None
+    adopt: str | None = None
 
 
 @dataclass(slots=True)
@@ -164,9 +165,11 @@ def resolve_workspace(request: WorkspaceRequest | Mapping[str, Any]) -> str:
     if isinstance(request, WorkspaceRequest):
         raw_mode: Any = request.mode
         task_mode = request.task_mode
+        adopt = request.adopt
     elif isinstance(request, Mapping):
         raw_mode = request.get("mode")
         task_mode = request.get("task_mode")
+        adopt = request.get("adopt")
     else:
         raise UsageConfigurationError("workspace request must be a mapping or WorkspaceRequest")
 
@@ -175,6 +178,11 @@ def resolve_workspace(request: WorkspaceRequest | Mapping[str, Any]) -> str:
             f"workspace mode must be one of {', '.join(WORKSPACE_MODES)}; got {raw_mode!r}"
         )
     mode = raw_mode
+    if adopt is not None:
+        # An adopt always targets the isolated worktree the previous dispatch
+        # created; it never falls back to a shared checkout.
+        _validate_dispatch_id(adopt)
+        return "isolated"
     if mode != "auto":
         return mode
     if task_mode not in TASK_MODES:
@@ -459,6 +467,50 @@ def _safe_remove_worktree(common_dir: Path, wt_path: Path, branch: str, dispatch
         _run_git(["branch", "-D", branch], cwd=common_dir, check=False)
     if wt_path.exists():
         shutil.rmtree(wt_path, ignore_errors=True)
+
+
+def adopt_worktree(
+    env: Mapping[str, str],
+    *,
+    from_dispatch_id: str,
+    to_dispatch_id: str,
+) -> WorktreeMetadata:
+    """Move a worktree's ownership to a new dispatch without touching the worktree.
+
+    The fix-round path dispatches a new id so every run record stays one per
+    dispatch, but the work continues in the task's original worktree and
+    branch. ``dispatchId``, ``branch`` and ``path`` stay as the first dispatch
+    recorded them; only ``ownerDispatchId`` moves, under the repository lock.
+    """
+    _validate_dispatch_id(from_dispatch_id)
+    _validate_dispatch_id(to_dispatch_id)
+    if from_dispatch_id == to_dispatch_id:
+        raise UsageConfigurationError(
+            "cannot adopt a worktree for the dispatch that already owns it"
+        )
+    metadata = load_worktree_metadata(env, from_dispatch_id)
+    common_dir = Path(metadata.repositoryCommonDir)
+    source_record = _run_store(env, from_dispatch_id).artifact("workspace.json")
+    target_record = _run_store(env, to_dispatch_id).artifact("workspace.json")
+
+    with RepositoryLock(env, common_dir):
+        # Re-read under the lock: another writer may have moved ownership since
+        # the validating read above.
+        live = _load_workspace_metadata(source_record)
+        if live.ownerDispatchId != from_dispatch_id:
+            raise OwnershipError(
+                f"worktree is owned by {live.ownerDispatchId}, not {from_dispatch_id}"
+            )
+        if target_record.exists():
+            raise OwnershipError(
+                f"dispatch {to_dispatch_id} already carries a worktree record; "
+                "refusing to overwrite it"
+            )
+        adopted = replace(live, ownerDispatchId=to_dispatch_id)
+        atomic_write_json(target_record, adopted.to_dict())
+        atomic_write_json(source_record, adopted.to_dict())
+
+    return adopted
 
 
 def _load_workspace_metadata(path: Path) -> WorktreeMetadata:
@@ -761,14 +813,16 @@ def load_worktree_metadata(env: Mapping[str, str], dispatch_id: str) -> Worktree
     metadata = _load_workspace_metadata(path)
     if metadata.schemaVersion != WORKSPACE_SCHEMA_VERSION:
         raise OwnershipError(f"workspace record schema {metadata.schemaVersion!r} is unsupported")
-    if metadata.dispatchId != dispatch_id or metadata.ownerDispatchId != dispatch_id:
+    if metadata.ownerDispatchId != dispatch_id:
         raise OwnershipError(f"workspace record does not belong to dispatch {dispatch_id}")
-    expected_branch = f"pitwall-agents/{dispatch_id}"
+    # An adopted record keeps the branch and path of its first dispatch, so the
+    # checks derive them from ``dispatchId``, not the current owner.
+    expected_branch = f"pitwall-agents/{metadata.dispatchId}"
     if metadata.branch != expected_branch:
         raise OwnershipError(
             f"workspace branch {metadata.branch!r} does not match owned branch {expected_branch!r}"
         )
-    expected_path = worktree_path(env, dispatch_id).resolve()
+    expected_path = worktree_path(env, metadata.dispatchId).resolve()
     if Path(metadata.path).resolve() != expected_path:
         raise OwnershipError(
             f"workspace path {metadata.path!r} does not match owned path {expected_path}"
@@ -1110,7 +1164,7 @@ def _discard_branchless_worktree(
         return
     probe = _run_git(["rev-parse", "--git-dir"], cwd=wt_path, check=False)
     stderr = probe.stderr.decode("utf-8", errors="replace")
-    owned = worktree_path(env, dispatch_id)
+    owned = worktree_path(env, metadata.dispatchId)
     if (
         probe.returncode == 0
         or not any(message in stderr for message in _BROKEN_GITFILE_MESSAGES)
@@ -1213,6 +1267,7 @@ __all__ = [
     "WorkspaceError",
     "WorkspaceRequest",
     "WorktreeMetadata",
+    "adopt_worktree",
     "apply_run",
     "capture_changes",
     "discard_run",
