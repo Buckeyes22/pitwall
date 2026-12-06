@@ -27,8 +27,10 @@ from .run_store import atomic_write_bytes, atomic_write_json, ensure_private_dir
 
 __all__ = [
     "ChecksError",
+    "apply_gates",
     "build_report",
     "dismiss",
+    "propose_gates",
     "restore",
     "scan_project",
     "set_hidden",
@@ -679,6 +681,102 @@ def write_report(env: Mapping[str, str], repo_root: Path, report: Mapping[str, A
     path = store.directory / _REPORT_NAME
     atomic_write_json(path, dict(report))
     return path
+
+
+_QUICK_KINDS = frozenset({"linter", "lint", "typecheck", "format-check", "format", "formatter"})
+_FULL_KINDS = frozenset({"test", "tests"})
+
+
+def _argv_of(entry: Mapping[str, Any]) -> list[str] | None:
+    value = entry.get("argv")
+    if isinstance(value, str) or not isinstance(value, Sequence) or not value:
+        return None
+    argv: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item:
+            return None
+        argv.append(item)
+    return argv
+
+
+def _configured_argv(phase: str, configured: Mapping[str, Any]) -> list[list[str]]:
+    value = configured.get(phase)
+    if isinstance(value, str) or not isinstance(value, Sequence):
+        return []
+    commands: list[list[str]] = []
+    for command in value:
+        argv = _argv_of({"argv": command})
+        if argv is not None:
+            commands.append(argv)
+    return commands
+
+
+def propose_gates(report: Mapping[str, Any], configured: Mapping[str, Any]) -> dict[str, Any]:
+    """Propose gate commands from the checks the project already has.
+
+    Configured commands stay first, in their phase and order. Candidates come
+    only from ``report["existing"]`` entries that carry a usable ``argv``;
+    linters and type checkers go to ``quick`` and the test runner goes to
+    ``full``. A command already configured anywhere is not added again.
+    """
+
+    quick = _configured_argv("quick", configured)
+    full = _configured_argv("full", configured)
+    seen = {tuple(argv) for argv in (*quick, *full)}
+    added: list[dict[str, Any]] = []
+
+    existing = report.get("existing")
+    if isinstance(existing, str) or not isinstance(existing, Sequence):
+        existing = []
+    for entry in existing:
+        if not isinstance(entry, Mapping):
+            continue
+        kind = entry.get("kind")
+        phase = "quick" if kind in _QUICK_KINDS else "full" if kind in _FULL_KINDS else None
+        if phase is None:
+            continue
+        argv = _argv_of(entry)
+        if argv is None or tuple(argv) in seen:
+            continue
+        seen.add(tuple(argv))
+        (quick if phase == "quick" else full).append(argv)
+        added.append(
+            {
+                "phase": phase,
+                "argv": list(argv),
+                "why": f"{kind} {entry.get('tool', '')} detected in {entry.get('source', '')}",
+            }
+        )
+
+    return {"quick": quick, "full": full, "added": added}
+
+
+def apply_gates(env: Mapping[str, str], repo_root: Path, proposal: Mapping[str, Any]) -> None:
+    """Write ``proposal`` into the queue's gates, keeping its other settings.
+
+    The proposal's ``quick`` and ``full`` lists replace those phases only;
+    ``setup``, ``slots``, ``baseGate`` and ``timeoutSeconds`` survive. Nothing
+    is executed.
+    """
+
+    store = QueueStore(env, Path(repo_root))
+    _require_queue(store)
+    gates = store.config().get("gates")
+    merged: dict[str, Any] = dict(gates) if isinstance(gates, Mapping) else {}
+    for phase in ("quick", "full"):
+        if phase not in proposal:
+            continue
+        value = proposal[phase]
+        if isinstance(value, str) or not isinstance(value, Sequence):
+            raise ChecksError(f"proposal.{phase} must be a list of argv arrays")
+        commands: list[list[str]] = []
+        for command in value:
+            argv = _argv_of({"argv": command})
+            if argv is None:
+                raise ChecksError(f"proposal.{phase} must contain non-empty argv arrays")
+            commands.append(argv)
+        merged[phase] = commands
+    store.set_config("gates", merged)
 
 
 def _known_key(key: str) -> None:
