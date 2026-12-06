@@ -1999,7 +1999,8 @@ def _worktrees_prune(dry_run: bool, force: bool) -> int:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
 
-    _run_git(["worktree", "prune"], cwd=repo_root, check=False)
+    if not dry_run:
+        _run_git(["worktree", "prune"], cwd=repo_root, check=False)
     try:
         items = plan_cleanup(os.environ, repo_root, base_ref=base_ref, force=force)
     except (OSError, WorktreeReportError, WorkspaceError) as exc:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -27,6 +28,7 @@ from pitwall.agents.run_store import utc_now
 from pitwall.agents.workspace import WorkspaceError, prepare_isolated_worktree
 from pitwall.agents.worktree_cleanup import plan_cleanup
 from tests.agents.shim_test_support import PITWALL
+from tests.agents.test_land_upstream_sync import advance_remote, make_remote
 
 BASE_BRANCH = "main"
 QUEUE_ID = "queue-1"
@@ -37,6 +39,7 @@ RUNNING_ID = "44444444-4444-4444-8444-444444444444"
 FOREIGN_ID = "55555555-5555-4555-8555-555555555555"
 BUSY_ID = "66666666-6666-4666-8666-666666666666"
 FAIL_ID = "77777777-7777-4777-8777-777777777777"
+PLAIN_ID = "88888888-8888-4888-8888-888888888888"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -126,6 +129,21 @@ def add_task(store: QueueStore, dispatch_id: str, delivery_sha: str, *, title: s
 def task_record(store: QueueStore, task_id: str) -> dict[str, object]:
     document = store.read()
     return next(task for task in document["tasks"] if task["id"] == task_id)
+
+
+def record_changeset(env: dict[str, str], dispatch_id: str, sha: str) -> None:
+    run_dir = Path(env["PITWALL_AGENTS_STATE_HOME"]) / "runs" / dispatch_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "changeset.json").write_text(
+        json.dumps({"schemaVersion": 1, "dispatchId": dispatch_id, "finalSha": sha}),
+        encoding="utf-8",
+    )
+
+
+def write_run_pin(env: dict[str, str], repo: Path, branch: str) -> None:
+    directory = queue_directory(env, repo)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "run.json").write_text(json.dumps({"baseBranch": branch}), encoding="utf-8")
 
 
 def make_config() -> GateConfig:
@@ -480,3 +498,176 @@ def test_running_run_is_kept(tmp_path: Path) -> None:
     assert item.action == "keep"
     assert "running" in item.reason
     assert tree.is_dir()
+
+
+def test_land_leaves_a_merged_worktree_that_belongs_to_no_queue_task(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = QueueStore(env, repo)
+    evidence = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+
+    plain_tree = make_worktree(repo, env, PLAIN_ID)
+    plain_sha = commit_in(plain_tree, "plain.txt", "plain\n", "plain workflow work")
+    record_changeset(env, PLAIN_ID, plain_sha)
+    git(repo, "merge", "-q", "--ff-only", plain_sha)
+
+    tree = make_worktree(repo, env, CLEAN_ID)
+    task = add_task(store, CLEAN_ID, "0" * 40, title="clean")
+    sha = deliver_and_merge(
+        env,
+        repo,
+        evidence,
+        log,
+        config,
+        task_id=task,
+        dispatch_id=CLEAN_ID,
+        worktree=tree,
+        filename="clean.txt",
+        text="clean\n",
+    )
+    store.set(task, deliverySha=sha)
+
+    outcome = land(
+        env,
+        repo,
+        queue_id=QUEUE_ID,
+        base_branch=BASE_BRANCH,
+        config=config,
+        store=evidence,
+        log=log,
+    )
+
+    assert outcome.status == "landed", outcome
+    assert not tree.exists()
+    assert f"removed worktree {tree}" in outcome.detail
+    assert plain_tree.is_dir()
+    assert git_ok(repo, "show-ref", "--verify", f"refs/heads/pitwall-agents/{PLAIN_ID}")
+    assert str(plain_tree) not in outcome.detail
+
+    result = run_cli(repo, env, "prune")
+
+    assert result.returncode == 0, result.stderr
+    assert not plain_tree.exists()
+    assert f"remove {plain_tree}" in result.stdout
+    assert not git_ok(repo, "show-ref", "--verify", f"refs/heads/pitwall-agents/{PLAIN_ID}")
+
+
+def test_refused_land_runs_no_worktree_cleanup(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = QueueStore(env, repo)
+    evidence = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+
+    tree = make_worktree(repo, env, CLEAN_ID)
+    task = add_task(store, CLEAN_ID, "0" * 40, title="clean")
+    sha = deliver_and_merge(
+        env,
+        repo,
+        evidence,
+        log,
+        config,
+        task_id=task,
+        dispatch_id=CLEAN_ID,
+        worktree=tree,
+        filename="clean.txt",
+        text="clean\n",
+    )
+    store.set(task, deliverySha=sha)
+    git(repo, "merge", "-q", "--ff-only", sha)
+
+    bare = make_remote(repo, tmp_path)
+    advance_remote(bare, tmp_path)
+    git(repo, "fetch", "-q", "origin")
+
+    outcome = land(
+        env,
+        repo,
+        queue_id=QUEUE_ID,
+        base_branch=BASE_BRANCH,
+        config=config,
+        store=evidence,
+        log=log,
+    )
+
+    assert outcome.status == "refused", outcome
+    assert "behind" in outcome.detail
+    assert tree.is_dir()
+    assert git_ok(repo, "show-ref", "--verify", f"refs/heads/pitwall-agents/{CLEAN_ID}")
+    assert "removed worktree" not in outcome.detail
+    assert "kept worktree" not in outcome.detail
+
+
+def test_prune_measures_merges_against_the_pinned_base_branch(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = QueueStore(env, repo)
+    tree = make_worktree(repo, env, CLEAN_ID)
+    sha = commit_in(tree, "clean.txt", "clean\n", "clean work")
+    git(repo, "merge", "-q", "--ff-only", sha)
+    add_task(store, CLEAN_ID, sha, title="clean")
+    git(repo, "checkout", "-q", "-b", "side", f"{BASE_BRANCH}~1")
+    assert not git_ok(repo, "merge-base", "--is-ancestor", sha, "side")
+    write_run_pin(env, repo, BASE_BRANCH)
+
+    result = run_cli(repo, env, "prune")
+
+    assert result.returncode == 0, result.stderr
+    assert not tree.exists()
+    assert f"remove {tree}" in result.stdout
+    assert not git_ok(repo, "show-ref", "--verify", f"refs/heads/pitwall-agents/{CLEAN_ID}")
+
+
+def test_prune_keeps_when_the_pinned_base_branch_lacks_the_delivery(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = QueueStore(env, repo)
+    tree = make_worktree(repo, env, CLEAN_ID)
+    sha = commit_in(tree, "clean.txt", "clean\n", "clean work")
+    git(repo, "merge", "-q", "--ff-only", sha)
+    add_task(store, CLEAN_ID, sha, title="clean")
+    git(repo, "branch", "side", f"{BASE_BRANCH}~1")
+    write_run_pin(env, repo, "side")
+
+    result = run_cli(repo, env, "prune")
+
+    assert result.returncode == 0, result.stderr
+    assert tree.is_dir()
+    assert f"kept {tree}:" in result.stdout
+    assert "not merged into side" in result.stdout
+    assert git_ok(repo, "show-ref", "--verify", f"refs/heads/pitwall-agents/{CLEAN_ID}")
+
+
+def test_prune_dry_run_leaves_a_stale_registration_in_place(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    stale = Path(env["PITWALL_AGENTS_STATE_HOME"]) / "worktrees" / "stale-branch"
+    stale.parent.mkdir(parents=True)
+    git(repo, "worktree", "add", "-q", "-b", "stale-branch", str(stale))
+    shutil.rmtree(stale)
+    assert "branch refs/heads/stale-branch" in git(repo, "worktree", "list", "--porcelain")
+
+    dry = run_cli(repo, env, "prune", "--dry-run")
+
+    assert dry.returncode == 0, dry.stderr
+    assert "branch refs/heads/stale-branch" in git(repo, "worktree", "list", "--porcelain")
+    assert str(stale) not in dry.stdout
+    assert "would remove" not in dry.stdout
+
+
+def test_prune_drops_a_stale_registration(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    stale = Path(env["PITWALL_AGENTS_STATE_HOME"]) / "worktrees" / "stale-branch"
+    stale.parent.mkdir(parents=True)
+    git(repo, "worktree", "add", "-q", "-b", "stale-branch", str(stale))
+    shutil.rmtree(stale)
+    assert "branch refs/heads/stale-branch" in git(repo, "worktree", "list", "--porcelain")
+
+    real = run_cli(repo, env, "prune")
+
+    assert real.returncode == 0, real.stderr
+    assert "branch refs/heads/stale-branch" not in git(repo, "worktree", "list", "--porcelain")
