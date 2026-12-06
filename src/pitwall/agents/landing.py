@@ -288,7 +288,7 @@ def land(
     repo = Path(repo).resolve()
     state_directory = queue_directory(env, repo)
     with merge_lock(state_directory):
-        return _land_locked(
+        outcome = _land_locked(
             env,
             repo,
             state_directory=state_directory,
@@ -298,6 +298,59 @@ def land(
             store=store,
             log=log,
         )
+    if outcome.status in {"landed", "up_to_date"}:
+        return _cleanup_after_land(env, repo, base_branch=base_branch, outcome=outcome)
+    return outcome
+
+
+def _cleanup_after_land(
+    env: Mapping[str, str],
+    repo: Path,
+    *,
+    base_branch: str,
+    outcome: LandOutcome,
+) -> LandOutcome:
+    """Remove free queue task worktrees after a successful land; never fail the land."""
+
+    from dataclasses import replace
+
+    from .worktree_cleanup import apply_cleanup, plan_cleanup
+
+    base_ref = outcome.base_sha or f"refs/heads/{base_branch}"
+    try:
+        planned = plan_cleanup(env, repo, base_ref=base_ref, force=False)
+    except Exception as exc:
+        # reason: cleanup must never change the land outcome or status
+        return replace(
+            outcome, detail=f"{outcome.detail}\nkept worktree {repo}: cleanup failed: {exc}"
+        )
+    items = [item for item in planned if item.task is not None]
+    try:
+        results = apply_cleanup(env, repo, items)
+    except Exception as exc:
+        # reason: cleanup must never change the land outcome or status
+        return replace(
+            outcome, detail=f"{outcome.detail}\nkept worktree {repo}: cleanup failed: {exc}"
+        )
+    reasons = {item.dispatch_id: item.reason for item in items}
+    by_id = {result.dispatch_id: result for result in results}
+    lines: list[str] = []
+    for item in items:
+        result = by_id.get(item.dispatch_id)
+        if item.action == "keep":
+            lines.append(f"kept worktree {item.path}: {item.reason}")
+        elif result is not None and result.removed:
+            lines.append(f"removed worktree {result.path}")
+        elif result is not None:
+            lines.append(
+                f"kept worktree {result.path}: "
+                f"{result.error or reasons.get(item.dispatch_id, 'cleanup failed')}"
+            )
+        else:
+            lines.append(f"kept worktree {item.path}: not attempted")
+    if not lines:
+        return outcome
+    return replace(outcome, detail=outcome.detail + "\n" + "\n".join(lines))
 
 
 def _land_locked(

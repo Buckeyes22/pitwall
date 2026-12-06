@@ -266,6 +266,7 @@ def _normalize_task(item: Mapping[str, Any], task_id: str) -> dict[str, Any]:
     record["attempts"] = item.get("attempts", [])
     record["deliverySha"] = item.get("deliverySha")
     record["mergedSha"] = item.get("mergedSha")
+    record["worktreeRemovedAt"] = item.get("worktreeRemovedAt")
     record["cost"] = item.get("cost")
     title = record.get("title")
     if title is not None and not isinstance(title, str):

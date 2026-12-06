@@ -1969,9 +1969,79 @@ def _worktrees_list(json_output: bool) -> int:
     return 0
 
 
+def _worktrees_prune(dry_run: bool, force: bool) -> int:
+    from .base_pin import pinned_base_branch
+    from .queue_store import queue_directory
+    from .workspace import WorkspaceError, _repository_common_dir, _run_git
+    from .worktree_cleanup import apply_cleanup, plan_cleanup
+    from .worktree_report import WorktreeReportError, _worktree_entries
+
+    cwd = Path.cwd()
+    try:
+        cwd_real = cwd.resolve()
+        common_dir, _ = _repository_common_dir(cwd)
+        entries = _worktree_entries(common_dir)
+    except (OSError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    roots = [Path(entry["worktree"]) for entry in entries if entry.get("worktree")]
+    if not roots:
+        print(f"pitwall agents: no worktrees registered in {cwd}", file=sys.stderr)
+        return 1
+    repo_root = roots[0].resolve()
+
+    try:
+        directory = queue_directory(os.environ, repo_root)
+        base_ref = "HEAD"
+        if directory.is_dir():
+            base_ref = pinned_base_branch(directory) or "HEAD"
+    except (OSError, ValueError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+
+    _run_git(["worktree", "prune"], cwd=repo_root, check=False)
+    try:
+        items = plan_cleanup(os.environ, repo_root, base_ref=base_ref, force=force)
+    except (OSError, WorktreeReportError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+
+    if dry_run:
+        for item in items:
+            if item.action == "remove":
+                print(f"would remove {item.path}")
+            else:
+                print(f"kept {item.path}: {item.reason}")
+        return 0
+
+    try:
+        results = apply_cleanup(os.environ, repo_root, items)
+    except Exception as exc:
+        # reason: prune reports cleanup failures and still exits 0
+        results = []
+        print(f"pitwall agents: cleanup failed: {exc}", file=sys.stderr)
+    by_id = {result.dispatch_id: result for result in results}
+    reasons = {item.dispatch_id: item.reason for item in items}
+    removed: list[Path] = []
+    for item in items:
+        result = by_id.get(item.dispatch_id)
+        if item.action == "keep":
+            print(f"kept {item.path}: {item.reason}")
+        elif result is not None and result.removed:
+            print(f"remove {result.path}")
+            removed.append(Path(result.path))
+        elif result is not None:
+            print(f"kept {result.path}: {result.error or reasons.get(item.dispatch_id, 'failed')}")
+        else:
+            print(f"kept {item.path}: not attempted")
+    if any(cwd_real == path or path in cwd_real.parents for path in removed):
+        print(f"now in a removed worktree; cd {repo_root}")
+    return 0
+
+
 def _add_worktree_commands(subparsers: Any) -> None:
     worktrees = subparsers.add_parser(
-        "worktrees", help="List the worktrees Pitwall created or could have created; read-only."
+        "worktrees", help="List or prune the worktrees Pitwall created."
     )
     worktree_commands = worktrees.add_subparsers(dest="worktrees_command", required=True)
     listing = worktree_commands.add_parser(
@@ -1979,6 +2049,23 @@ def _add_worktree_commands(subparsers: Any) -> None:
     )
     listing.add_argument(
         "--json", action="store_true", dest="json_output", help="Print one JSON object."
+    )
+    pruning = worktree_commands.add_parser(
+        "prune",
+        help=(
+            "Remove owned, terminal, merged, clean worktrees; foreign worktrees are never removed."
+        ),
+    )
+    pruning.add_argument(
+        "--dry-run",
+        action="store_true",
+        dest="dry_run",
+        help="Print what would be removed without changing anything.",
+    )
+    pruning.add_argument(
+        "--force",
+        action="store_true",
+        help="Also remove dirty owned worktrees; never foreign or in-progress ones.",
     )
 
 
@@ -2446,8 +2533,10 @@ def main(argv: list[str] | None = None) -> int:
         from .queue_cli import handle_queue
 
         return handle_queue(args, os.environ)
-    if args.command == "worktrees" and args.worktrees_command == "list":
-        return _worktrees_list(args.json_output)
+    if args.command == "worktrees":
+        if args.worktrees_command == "list":
+            return _worktrees_list(args.json_output)
+        return _worktrees_prune(args.dry_run, args.force)
     if args.runs_command == "list":
         return _runs_list()
     if args.runs_command == "usage":
