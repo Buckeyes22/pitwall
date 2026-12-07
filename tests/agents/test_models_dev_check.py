@@ -97,6 +97,68 @@ class ModelsDevCheckTest(unittest.TestCase):
         )
         self.assertEqual(check.compare(root, catalog(context=200000, output=64000)), [])
 
+    def test_missing_context_fact_is_skipped_per_field(self) -> None:
+        root = family_tree(
+            self.root,
+            {"alpha": model([{"harness": "demo", "model": "acme/alpha"}], output=32000)},
+        )
+        self.assertEqual(
+            check.compare(root, catalog(context=200000, output=64000)),
+            ["demo: acme/alpha: maxOutput 32000 vs models.dev 64000"],
+        )
+
+    def test_missing_output_fact_is_skipped_per_field(self) -> None:
+        root = family_tree(
+            self.root,
+            {"alpha": model([{"harness": "demo", "model": "acme/alpha"}], context=128000)},
+        )
+        self.assertEqual(
+            check.compare(root, catalog(context=200000, output=64000)),
+            ["demo: acme/alpha: contextWindow 128000 vs models.dev 200000"],
+        )
+
+    def test_catalog_limit_without_context_is_skipped_per_field(self) -> None:
+        root = family_tree(
+            self.root,
+            {
+                "alpha": model(
+                    [{"harness": "demo", "model": "acme/alpha"}], context=128000, output=32000
+                )
+            },
+        )
+        self.assertEqual(
+            check.compare(root, catalog(output=64000)),
+            ["demo: acme/alpha: maxOutput 32000 vs models.dev 64000"],
+        )
+
+    def test_route_without_a_slash_never_matches_a_provider(self) -> None:
+        root = family_tree(
+            self.root,
+            {"alpha": model([{"harness": "demo", "model": "gpt-5"}], context=128000)},
+        )
+        self.assertEqual(
+            check.compare(root, {"gpt-5": {"models": {"gpt-5": {"limit": {"context": 200000}}}}}),
+            [],
+        )
+
+    def test_model_name_keeps_its_own_slash(self) -> None:
+        root = family_tree(
+            self.root,
+            {
+                "alpha": model(
+                    [{"harness": "demo", "model": "opencode-go/vendor/model-x"}],
+                    context=128000,
+                )
+            },
+        )
+        self.assertEqual(
+            check.compare(
+                root,
+                {"opencode-go": {"models": {"vendor/model-x": {"limit": {"context": 200000}}}}},
+            ),
+            ["demo: opencode-go/vendor/model-x: contextWindow 128000 vs models.dev 200000"],
+        )
+
     def test_main_returns_one_and_prints_the_count(self) -> None:
         root = family_tree(
             self.root,
