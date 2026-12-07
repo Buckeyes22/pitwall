@@ -22,7 +22,7 @@ from .rows import (
     percent,
 )
 
-URL = "https://opencode.ai/zen/go/v1/usage"
+URL = "https://opencode.ai/inference/go/v1/usage"
 WINDOWS = (("rolling", "5h"), ("weekly", "7d"), ("monthly", "30d"))
 
 

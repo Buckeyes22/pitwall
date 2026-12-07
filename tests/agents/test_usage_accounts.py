@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,6 +36,38 @@ class AccountDiscoveryTests(unittest.TestCase):
         directory.mkdir(parents=True, exist_ok=True)
         (directory / name).write_text("{}", encoding="utf-8")
         return directory
+
+    def auth(self, home: Path, mapping: dict[str, object]) -> Path:
+        store = home / ".local" / "share" / "opencode"
+        store.mkdir(parents=True, exist_ok=True)
+        path = store / "auth.json"
+        path.write_text(json.dumps(mapping), encoding="utf-8")
+        return path
+
+    def database(self, rows: list[tuple[str, str, int, int]], home: Path | None = None) -> Path:
+        store = (home or self.home) / ".local" / "share" / "opencode"
+        store.mkdir(parents=True, exist_ok=True)
+        path = store / "opencode.db"
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                "CREATE TABLE credential ("
+                "id TEXT PRIMARY KEY, integration_id TEXT NOT NULL, label TEXT, "
+                "value TEXT NOT NULL, connector_id TEXT, method_id TEXT, "
+                "active INTEGER NOT NULL, time_created INTEGER, time_updated INTEGER)"
+            )
+            connection.executemany(
+                "INSERT INTO credential (id, integration_id, label, value, active, "
+                "time_created, time_updated) VALUES (?, ?, '', ?, ?, ?, ?)",
+                [
+                    (f"c{index}", entry, value, active, updated, updated)
+                    for index, (entry, value, active, updated) in enumerate(rows)
+                ],
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        return path
 
     def config(
         self, models: dict[str, object], endpoints: dict[str, object] | None = None
@@ -234,6 +267,80 @@ class AccountDiscoveryTests(unittest.TestCase):
         store.mkdir(parents=True)
         (store / "auth.json").write_text("[]", encoding="utf-8")
         self.assertEqual([], self.discover(self.config({})))
+
+    def test_the_active_database_credential_beats_an_inactive_row_and_auth_json(self) -> None:
+        self.database(
+            [
+                ("opencode-go", json.dumps({"type": "key", "key": "old-key"}), 0, 1),
+                ("opencode-go", json.dumps({"type": "key", "key": "db-key"}), 1, 2),
+            ]
+        )
+        self.auth(self.home, {"opencode-go": {"key": "file-key"}})
+        self.assertEqual("db-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+
+    def test_the_newer_of_two_active_rows_wins(self) -> None:
+        self.database(
+            [
+                ("opencode-go", json.dumps({"type": "key", "key": "newer"}), 1, 20),
+                ("opencode-go", json.dumps({"type": "key", "key": "older"}), 1, 10),
+            ]
+        )
+        self.assertEqual("newer", accounts.opencode_key(self.env, self.home, "opencode-go"))
+
+    def test_no_active_row_falls_back_to_auth_json(self) -> None:
+        self.database([("opencode-go", json.dumps({"type": "key", "key": "old"}), 0, 1)])
+        self.auth(self.home, {"opencode-go": {"key": "file-key"}})
+        self.assertEqual("file-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+
+    def test_a_missing_database_falls_back_to_auth_json(self) -> None:
+        self.auth(self.home, {"opencode-go": {"key": "file-key"}})
+        self.assertEqual("file-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+
+    def test_a_file_that_is_not_a_database_falls_back_without_raising(self) -> None:
+        store = self.home / ".local" / "share" / "opencode"
+        store.mkdir(parents=True)
+        (store / "opencode.db").write_bytes(b"this is not sqlite")
+        self.auth(self.home, {"opencode-go": {"key": "file-key"}})
+        self.assertEqual("file-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+
+    def test_a_malformed_database_value_falls_back_to_auth_json(self) -> None:
+        cases = {
+            "not-json": "not json",
+            "no-key": json.dumps({"type": "key"}),
+            "numeric-key": json.dumps({"type": "key", "key": 42}),
+            "empty-key": json.dumps({"type": "key", "key": ""}),
+            "list": json.dumps(["type", "key"]),
+        }
+        for name, value in cases.items():
+            with self.subTest(name=name):
+                home = self.home / name
+                self.database([("opencode-go", value, 1, 1)], home)
+                self.auth(home, {"opencode-go": {"key": "file-key"}})
+                self.assertEqual(
+                    "file-key",
+                    accounts.opencode_key({"HOME": str(home)}, home, "opencode-go"),
+                )
+
+    def test_the_entry_name_is_honored(self) -> None:
+        self.database([("deepseek", json.dumps({"type": "key", "key": "ds-key"}), 1, 1)])
+        self.auth(self.home, {"opencode-go": {"key": "file-key"}})
+        self.assertEqual("file-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+        self.assertEqual("ds-key", accounts.opencode_key(self.env, self.home, "deepseek"))
+
+    def test_the_database_is_opened_read_only(self) -> None:
+        path = self.database([("opencode-go", json.dumps({"type": "key", "key": "db-key"}), 1, 1)])
+        before_bytes, before_mtime = path.read_bytes(), path.stat().st_mtime_ns
+        before_files = sorted(item.name for item in path.parent.iterdir())
+        self.assertEqual("db-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+        self.assertEqual(before_bytes, path.read_bytes())
+        self.assertEqual(before_mtime, path.stat().st_mtime_ns)
+        self.assertEqual(before_files, sorted(item.name for item in path.parent.iterdir()))
+
+    def test_api_key_prefers_the_environment_and_falls_to_the_active_database_row(self) -> None:
+        self.database([("deepseek", json.dumps({"type": "key", "key": "db-key"}), 1, 1)])
+        env = {**self.env, "DEEPSEEK_API_KEY": "env-key"}  # pragma: allowlist secret
+        self.assertEqual("env-key", accounts.api_key("deepseek", env, self.home))
+        self.assertEqual("db-key", accounts.api_key("deepseek", self.env, self.home))
 
     def test_plans_without_a_reader_need_their_harness(self) -> None:
         found = self.discover(self.config({}), installed=("kimi", "agy"))

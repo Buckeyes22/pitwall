@@ -90,7 +90,7 @@ class CollectTests(unittest.TestCase):
         rows = self.collect(
             FakeOpener(
                 {
-                    "opencode.ai/zen/go/v1/usage": {
+                    "opencode.ai/inference/go/v1/usage": {
                         "usage": {
                             "rolling": {
                                 "status": "ok",

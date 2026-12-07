@@ -93,6 +93,13 @@ class OpenCodeGoReaderTests(ReaderCase):
                     reading.windows,
                 )
 
+    def test_the_request_goes_to_the_documented_url(self) -> None:
+        opener = FakeOpener(
+            {URL: self.usage(rolling={"percent": 1, "resetsAt": "2026-12-07T03:00:00Z"})}
+        )
+        opencode_go.read(self.account, self.env, self.home, NOW, opener)
+        self.assertEqual("https://opencode.ai/inference/go/v1/usage", opener.urls[0])
+
     def test_the_key_is_sent(self) -> None:
         opener = FakeOpener(
             {URL: self.usage(rolling={"percent": 1, "resetsAt": "2026-12-07T03:00:00Z"})}
