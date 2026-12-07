@@ -208,7 +208,11 @@ checks.
 
 The settings document is shared with dsh and the user. Sync preserves unrelated
 sections, comments, and unmanaged providers, and removes only provider mappings
-marked as managed by pitwall. Because this project has no YAML
+marked as managed by pitwall. Each managed marker names its undo command
+(`pitwall agents profiles remove <route>`, then
+`pitwall agents profiles sync --harness dsh`); a file written with the older
+marker is still recognised, reported `stale`, and rewritten on the next sync.
+Because this project has no YAML
 dependency, its merger intentionally supports ordinary indented block mappings
 for the two sections it edits. It refuses duplicate sections, inline/flow
 mappings for those sections, malformed managed markers, and files without a

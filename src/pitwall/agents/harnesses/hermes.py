@@ -19,9 +19,22 @@ _DEFAULT_MODEL_RE = re.compile(
 _HTTP_ERROR_RE = re.compile(rb"^HTTP \d{3}:")
 # Hermes' config.yaml is a large user-managed file. Managed provider blocks are
 # fenced by this marker so a sync rewrites only what it wrote.
-_MANAGED = "  # managed by pitwall\n"
+_MANAGED_PREFIX = "  # managed by pitwall"
+_UNDO_PREFIX = f"{_MANAGED_PREFIX}; undo:"
 _TOP_LEVEL = re.compile(r"^([A-Za-z0-9_-]+):(?:\s*#.*)?\n$")
 _PROVIDER = re.compile(r"^  ([A-Za-z0-9_.-]+):(?:\s*#.*)?\n$")
+
+
+def _is_managed(line: str) -> bool:
+    stripped = line.rstrip("\n")
+    return stripped == _MANAGED_PREFIX or stripped.startswith(_UNDO_PREFIX)
+
+
+def _marker(name: str) -> str:
+    return (
+        f"{_UNDO_PREFIX} pitwall agents profiles remove {name}, "
+        "then pitwall agents profiles sync --harness hermes\n"
+    )
 
 
 class HermesAdapter(HarnessAdapter):
@@ -129,7 +142,7 @@ class HermesAdapter(HarnessAdapter):
     def _render_provider(name: str, entry: Mapping[str, Any]) -> list[str]:
         endpoint = entry["endpoint"]
         lines = [
-            _MANAGED,
+            _marker(name),
             f"  {name}:\n",
             f'    base_url: "{endpoint["baseUrl"]}"\n',
             "    api_mode: chat_completions\n",
@@ -166,7 +179,7 @@ class HermesAdapter(HarnessAdapter):
         """Remove managed provider blocks inside [start, end); returns (lines, new_end)."""
         index = start + 1
         while index < end:
-            if lines[index] != _MANAGED:
+            if not _is_managed(lines[index]):
                 index += 1
                 continue
             if index + 1 >= end or _PROVIDER.match(lines[index + 1]) is None:
@@ -177,7 +190,7 @@ class HermesAdapter(HarnessAdapter):
             while (
                 finish < end
                 and _PROVIDER.match(lines[finish]) is None
-                and lines[finish] != _MANAGED
+                and not _is_managed(lines[finish])
                 and _TOP_LEVEL.match(lines[finish]) is None
             ):
                 finish += 1
@@ -228,12 +241,12 @@ class HermesAdapter(HarnessAdapter):
         expected = self._render_provider(name, entry)
         index = start + 1
         while index < end:
-            if lines[index] == _MANAGED and index + 1 < end and lines[index + 1] == f"  {name}:\n":
+            if _is_managed(lines[index]) and index + 1 < end and lines[index + 1] == f"  {name}:\n":
                 finish = index + 2
                 while (
                     finish < end
                     and _PROVIDER.match(lines[finish]) is None
-                    and lines[finish] != _MANAGED
+                    and not _is_managed(lines[finish])
                     and _TOP_LEVEL.match(lines[finish]) is None
                 ):
                     finish += 1

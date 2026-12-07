@@ -885,7 +885,8 @@ class RouteShimContractTests(unittest.TestCase):
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text(
             "providers:\n"
-            "  # managed by pitwall\n"
+            "  # managed by pitwall; undo: pitwall agents profiles remove glimmer, "
+            "then pitwall agents profiles sync --harness hermes\n"
             "  glimmer:\n"
             '    base_url: "http://gpu-1:8000/v1"\n'
             "    api_mode: chat_completions\n"
