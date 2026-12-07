@@ -39,6 +39,25 @@ ENDPOINT = model_studio.validate_endpoint(
     "e",
 )
 
+# A Token Plan endpoint with no renewal date: the quota rest has no cycle end to lean on.
+ENDPOINT_WITHOUT_RENEWS_ON = model_studio.validate_endpoint(
+    {key: value for key, value in ENDPOINT.items() if key != "renewsOn"}, "e"
+)
+
+PAY_AS_YOU_GO_ENDPOINT = model_studio.validate_endpoint(
+    {
+        "kind": "model-studio",
+        "plan": "pay-as-you-go",
+        "region": "ap-southeast-1",
+        "apiKeyEnv": "MODEL_STUDIO_API_KEY",
+    },
+    "e",
+)
+
+# Not a Model Studio endpoint at all, but it names a Token Plan so a missing kind gate
+# would wrongly hand it the Token Plan cycle-end rest.
+OTHER_KIND_ENDPOINT = {"kind": "openai-compatible", "plan": "token-plan-personal"}
+
 
 def resolved(endpoint: dict[str, object]) -> SimpleNamespace:
     entry = {"model": "qwen3.8-flash", "endpoint": profiles.EndpointReference("ms", endpoint)}
@@ -104,6 +123,21 @@ def run_legacy(
                 code = dispatch.dispatch_legacy(
                     "opencode", argv, environ=env, route=rest_route(endpoint)
                 )
+    return code, stderr.getvalue()
+
+
+def run_route(
+    sandbox: ShimSandbox,
+    env: dict[str, str],
+    route: profiles_resolve.ResolvedProfile | None,
+    *,
+    now: datetime,
+) -> tuple[int, str]:
+    """Run one real opencode dispatch with an explicit route (or none), fixed clock."""
+    argv = ["qwen3.8-flash", str(sandbox.prompt())]
+    stderr = io.StringIO()
+    with redirect_stderr(stderr), mock.patch.object(dispatch, "datetime", clock(now)):
+        code = dispatch.dispatch_legacy("opencode", argv, environ=env, route=route)
     return code, stderr.getvalue()
 
 
@@ -241,6 +275,74 @@ def test_real_token_plan_message_is_detected() -> None:
         assert rest is not None
         assert rest.until == datetime(2026, 12, 9, 16, 0, tzinfo=UTC)
         assert rest.until_source == "reported"
+    finally:
+        sandbox.cleanup()
+
+
+def test_token_plan_without_renewal_rests_one_day() -> None:
+    sandbox = ShimSandbox()
+    try:
+        env = sandbox.environment(FAKE_STDOUT=F2_WITHOUT_RESET, FAKE_EXIT="1")
+        sandbox.install_harness("opencode")
+
+        code, _err = run_legacy(sandbox, env, ENDPOINT_WITHOUT_RENEWS_ON, now=FIXED_NOW)
+
+        assert code == 1
+        rest = rests.read_rest(env, rests.sanitize("endpoint-ms"))
+        assert rest is not None
+        assert rest.until == FIXED_NOW + timedelta(days=1)
+        assert rest.until_source == "default"
+    finally:
+        sandbox.cleanup()
+
+
+def test_pay_as_you_go_quota_rest_uses_the_generic_default() -> None:
+    sandbox = ShimSandbox()
+    try:
+        env = sandbox.environment(FAKE_STDOUT=F2_WITHOUT_RESET, FAKE_EXIT="1")
+        sandbox.install_harness("opencode")
+
+        code, _err = run_legacy(sandbox, env, PAY_AS_YOU_GO_ENDPOINT, now=FIXED_NOW)
+
+        assert code == 1
+        rest = rests.read_rest(env, rests.sanitize("endpoint-ms"))
+        assert rest is not None
+        assert rest.until == FIXED_NOW + rests.QUOTA_DEFAULT
+        assert rest.until_source == "default"
+    finally:
+        sandbox.cleanup()
+
+
+def test_non_model_studio_endpoint_quota_rest_uses_the_generic_default() -> None:
+    sandbox = ShimSandbox()
+    try:
+        env = sandbox.environment(FAKE_STDOUT=F2_WITHOUT_RESET, FAKE_EXIT="1")
+        sandbox.install_harness("opencode")
+
+        code, _err = run_route(sandbox, env, rest_route(OTHER_KIND_ENDPOINT), now=FIXED_NOW)
+
+        assert code == 1
+        rest = rests.read_rest(env, rests.sanitize("endpoint-ms"))
+        assert rest is not None
+        assert rest.until == FIXED_NOW + rests.QUOTA_DEFAULT
+        assert rest.until_source == "default"
+    finally:
+        sandbox.cleanup()
+
+
+def test_route_without_an_endpoint_quota_rest_uses_the_generic_default() -> None:
+    sandbox = ShimSandbox()
+    try:
+        env = sandbox.environment(FAKE_STDOUT=F2_WITHOUT_RESET, FAKE_EXIT="1")
+        sandbox.install_harness("opencode")
+
+        code, _err = run_route(sandbox, env, None, now=FIXED_NOW)
+
+        assert code == 1
+        rest = rests.read_rest(env, rests.sanitize("harness-opencode"))
+        assert rest is not None
+        assert rest.until == FIXED_NOW + rests.QUOTA_DEFAULT
+        assert rest.until_source == "default"
     finally:
         sandbox.cleanup()
 
