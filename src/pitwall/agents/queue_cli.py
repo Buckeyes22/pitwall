@@ -236,11 +236,46 @@ def _important_open(env: Mapping[str, str], repo_root: Path) -> int:
     )
 
 
+def _short_sha(value: object) -> str:
+    return value[:7] if isinstance(value, str) and value else "-"
+
+
+def _overview_line(summary: Mapping[str, Any]) -> str | None:
+    """The one-line integration header, or ``None`` when the queue has no base."""
+
+    base = summary.get("baseBranch")
+    if not isinstance(base, str) or not base:
+        return None
+    merged = summary.get("mergedUnlanded")
+    count = merged if isinstance(merged, int) and not isinstance(merged, bool) else 0
+    segments = [
+        f"base {base} @ {_short_sha(summary.get('baseSha'))}",
+        f"integration {_short_sha(summary.get('integrationTip'))}",
+        f"{count} merged, not landed",
+    ]
+    upstream = summary.get("upstream")
+    if isinstance(upstream, Mapping):
+        segments.append(
+            f"upstream {upstream.get('ref')} +{upstream.get('ahead')}/-{upstream.get('behind')}"
+        )
+    health = summary.get("baseHealth")
+    if isinstance(health, str) and health:
+        segments.append(f"health {health}")
+    return " | ".join(segments)
+
+
 def _handle_show(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    from .queue_overview import overview
+
     payload = show_payload(env, repo_root)
+    summary = overview(env, Path(repo_root))
+    payload["overview"] = summary
     if args.json_output:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
+        line = _overview_line(summary)
+        if line is not None:
+            print(line)
         _render_table(payload)
         important = _important_open(env, repo_root)
         if important:

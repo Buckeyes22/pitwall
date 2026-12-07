@@ -89,21 +89,74 @@ from .workflow import WorkflowError
 from .workspace import WorkspaceError, apply_run, discard_run, inspect_run, load_worktree_metadata
 
 
-def _runs_list() -> int:
+def _run_summary(path: Path, *, merged: bool) -> dict[str, Any]:
+    """One ``runs list`` row: the text fields plus what ``--json`` adds."""
+
+    from .worktree_report import _workspace_for
+
+    result_path = path / "result.json"
+    run_path = path / "run.json"
+    display_path = result_path if result_path.is_file() else run_path
+    try:
+        value: Any = json.loads(display_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        value = None
+    corrupt = not isinstance(value, dict)
+    provider = model = status = None
+    if not corrupt:
+        provider = value.get("provider", "-")
+        model = value.get("model", "-")
+        status = value.get("status", value.get("state", "-"))
+    state: Any = None
+    try:
+        run_document: Any = json.loads(run_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        run_document = None
+    if isinstance(run_document, dict):
+        state = run_document.get("state")
+    metadata = _workspace_for(os.environ, path.name)
+    workspace = metadata.get("path") if metadata is not None else None
+    branch = metadata.get("branch") if metadata is not None else None
+    return {
+        "id": path.name,
+        "provider": provider,
+        "model": model,
+        "status": status,
+        "state": state if isinstance(state, str) else None,
+        "workspace": workspace if isinstance(workspace, str) else None,
+        "branch": branch if isinstance(branch, str) else None,
+        "merged": merged,
+        "corrupt": corrupt,
+    }
+
+
+def _merged_runs() -> dict[str, bool]:
+    """Which runs' recorded delivery commits the current HEAD already contains."""
+
+    from .worktree_report import WorktreeReportError, collect
+
+    try:
+        rows = collect(os.environ, Path.cwd())
+    except OSError, WorkspaceError, WorktreeReportError:
+        return {}
+    return {row.id: row.merged for row in rows}
+
+
+def _runs_list(json_output: bool = False) -> int:
+    merged = _merged_runs() if json_output else {}
+    rows = []
     for path in list_runs(os.environ):
         with contextlib.suppress(OSError, ValueError):
             reconcile_run(os.environ, path)
-        result_path = path / "result.json"
-        run_path = path / "run.json"
-        try:
-            value = json.loads(
-                (result_path if result_path.is_file() else run_path).read_text(encoding="utf-8")
-            )
-            print(
-                f"{path.name}\t{value.get('provider', '-')}\t{value.get('model', '-')}\t{value.get('status', value.get('state', '-'))}"
-            )
-        except OSError, json.JSONDecodeError:
-            print(f"{path.name}\t-\t-\tcorrupt")
+        rows.append(_run_summary(path, merged=merged.get(path.name, False)))
+    if json_output:
+        print(json.dumps(rows))
+        return 0
+    for row in rows:
+        if row["corrupt"]:
+            print(f"{row['id']}\t-\t-\tcorrupt")
+        else:
+            print(f"{row['id']}\t{row['provider']}\t{row['model']}\t{row['status']}")
     return 0
 
 
@@ -2075,7 +2128,10 @@ def _add_run_commands(subparsers: Any) -> None:
         "runs", help="List, inspect, resume, stop, apply, and clean up dispatch runs."
     )
     run_commands = runs.add_subparsers(dest="runs_command", required=True)
-    run_commands.add_parser("list", help="List recorded runs.")
+    listing = run_commands.add_parser("list", help="List recorded runs.")
+    listing.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print one JSON array."
+    )
     usage = run_commands.add_parser(
         "usage", help="Report token usage grouped by launching session."
     )
@@ -2539,7 +2595,7 @@ def main(argv: list[str] | None = None) -> int:
             return _worktrees_list(args.json_output)
         return _worktrees_prune(args.dry_run, args.force)
     if args.runs_command == "list":
-        return _runs_list()
+        return _runs_list(args.json_output)
     if args.runs_command == "usage":
         return _runs_usage(args)
     if args.runs_command == "show":
