@@ -7,6 +7,8 @@ import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from pitwall.agents.failure import classify_run, classify_text, failure_text
 
 F1_CODEX = '{"type":"error","message":"You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 10th, 2026 11:43 PM."}'
@@ -241,3 +243,228 @@ def test_module_is_stdlib_only() -> None:
         assert target.split(".")[0] in sys.stdlib_module_names or target.startswith(
             "pitwall.security"
         ), target
+
+
+def test_codex_reset_hour_handles_twelve_am_and_pm() -> None:
+    now = datetime(2026, 11, 10, tzinfo=UTC)
+
+    midnight = classify_text(
+        "usage limit, try again at Nov 11th, 2026 12:30 AM.", now=now, local_tz=UTC
+    )
+    noon = classify_text(
+        "usage limit, try again at Nov 11th, 2026 12:30 PM.", now=now, local_tz=UTC
+    )
+    evening = classify_text(
+        "usage limit, try again at Nov 11th, 2026 11:00 PM.", now=now, local_tz=UTC
+    )
+
+    assert midnight.resets_at == datetime(2026, 11, 11, 0, 30, tzinfo=UTC)
+    assert noon.resets_at == datetime(2026, 11, 11, 12, 30, tzinfo=UTC)
+    assert evening.resets_at == datetime(2026, 11, 11, 23, 0, tzinfo=UTC)
+
+
+def test_retry_after_zero_reset_equal_to_now_is_kept() -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+    failure = classify_text(
+        '{"type":"retry","error":{"message":"rate limit"},"retryAfterMs":0}', now=now
+    )
+
+    assert failure.kind == "rate"
+    assert failure.resets_at == now
+
+
+def test_relative_resets_use_minutes_seconds_and_hours() -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+    minutes = classify_text("usage limit, try again in 5 minutes", now=now)
+    seconds = classify_text("try again in 5 seconds", now=now)
+    hours = classify_text("rate limit, retry after 2 hours", now=now)
+
+    assert minutes.kind == "quota"
+    assert minutes.resets_at == now + timedelta(minutes=5)
+    assert seconds.kind == "other"
+    assert seconds.resets_at == now + timedelta(seconds=5)
+    assert hours.kind == "rate"
+    assert hours.resets_at == now + timedelta(hours=2)
+
+
+def test_failure_text_stdout_tail_is_the_last_twenty_lines(tmp_path: Path) -> None:
+    (tmp_path / "stdout.log").write_text(
+        "\n".join(f"out {number}" for number in range(30)) + "\n", encoding="utf-8"
+    )
+
+    lines = failure_text(tmp_path).split("\n")
+
+    assert len(lines) == 20
+    assert lines[0] == "out 10"
+    assert lines[-1] == "out 29"
+    assert "out 9" not in lines
+
+
+def test_failure_text_joins_its_parts_with_newlines(tmp_path: Path) -> None:
+    (tmp_path / "stderr.log").write_text("E1\n", encoding="utf-8")
+    (tmp_path / "harness-output.jsonl").write_text('{"error":"boom"}\n', encoding="utf-8")
+    (tmp_path / "stdout.log").write_text("S1\n", encoding="utf-8")
+
+    assert failure_text(tmp_path).split("\n") == ["E1", '{"error": "boom"}', "S1"]
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        ('{"type":"x","error":"boom"}', "boom"),
+        ('{"type":"turn.failed","note":"boom"}', "boom"),
+        ('{"type":"x","message":"Limit hit"}', "Limit hit"),
+    ],
+)
+def test_error_event_detection_branches(tmp_path: Path, event: str, expected: str) -> None:
+    noise = "\n".join(['{"type":"turn.started"}'] * 30)
+    (tmp_path / "harness-output.jsonl").write_text(event + "\n" + noise + "\n", encoding="utf-8")
+    (tmp_path / "stdout.log").write_text("\n".join(["ok"] * 30) + "\n", encoding="utf-8")
+
+    assert expected in failure_text(tmp_path)
+
+
+def test_non_error_event_is_not_reported(tmp_path: Path) -> None:
+    (tmp_path / "harness-output.jsonl").write_text(
+        '{"type":"turn.completed","message":"all fine"}\n', encoding="utf-8"
+    )
+
+    assert "all fine" not in failure_text(tmp_path)
+
+
+def test_failure_text_last_error_event_wins(tmp_path: Path) -> None:
+    noise = "\n".join(['{"type":"turn.started"}'] * 30)
+    (tmp_path / "harness-output.jsonl").write_text(
+        '{"error":"first"}\n{"error":"second"}\n' + noise + "\n", encoding="utf-8"
+    )
+    (tmp_path / "stdout.log").write_text("\n".join(["ok"] * 30) + "\n", encoding="utf-8")
+
+    text = failure_text(tmp_path)
+
+    assert "second" in text
+    assert "first" not in text
+
+
+def test_claude_json_array_last_error_wins(tmp_path: Path) -> None:
+    objects = [
+        '{"error":"first"}',
+        '{"error":"second"}',
+        *['{"type":"turn.started"}'] * 30,
+    ]
+    (tmp_path / "stdout.log").write_text("[\n" + ",\n".join(objects) + "\n]", encoding="utf-8")
+
+    text = failure_text(tmp_path)
+
+    assert "second" in text
+    assert "first" not in text
+
+
+def test_json_array_branch_requires_a_leading_bracket(tmp_path: Path) -> None:
+    (tmp_path / "stdout.log").write_text(
+        'noise [{"error":"hidden"}]\n' + "\n".join(["ok"] * 30) + "\n", encoding="utf-8"
+    )
+
+    assert "hidden" not in failure_text(tmp_path)
+
+
+def test_iso_reset_handles_z_suffix_and_numeric_offset() -> None:
+    now = datetime(2026, 11, 10, tzinfo=UTC)
+
+    zulu = classify_text("usage limit, resets at 2026-11-12T10:00:00Z", now=now)
+    offset = classify_text("usage limit, retry until 2026-11-12T10:00:00+02:00", now=now)
+
+    assert zulu.resets_at == datetime(2026, 11, 12, 10, 0, tzinfo=UTC)
+    assert offset.resets_at == datetime(2026, 11, 12, 8, 0, tzinfo=UTC)
+
+
+def test_iso_reset_requires_a_nearby_preceding_word() -> None:
+    now = datetime(2026, 11, 10, tzinfo=UTC)
+
+    bare = classify_text("2026-11-12T10:00:00Z usage limit", now=now)
+    far = classify_text("reset" + "x" * 60 + " 2026-11-12T10:00:00Z usage limit", now=now)
+
+    assert bare.resets_at is None
+    assert far.resets_at is None
+
+
+def test_zoneless_reset_does_not_override_z_suffix() -> None:
+    now = datetime(2026, 10, 6, tzinfo=UTC)
+
+    zulu = classify_text("quota exhausted, reset at 2026-10-06 10:04:26Z", now=now)
+    spaced = classify_text("quota exhausted, reset at 2026-10-06 10:04:26 Z", now=now)
+
+    assert zulu.resets_at == datetime(2026, 10, 6, 10, 4, 26, tzinfo=UTC)
+    assert zulu.resets_at != datetime(2026, 10, 6, 2, 4, 26, tzinfo=UTC)
+    assert spaced.resets_at != datetime(2026, 10, 6, 2, 4, 26, tzinfo=UTC)
+
+
+def test_invalid_utf8_stderr_does_not_raise(tmp_path: Path) -> None:
+    (tmp_path / "stderr.log").write_bytes(b"\xff usage limit \xfe")
+
+    failure = classify_run(tmp_path, now=NOW)
+
+    assert failure.kind == "quota"
+
+
+def test_local_timezone_shifts_codex_reset() -> None:
+    text = "usage limit, try again at Nov 11th, 2026 3:00 AM."
+    now = datetime(2026, 11, 10, tzinfo=UTC)
+
+    utc = classify_text(text, now=now, local_tz=UTC)
+    plus_five = classify_text(text, now=now, local_tz=timezone(timedelta(hours=5)))
+    host = classify_text(text, now=now, local_tz=None)
+
+    assert utc.resets_at == datetime(2026, 11, 11, 3, 0, tzinfo=UTC)
+    assert plus_five.resets_at == datetime(2026, 11, 10, 22, 0, tzinfo=UTC)
+    assert utc.resets_at - plus_five.resets_at == timedelta(hours=5)
+    assert isinstance(host.resets_at, datetime)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("HTTP 402 error", "credit"),
+        ("request was throttled", "rate"),
+        ("your 1-month quota is gone", "quota"),
+        ("Login required", "auth"),
+        ("You are out of credits", "credit"),
+        ("access has been restricted", "restricted"),
+        ("your account has been banned", "restricted"),
+        ("this violates our usage policy", "restricted"),
+        ("status 401", "auth"),
+        ("unauthorized", "auth"),
+        ("invalid_api_key", "auth"),
+        ("authentication failed", "auth"),
+        ("you are not logged in", "auth"),
+        ("please sign in", "auth"),
+        ("token has expired", "auth"),
+        ("usage limit", "quota"),
+        ("hit your limit", "quota"),
+        ("quota has been exhausted", "quota"),
+        ("insufficient_quota", "quota"),
+        ("limit reached for 24 hours", "quota"),
+        ("your 1-month quota", "quota"),
+        ("insufficient balance", "credit"),
+        ("credit balance is too low", "credit"),
+        ("payment required", "credit"),
+        ("rate limit", "rate"),
+        ("too many requests", "rate"),
+        ("status 429", "rate"),
+    ],
+)
+def test_every_class_pattern_classifies(text: str, expected: str) -> None:
+    failure = classify_text(text, now=NOW)
+
+    assert failure.kind == expected
+
+
+def test_evidence_scrubs_request_and_opaque_ids() -> None:
+    request_id = classify_text("usage limit [0f3c2a9b8d] bad", now=NOW)
+    opaque_id = classify_text("usage limit [ZxQpLmNoPqRsTuVwXyZ12] bad", now=NOW)
+
+    assert "[id]" in request_id.evidence
+    assert "0f3c2a9b8d" not in request_id.evidence
+    assert "[id]" in opaque_id.evidence
+    assert "ZxQpLm" not in opaque_id.evidence
