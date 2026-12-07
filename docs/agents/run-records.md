@@ -16,7 +16,7 @@ Directories use mode `0700` and files use mode `0600`.
 | `request.json` | Prompt source type/path, delivery kind, SHA-256, byte length, and retention status |
 | `events.jsonl` | Versioned lifecycle envelopes for this dispatch |
 | `stdout.log` / `stderr.log` | Raw provider streams. A direct shim call also forwards them live to the terminal. A managed launch (`dispatch_and_wait`) keeps them only here: nothing goes live to the terminal or to the launcher's logs |
-| `result.json` | Terminal status, timing, exit/signal, sanitized arguments, output hashes, artifact paths, the launching `caller`, parsed `usage`, and the classified `failure` of a failed run (a managed `terminal` or `orphan` event reports the run directory's current paths instead, which matters after a migration moved the run) |
+| `result.json` | Terminal status, timing, exit/signal, sanitized arguments, output hashes, artifact paths, the launching `caller`, parsed `usage`, the classified `failure` of a failed run, and the route-group `group` record of a member dispatch (a managed `terminal` or `orphan` event reports the run directory's current paths instead, which matters after a migration moved the run) |
 | `harness-output.jsonl` | The raw stdout from JSON-mode harnesses, retained separately from the plain answer written to `stdout.log` |
 | `harness-usage.json` | The usage report written by Hermes when dispatched with its `--usage-file` option |
 | `prompt.md` | Present only when `--routing-retain-prompt` was explicitly passed |
@@ -49,6 +49,16 @@ these keys:
 - `evidence`: the scrubbed line that named the failure.
 - `failoverSafe`: `true` only for `quota`, `rate`, or `credit` when nothing was left behind: a `read` task, or an isolated workspace with no changed files and no commits.
 - `rest`: `null`, or an object with `subject`, `until`, `rung`, and `untilSource` describing the rest the failure wrote.
+
+A dispatch that `route-shim.sh` started for a route group also carries a `group` member in `result.json`, and the same object in the `dispatch.created` event data. It has exactly these keys:
+
+- `name`: the group name.
+- `member`: the route this attempt runs.
+- `position`: the member's 1-based position in the group.
+- `skipped`: members skipped before this attempt, each with `route`, a `reason` of `resting` or `unavailable`, `kind` (a failure class or `null`), and `until` (an ISO 8601 rest end or `null`).
+- `attempts`: earlier attempts of this group run, each with `route`, `dispatchId`, `exitCode`, and `failureKind` (`null` when the attempt did not fail).
+
+The context reaches dispatch only through `PITWALL_AGENTS_GROUP_CONTEXT`, which dispatch removes from the environment before starting the harness. A malformed value is ignored with a one-line stderr note; it never fails the dispatch.
 
 Rests live at `<state root>/rests/<subject>.json`, where `<state root>` is the agents state home above. A dispatch whose subject is resting exits `69` before the harness starts; its `failure` has `source` `rest`, and the stderr line names the reset time and the file to delete if the user wants to dispatch anyway.
 

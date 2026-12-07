@@ -129,6 +129,44 @@
         "effortSource": { "enum": ["route", "harness", "caller", null] }
       }
     },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "member", "position", "skipped", "attempts"],
+      "properties": {
+        "name": { "type": "string" },
+        "member": { "type": "string", "minLength": 1 },
+        "position": { "type": "integer", "minimum": 1 },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["route", "reason", "kind", "until"],
+            "properties": {
+              "route": { "type": "string", "minLength": 1 },
+              "reason": { "enum": ["resting", "unavailable"] },
+              "kind": { "type": ["string", "null"] },
+              "until": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "attempts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["route", "dispatchId", "exitCode", "failureKind"],
+            "properties": {
+              "route": { "type": "string", "minLength": 1 },
+              "dispatchId": { "type": "string", "minLength": 1 },
+              "exitCode": { "type": "integer" },
+              "failureKind": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
     "failure": {
       "type": "object",
       "additionalProperties": false,

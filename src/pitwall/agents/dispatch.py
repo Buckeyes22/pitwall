@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
@@ -51,7 +51,7 @@ from .mailbox import DEFAULT_MAX_ASKS, MAX_DEADLINE_S, derive_deadline_s
 from .pids import process_identity
 from .process import ProcessResult, run_process
 from .profiles import resolved_endpoint
-from .result import validate_result
+from .result import validate_group, validate_result
 from .run_store import (
     MANAGED_LAUNCH_ENV,
     TERMINAL_STATES,
@@ -99,8 +99,27 @@ _DISPATCHER_IDENTITY = (
     "PITWALL_AGENTS_ATTEMPT",
     "PITWALL_AGENTS_WORKFLOW_ID",
     "PITWALL_AGENTS_TASK_ID",
+    "PITWALL_AGENTS_GROUP_CONTEXT",
     MANAGED_LAUNCH_ENV,
 )
+
+
+def _group_context(raw: str | None, harness_id: str) -> dict[str, Any] | None:
+    """The route-group attempt record route-shim hands a member dispatch.
+
+    The value is internal routing state, not something the harness may read, so
+    the caller pops it from the environment first. A malformed value is ignored
+    with one stderr note: it must never fail the dispatch.
+    """
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+        validate_group(value)
+    except json.JSONDecodeError, ValueError:
+        print(f"{harness_id}-shim: note: ignoring a malformed group context", file=sys.stderr)
+        return None
+    return cast(dict[str, Any], value)
 
 
 def _legacy_timestamp() -> str:
@@ -474,6 +493,7 @@ def _base_result(
     usage: TokenUsage | None = None,
     usage_error: str | None = None,
     failure: dict[str, Any] | None = None,
+    group: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     finished_at = utc_now()
     stdout_path = store.artifact("stdout.log")
@@ -528,6 +548,8 @@ def _base_result(
         result["caller"] = caller.to_public_dict()
     if failure is not None:
         result["failure"] = failure
+    if group is not None:
+        result["group"] = group
     return result
 
 
@@ -549,6 +571,7 @@ def _finish_early(
     route: ResolvedProfile | None = None,
     caller: Caller | None = None,
     failure: dict[str, Any] | None = None,
+    group: dict[str, Any] | None = None,
 ) -> int:
     try:
         lifecycle.transition(state)
@@ -567,6 +590,7 @@ def _finish_early(
             route=route,
             caller=caller,
             failure=failure,
+            group=group,
         )
         validate_result(result)
         store.write_json("result.json", result)
@@ -905,6 +929,10 @@ class _LegacyDispatch:
         # run with the same dispatch id and attempt+1. Popped here so child
         # harnesses never inherit it.
         self.resume_mode = self.env.pop("PITWALL_AGENTS_RESUME", "0") == "1"
+        # Route-group attempt record (set by route-shim for a group member). Popped
+        # here like the resume handoff so the harness environment never carries it;
+        # the run record and the dispatch.created event report it instead.
+        self.group = _group_context(self.env.pop("PITWALL_AGENTS_GROUP_CONTEXT", None), harness_id)
         self.route_spec = route.spec if route is not None else None
         self.route_revived = route.revived if route is not None else False
         self.adapter = get_adapter(harness_id)
@@ -1012,9 +1040,7 @@ class _LegacyDispatch:
                     self.request.model,
                     self.emitter,
                     self.context,
-                    created_data={"route": self.route.to_public_dict()}
-                    if self.route is not None
-                    else None,
+                    created_data=self._created_data(),
                 )
             )
         except RuntimeError as exc:
@@ -1024,6 +1050,14 @@ class _LegacyDispatch:
         self.lifecycle.transition("preflighting")
         self.emitter.emit("dispatch.preflight_started")
         return None
+
+    def _created_data(self) -> dict[str, Any] | None:
+        data: dict[str, Any] = {}
+        if self.route is not None:
+            data["route"] = self.route.to_public_dict()
+        if self.group is not None:
+            data["group"] = self.group
+        return data or None
 
     def _ledger(self, event: str, **fields: Any) -> dict[str, Any]:
         return _ledger_record(
@@ -1051,6 +1085,7 @@ class _LegacyDispatch:
             leading_newline=False,
             route=self.route,
             caller=self.caller,
+            group=self.group,
             **fields,
         )
 
@@ -1745,6 +1780,7 @@ class _LegacyDispatch:
                 caller=self.caller,
                 usage=self.usage,
                 usage_error=self.usage_error,
+                group=self.group,
             )
             document["timeout"] = {"seconds": self.timeout_seconds, "expired": result.timed_out}
             failure = self._failure_member(state)
