@@ -149,10 +149,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `69` with the reset time and the rest file named on stderr until a success clears it.
   `result.json` carries a `failure` member. See `docs/agents/run-records.md`.
 
-- The Model Studio Token Plan lockout is now an ordinary rest for the endpoint, lasting until the
-  reported reset, else the cycle end from `renewsOn`, else one day, and exits `69` instead of `75`;
-  `75` still means a busy slot. An old `exhausted.json` file is no longer read.
-
 - `pitwall usage` shows a resting account as `limit` with `resting until <time> UTC (<kind>)`.
   `--json` gains `pace` per window, a renewal hint in `detail` for a 7d or 30d window that renews
   within a day with room to spare, and `rank` and `band` per plan. The OpenCode Go row now reads

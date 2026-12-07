@@ -140,10 +140,10 @@ account refuses to start until the rest ends, as described under failure classes
 
 `pitwall usage --json` also reports `pace` for each window, a renewal hint in `detail` when a
 7d or 30d window renews within a day with room to spare, and `rank` and `band` for each plan.
-The routing skill tells the caller to take the lowest rank (`pitwall.agents.usage`).
+The routing skill tells the caller to take the lowest rank.
 
 The OpenCode Go row now reads the Zen usage endpoint, and a new DeepSeek row shows the account
-balance with no windows (`pitwall.agents.usage.rows`).
+balance with no windows.
 
 ## Failure classes and rests
 
