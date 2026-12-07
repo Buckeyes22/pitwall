@@ -546,6 +546,15 @@ pitwall agents queue checks
 pitwall agents queue checks --json
 ```
 
+```bash
+pitwall agents queue checks show <key>
+pitwall agents queue checks plan <key>
+pitwall agents queue checks dismiss <key>
+pitwall agents queue checks restore <key>
+pitwall agents queue checks off
+pitwall agents queue checks on
+```
+
 `queue checks show <key>` describes one suggestion: what it found, why it
 matters and the one next step. `queue checks plan <key>` adds one `proposed`
 read-mode task with source `checks`, whose prompt asks for an investigation and
@@ -820,7 +829,7 @@ cat > queue-tasks.json <<'JSON'
 JSON
 
 pitwall agents queue add --file queue-tasks.json
-pitwall agents queue show
+pitwall agents queue show [--json]
 pitwall agents queue run
 ```
 

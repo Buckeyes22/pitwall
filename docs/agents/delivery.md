@@ -23,6 +23,13 @@ pitwall agents runs deliver <dispatch-id>
 pitwall agents runs merge <dispatch-id> [--resume | --abort] [--queue-id ID] [--json] [--verbose]
 pitwall agents runs land [--queue-id ID] [--json] [--verbose]
 pitwall agents runs evidence <sha>
+pitwall agents runs usage [--session KEY | --current] [--since YYYY-MM-DD] [--json]
+pitwall agents runs logs <dispatch-id> [--channel stdout|stderr|both]
+pitwall agents runs cleanup [--older-than DAYS] [--all]
+pitwall agents runs apply [dispatch-id] [--target PATH] [--commits]
+pitwall agents runs discard [dispatch-id] [--yes]
+pitwall agents runs resume <dispatch-id>
+pitwall agents runs stop <dispatch-id> [--message TEXT] [--grace SECONDS]
 pitwall agents shell-init bash|zsh|fish [--quiet]
 pitwall agents completion bash|zsh|fish
 ```
