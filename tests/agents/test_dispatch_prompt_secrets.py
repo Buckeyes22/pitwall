@@ -47,3 +47,26 @@ class PromptSecretWarningTests(unittest.TestCase):
         self.assertNotIn("(token on line 6)", stderr)
         self.assertIn("qwen-shim: warning: ... and 2 more", stderr)
         self.assertEqual(0, result.returncode)
+
+    def test_exactly_five_findings_print_five_warnings_and_no_more_line(self) -> None:
+        sandbox = self.sandbox()
+        sandbox.install_harness("qwen")
+        prompt = sandbox.prompt("".join(f"line {number} sk-{'a' * 30}\n" for number in range(1, 6)))
+        result = sandbox.run("qwen", [str(prompt)], env=sandbox.environment())
+        stderr = result.stderr.decode(errors="replace")
+        for number in range(1, 6):
+            self.assertIn(f"(token on line {number})", stderr)
+        self.assertNotIn("more", stderr)
+        self.assertEqual(0, result.returncode)
+
+    def test_exactly_six_findings_print_five_warnings_and_one_more(self) -> None:
+        sandbox = self.sandbox()
+        sandbox.install_harness("qwen")
+        prompt = sandbox.prompt("".join(f"line {number} sk-{'a' * 30}\n" for number in range(1, 7)))
+        result = sandbox.run("qwen", [str(prompt)], env=sandbox.environment())
+        stderr = result.stderr.decode(errors="replace")
+        for number in range(1, 6):
+            self.assertIn(f"(token on line {number})", stderr)
+        self.assertNotIn("(token on line 6)", stderr)
+        self.assertIn("qwen-shim: warning: ... and 1 more", stderr)
+        self.assertEqual(0, result.returncode)

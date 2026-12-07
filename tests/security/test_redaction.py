@@ -96,3 +96,32 @@ def test_secret_findings_reports_a_bearer_credential() -> None:
 
 def test_secret_findings_reports_url_userinfo() -> None:
     assert secret_findings("https://u:p@host/x") == [(1, "url-credentials")]
+
+
+def test_secret_findings_reports_a_token_of_exactly_twenty_characters() -> None:
+    token = "sk-" + "a" * 17  # pragma: allowlist secret
+    assert len(token) == 20
+    assert secret_findings(token) == [(1, "token")]
+
+
+def test_secret_findings_ignores_a_token_of_nineteen_characters() -> None:
+    token = "sk-" + "a" * 16  # pragma: allowlist secret
+    assert len(token) == 19
+    assert secret_findings(token) == []
+
+
+def test_secret_findings_orders_same_line_findings_by_pattern() -> None:
+    token = "sk-" + "a" * 17  # pragma: allowlist secret
+    line = f"key {token} Authorization: Bearer {'b' * 20} https://u:p@host/x"
+    assert secret_findings(line) == [
+        (1, "token"),
+        (1, "bearer"),
+        (1, "url-credentials"),
+    ]
+
+
+def test_secret_findings_reports_one_finding_per_line_and_kind() -> None:
+    first = "sk-" + "a" * 17  # pragma: allowlist secret
+    second = "sk-" + "b" * 17  # pragma: allowlist secret
+    assert secret_findings(f"{first} {second}") == [(1, "token")]
+    assert secret_findings(f"{first}\n{second}") == [(1, "token"), (2, "token")]
