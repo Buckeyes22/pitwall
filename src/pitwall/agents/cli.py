@@ -1059,7 +1059,7 @@ def _workflow_registry() -> dict[str, object]:
     return load_registry()
 
 
-def _harnesses(json_output: bool) -> int:
+def _harnesses(json_output: bool, check_updates: bool) -> int:
     try:
         registry = _workflow_registry()
         installers = read_resource_json("config/harness-installers.json")
@@ -1075,11 +1075,19 @@ def _harnesses(json_output: bool) -> int:
             file=sys.stderr,
         )
         config = None
-    rows = inspect_harnesses(registry, installers, config, os.environ, home)
+    rows = inspect_harnesses(
+        registry, installers, config, os.environ, home, check_updates=check_updates
+    )
     if json_output:
-        print(json.dumps([row.to_dict() for row in rows], indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                [row.to_dict(include_updates=check_updates) for row in rows],
+                indent=2,
+                sort_keys=True,
+            )
+        )
     else:
-        sys.stdout.write(render_table(rows))
+        sys.stdout.write(render_table(rows, check_updates=check_updates))
     return 0
 
 
@@ -2442,6 +2450,14 @@ def _add_doctor_commands(subparsers: Any) -> None:
         "harnesses", help="Show which harness CLIs are installed and usable."
     )
     harnesses_parser.add_argument("--json", action="store_true", dest="json_output")
+    harnesses_parser.add_argument(
+        "--check-updates",
+        action="store_true",
+        help=(
+            "also look up the newest published version of each installed harness "
+            "(network; read-only)"
+        ),
+    )
     inbox_parser = subparsers.add_parser(
         "inbox", help="List the questions running dispatches are waiting on."
     )
@@ -2700,7 +2716,7 @@ def main(argv: list[str] | None = None) -> int:
             args.json_output,
         )
     if args.command == "harnesses":
-        return _harnesses(args.json_output)
+        return _harnesses(args.json_output, args.check_updates)
     if args.command == "inbox":
         return _inbox(args.json_output, args.watch, args.all_sessions)
     if args.command == "answer":

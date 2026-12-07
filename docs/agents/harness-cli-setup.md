@@ -70,6 +70,22 @@ the same redacted snapshot for inspection while still updating both files. A mal
 unreadable config produces a path-only warning and does not prevent other harnesses from being
 inventoried.
 
+## Checking for harness updates
+
+```bash
+pitwall agents harnesses --check-updates
+pitwall agents harnesses --check-updates --json
+```
+
+`pitwall agents harnesses` lists every registered harness with its installed path and version.
+`--check-updates` also asks the newest published version of each installed harness, using the
+optional `latestVersionSource` in `harness-installers.json` (an npm package name or a plain-text
+release URL such as `https://x.ai/cli/stable`). Each lookup has an 8 second timeout and is
+read-only. The table gains an `update` column with the newest version when one is available, `-`
+when the installed release is current or no harness is installed, and `?` when a lookup fails; a
+failed lookup never changes the exit code. The JSON rows gain `latest` and `updateAvailable`
+during this mode. Without the flag no network request is made.
+
 ## Supported platforms
 
 The checkbox selector supports:

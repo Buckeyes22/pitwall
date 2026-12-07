@@ -55,7 +55,8 @@
   "argv": [
    "agents",
    "harnesses",
-   "--json"
+   "--json",
+   "--check-updates"
   ],
   "database": false,
   "exit": 0

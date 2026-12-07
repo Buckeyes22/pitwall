@@ -337,6 +337,7 @@ def load_install_specs(
             harness,
             f"harnesses.{harness_id}",
             {"documentationUrl", "platforms", "allowedRedirectHosts", "verifyArgs", "authArgs"},
+            optional={"latestVersionSource"},
         )
         registry_harness = _require_mapping(
             registry_harnesses[harness_id], f"harness registry harnesses.{harness_id}"

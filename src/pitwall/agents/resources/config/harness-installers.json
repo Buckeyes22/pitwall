@@ -4,6 +4,7 @@
   "harnesses": {
     "codex": {
       "documentationUrl": "https://github.com/openai/codex",
+      "latestVersionSource": { "npm": "@openai/codex" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://chatgpt.com/codex/install.sh",
@@ -35,6 +36,7 @@
     },
     "claude": {
       "documentationUrl": "https://code.claude.com/docs/en/getting-started",
+      "latestVersionSource": { "npm": "@anthropic-ai/claude-code" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://claude.ai/install.sh",
@@ -65,6 +67,7 @@
     },
     "grok": {
       "documentationUrl": "https://docs.x.ai/build/overview",
+      "latestVersionSource": { "url": "https://x.ai/cli/stable" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://x.ai/cli/install.sh",
@@ -93,6 +96,7 @@
     },
     "kimi": {
       "documentationUrl": "https://moonshotai.github.io/kimi-code/en/guides/getting-started.html",
+      "latestVersionSource": { "npm": "@moonshot-ai/kimi-code" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://code.kimi.com/kimi-code/install.sh",
@@ -122,6 +126,7 @@
     },
     "opencode": {
       "documentationUrl": "https://opencode.ai/docs/",
+      "latestVersionSource": { "npm": "opencode-ai" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://opencode.ai/install",
@@ -152,6 +157,7 @@
     },
     "qwen": {
       "documentationUrl": "https://github.com/QwenLM/qwen-code",
+      "latestVersionSource": { "npm": "@qwen-code/qwen-code" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh",
@@ -208,6 +214,7 @@
     },
     "pi": {
       "documentationUrl": "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/README.md",
+      "latestVersionSource": { "npm": "@earendil-works/pi-coding-agent" },
       "platforms": {
         "darwin": {
           "kind": "npm",
@@ -308,6 +315,7 @@
     },
     "cline": {
       "documentationUrl": "https://docs.cline.bot/cli/cli-reference",
+      "latestVersionSource": { "npm": "cline" },
       "platforms": {
         "darwin": {
           "kind": "npm",
@@ -332,6 +340,7 @@
     },
     "dsh": {
       "documentationUrl": "https://github.com/deepseek-ai/deepseek-harness",
+      "latestVersionSource": { "npm": "@deepseek-ai/dsh" },
       "platforms": {
         "darwin": {
           "kind": "npm",
@@ -403,6 +412,7 @@
     },
     "mcode": {
       "documentationUrl": "https://agent.minimax.io/docs/cli/quick-start",
+      "latestVersionSource": { "npm": "@minimax-ai/code" },
       "platforms": {
         "darwin": {
           "kind": "npm",
