@@ -17,9 +17,14 @@ from typing import Any
 
 import pytest
 
-from pitwall.agents.decisions import open_decisions, park
+from pitwall.agents.decisions import _rest_timestamp, open_decisions, park
 from pitwall.agents.queue_cli import _handle_explain
-from pitwall.agents.queue_runner import _park_detail, _park_reason, run_queue
+from pitwall.agents.queue_runner import (
+    _failure_rest_until,
+    _park_detail,
+    _park_reason,
+    run_queue,
+)
 from pitwall.agents.run_store import utc_now
 from pitwall.agents.scheduler import AttemptOutcome
 from tests.agents.test_queue_runner import QueueFixture, queue_task
@@ -375,3 +380,124 @@ def test_explain_without_failure_information_prints_plain_line(
     assert _handle_explain(SimpleNamespace(task_id="T-001"), fixture.env, fixture.repo) == 0
 
     assert capsys.readouterr().out.strip() == "task is failed"
+
+
+def test_park_detail_with_empty_rest_omits_rests_until(tmp_path: Path) -> None:
+    result = write_result(
+        tmp_path / "result.json", {"failure": {"kind": "quota", "rest": {"until": ""}}}
+    )
+
+    detail = _park_detail(
+        "route_down",
+        attempt_record(result),
+        task_id="task-1",
+        env={},
+        repo_root=tmp_path,
+        failure=None,
+    )
+
+    assert detail == "attempt ended failed (exit 1) [quota]"
+    assert "rests until" not in detail
+
+
+def test_explain_with_empty_rest_omits_rests_until(
+    fixture: QueueFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = write_result(
+        fixture.root / "result.json", {"failure": {"kind": "quota", "rest": {"until": ""}}}
+    )
+    _failed_task(fixture, result)
+
+    assert _handle_explain(SimpleNamespace(task_id="T-001"), fixture.env, fixture.repo) == 0
+
+    assert capsys.readouterr().out.strip() == "task is failed: quota"
+
+
+def test_explain_with_empty_kind_prints_plain_line(
+    fixture: QueueFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = write_result(fixture.root / "result.json", {"failure": {"kind": ""}})
+    _failed_task(fixture, result)
+
+    assert _handle_explain(SimpleNamespace(task_id="T-001"), fixture.env, fixture.repo) == 0
+
+    assert capsys.readouterr().out.strip() == "task is failed"
+
+
+class EmptyKindRunner:
+    """A runner whose attempt ends failed, leaving an empty-kind result.json behind."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+
+    def __call__(
+        self,
+        task_id,
+        task_value,
+        prompt,
+        attempt,
+        dispatch_id,
+        workflow_id,
+        workflow_dir,
+        env,
+        repo_root,
+    ):
+        result = write_result(self.directory / f"{dispatch_id}.json", {"failure": {"kind": ""}})
+        return AttemptOutcome(dispatch_id, "failed", 1, result_path=str(result))
+
+
+def test_empty_kind_failure_stays_failed(fixture: QueueFixture) -> None:
+    fixture.store.add([queue_task(title="empty kind", mode="read")])
+    runner = EmptyKindRunner(fixture.root / "results")
+    runner.directory.mkdir()
+
+    result = run_queue(fixture.env, fixture.repo, runner=runner)
+
+    task = result["tasks"]["T-001"]
+    assert task["state"] == "failed", result
+    assert "parkReason" not in task
+
+
+def test_park_detail_strips_evidence_whitespace(tmp_path: Path) -> None:
+    result = write_result(
+        tmp_path / "result.json",
+        {
+            "failure": {
+                "kind": "quota",
+                "rest": {"until": UNTIL},
+                "evidence": "   quota hit   \nsecond line",
+            }
+        },
+    )
+
+    detail = _park_detail(
+        "route_down",
+        attempt_record(result),
+        task_id="task-1",
+        env={},
+        repo_root=tmp_path,
+        failure=None,
+    )
+
+    assert detail == f"attempt ended failed (exit 1) [quota; rests until {UNTIL}]: quota hit"
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        f"rests until {UNTIL}; more",
+        f"rests until {UNTIL} more text",
+        f"rests until {UNTIL}]",
+    ],
+    ids=["semicolon", "space", "closing-bracket"],
+)
+def test_rest_timestamp_stops_at_each_terminator(detail: str) -> None:
+    assert _rest_timestamp(detail) == UNTIL
+
+
+def test_failure_rest_until_treats_empty_string_as_missing() -> None:
+    assert _failure_rest_until({"rest": {"until": ""}}) is None
+
+
+def test_failure_rest_until_keeps_a_timestamp() -> None:
+    assert _failure_rest_until({"rest": {"until": UNTIL}}) == UNTIL
