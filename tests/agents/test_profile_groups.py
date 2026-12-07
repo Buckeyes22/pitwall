@@ -37,6 +37,11 @@ class ProfileGroupsTests(unittest.TestCase):
             self.validate(groups)
         self.assertIn(message, str(caught.exception))
 
+    def assert_document_rejected(self, data: dict[str, Any], message: str) -> None:
+        with self.assertRaises(profiles.ProfilesError) as caught:
+            profiles.validate_profiles(data, registry=self.registry)
+        self.assertIn(message, str(caught.exception))
+
     def test_valid_group_is_kept(self) -> None:
         normalized = self.validate({"cheap-read": {"members": ["alpha", "beta"]}})
         self.assertEqual({"cheap-read": {"members": ["alpha", "beta"]}}, normalized["groups"])
@@ -46,6 +51,11 @@ class ProfileGroupsTests(unittest.TestCase):
             {"g": {"members": ["alpha"]}},
             "groups.g: members must list 2 to 8 unique route names",
         )
+
+    def test_eight_members_are_accepted(self) -> None:
+        members = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"]
+        normalized = self.validate({"g": {"members": members}})
+        self.assertEqual({"g": {"members": members}}, normalized["groups"])
 
     def test_nine_members_are_rejected(self) -> None:
         members = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota"]
@@ -82,6 +92,45 @@ class ProfileGroupsTests(unittest.TestCase):
         self.assert_rejected(
             {"g": {"members": ["alpha", "beta"], "note": "x"}},
             "groups.g: unknown key 'note'",
+        )
+
+    def test_groups_that_are_not_a_table_are_rejected(self) -> None:
+        data = document()
+        data["groups"] = 3
+        self.assert_document_rejected(data, "agents.profiles.groups must be a table")
+
+    def test_group_body_that_is_not_a_table_is_rejected(self) -> None:
+        self.assert_rejected({"g": 5}, "groups.g must be an object")
+
+    def test_harness_body_that_is_not_a_table_is_rejected(self) -> None:
+        # The ``{field} must be an object`` guard is shared with harness blocks;
+        # this exercises the first copy of it in the file.
+        data = document()
+        data["harnesses"] = {"opencode": 5}
+        self.assert_document_rejected(data, "harnesses.opencode must be an object")
+
+    def test_non_string_member_is_rejected(self) -> None:
+        self.assert_rejected(
+            {"g": {"members": ["alpha", 3]}},
+            "groups.g: members must list 2 to 8 unique route names",
+        )
+
+    def test_member_order_is_preserved(self) -> None:
+        members = ["beta", "alpha"]
+        normalized = self.validate({"g": {"members": members}})
+        self.assertEqual(["beta", "alpha"], normalized["groups"]["g"]["members"])
+
+    def test_member_order_survives_a_toml_round_trip(self) -> None:
+        members = ["beta", "alpha"]
+        normalized = self.validate({"g": {"members": members}})
+        parsed = profiles_toml.parse(profiles_toml.render(normalized))
+        self.assertEqual(["beta", "alpha"], parsed["groups"]["g"]["members"])
+        self.assertEqual(normalized, profiles.validate_profiles(parsed, registry=self.registry))
+
+    def test_group_name_with_at_sign_is_rejected(self) -> None:
+        self.assert_rejected(
+            {"g@x": {"members": ["alpha", "beta"]}},
+            "invalid group name 'g@x'",
         )
 
     def test_toml_round_trip_keeps_groups_between_models_and_pitwall(self) -> None:
