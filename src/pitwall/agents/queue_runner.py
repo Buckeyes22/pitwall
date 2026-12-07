@@ -826,6 +826,23 @@ def _stderr_tail(path: Any) -> str:
     return ""
 
 
+def _failure_evidence_line(failure: Mapping[str, Any] | None) -> str:
+    """The first line of a classified failure's evidence, or an empty string.
+
+    The evidence is the message the classifier matched and is already redacted
+    and length-capped in ``result.json``; the attempt's stderr tail is often
+    unrelated tool-server noise.
+    """
+
+    if failure is None:
+        return ""
+    evidence = failure.get("evidence")
+    if not isinstance(evidence, str):
+        return ""
+    lines = evidence.splitlines()
+    return lines[0].strip() if lines else ""
+
+
 def _gate_failure_summary(
     env: Mapping[str, str], repo_root: Path, task_id: str, record: Mapping[str, Any]
 ) -> str:
@@ -947,7 +964,7 @@ def _park_detail(
             if until:
                 summary += f"; rests until {until}"
             summary += "]"
-        tail = _stderr_tail(attempt.get("stderrPath"))
+        tail = _failure_evidence_line(attempt_failure) or _stderr_tail(attempt.get("stderrPath"))
         return f"{summary}: {tail}" if tail else summary
     if reason in {"merge_conflict", "base_red"}:
         merge_state = record.get("mergeState")

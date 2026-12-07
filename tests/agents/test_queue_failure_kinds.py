@@ -98,6 +98,56 @@ def test_quota_park_detail_names_kind_and_rest(tmp_path: Path) -> None:
     assert "boom: out of quota" in detail
 
 
+def test_park_detail_prefers_failure_evidence_over_stderr(tmp_path: Path) -> None:
+    stderr = tmp_path / "stderr.log"
+    stderr.write_text(
+        "2026-12-07T22:14:13Z ERROR rmcp::transport::worker: worker quit with fatal\n",
+        encoding="utf-8",
+    )
+    result = write_result(
+        tmp_path / "result.json",
+        {
+            "failure": {
+                "kind": "quota",
+                "rest": {"until": UNTIL},
+                "evidence": "429 rate limit exceeded for route codex-0123456789ab\nsecond line",
+            }
+        },
+    )
+    record = attempt_record(result, stderr=stderr)
+
+    detail = _park_detail(
+        "route_down", record, task_id="task-1", env={}, repo_root=tmp_path, failure=None
+    )
+
+    assert detail == (
+        f"attempt ended failed (exit 1) [quota; rests until {UNTIL}]: "
+        "429 rate limit exceeded for route codex-0123456789ab"
+    )
+    assert "rmcp::transport" not in detail
+
+
+@pytest.mark.parametrize("evidence", [None, ""], ids=["absent", "empty"])
+def test_park_detail_without_evidence_keeps_stderr_tail(
+    tmp_path: Path, evidence: str | None
+) -> None:
+    stderr = tmp_path / "stderr.log"
+    stderr.write_text("boom: out of quota\n", encoding="utf-8")
+    failure: dict[str, Any] = {"kind": "quota", "rest": {"until": UNTIL}}
+    if evidence is not None:
+        failure["evidence"] = evidence
+    result = write_result(tmp_path / "result.json", {"failure": failure})
+    record = attempt_record(result, stderr=stderr)
+
+    detail = _park_detail(
+        "route_down", record, task_id="task-1", env={}, repo_root=tmp_path, failure=None
+    )
+
+    assert detail == (
+        f"attempt ended failed (exit 1) [quota; rests until {UNTIL}]: boom: out of quota"
+    )
+
+
 def test_park_detail_without_rest_omits_rests_until(tmp_path: Path) -> None:
     result = write_result(tmp_path / "result.json", {"failure": {"kind": "credit"}})
     record = attempt_record(result)
@@ -242,6 +292,27 @@ def test_route_down_question_names_the_rest_timestamp(fixture: QueueFixture) -> 
     decision = open_decisions(fixture.store.read(), now=utc_now())[0]
 
     assert f"resting until {UNTIL}" in decision.question
+    assert decision.question.endswith("retry after that, or cancel?")
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        f"attempt ended failed (exit 1) [quota; rests until {UNTIL}]: some stderr text",
+        f"attempt ended failed (exit 1) [quota; rests until {UNTIL}]",
+    ],
+    ids=["stderr-tail", "bracket-directly-after-timestamp"],
+)
+def test_route_down_question_stops_at_the_closing_bracket(
+    fixture: QueueFixture, detail: str
+) -> None:
+    fixture.store.add([queue_task(title="resting task")])
+    fixture.store.edit(lambda state: park(state, "T-001", "route_down", detail=detail))
+
+    decision = open_decisions(fixture.store.read(), now=utc_now())[0]
+
+    assert f"resting until {UNTIL};" in decision.question
+    assert "]" not in decision.question
     assert decision.question.endswith("retry after that, or cancel?")
 
 

@@ -218,7 +218,11 @@ def _with_failure(recommendation: str, detail: str) -> str:
 
 
 def _rest_timestamp(park_detail: str | None) -> str | None:
-    """The timestamp after ``rests until`` in a park detail, up to ``;`` or a space."""
+    """The timestamp after ``rests until`` in a park detail, up to ``;``, ``]`` or a space.
+
+    ``_park_detail`` writes the rest as ``[quota; rests until <timestamp>]``, so
+    the closing bracket can follow the timestamp directly.
+    """
 
     if not isinstance(park_detail, str):
         return None
@@ -228,7 +232,7 @@ def _rest_timestamp(park_detail: str | None) -> str | None:
         return None
     rest = park_detail[index + len(marker) :]
     for position, character in enumerate(rest):
-        if character == ";" or character.isspace():
+        if character == ";" or character == "]" or character.isspace():
             rest = rest[:position]
             break
     return rest or None
