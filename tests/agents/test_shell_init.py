@@ -206,6 +206,25 @@ def test_pwcd_keeps_the_tool_status_and_the_directory(tmp_path: Path, shell: str
 
 
 @pytest.mark.parametrize("shell", SHELL_PARAMS)
+def test_pwcd_reports_a_failed_directory_change(tmp_path: Path, shell: str) -> None:
+    wrapper = write_wrapper(tmp_path, shell)
+    target = tmp_path / "missing-target"
+    start = tmp_path / "start"
+    start.mkdir()
+    bindir = write_stub(tmp_path, target=target)
+    tmpdir = tmp_path / "tmpdir"
+    tmpdir.mkdir()
+
+    status, pwd = parse(
+        run_shell(shell, tmp_path, shell_script(shell, wrapper, start), tmpdir, bindir)
+    )
+
+    assert status != "0"
+    assert pwd == str(start)
+    assert list(tmpdir.iterdir()) == []
+
+
+@pytest.mark.parametrize("shell", SHELL_PARAMS)
 def test_pwcd_handles_a_target_with_a_space(tmp_path: Path, shell: str) -> None:
     wrapper = write_wrapper(tmp_path, shell)
     target = tmp_path / "with space" / "target dir"
