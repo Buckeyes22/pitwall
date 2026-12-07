@@ -15,6 +15,7 @@ import pytest
 from pitwall.agents.failure import Failure
 from pitwall.agents.profiles import EndpointReference
 from pitwall.agents.rests import (
+    _UNSAFE,
     REST_EXIT,
     Rest,
     account_subjects,
@@ -25,6 +26,7 @@ from pitwall.agents.rests import (
     read_rest,
     record_failure,
     rest_path,
+    sanitize,
     subject_for,
 )
 from pitwall.agents.usage.accounts import Account
@@ -327,3 +329,159 @@ def test_module_imports_no_heavy_packages() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_credit_ladder_walks_each_rung_length(env: dict[str, str]) -> None:
+    moment = NOW
+    lengths: list[timedelta] = []
+    for _ in range(7):
+        rest = record(env, "h", Failure("credit", None, "e"), now=moment)
+        assert rest is not None
+        lengths.append(rest.until - moment)
+        moment = rest.until + timedelta(seconds=1)
+    assert lengths == [
+        timedelta(minutes=30),
+        timedelta(hours=2),
+        timedelta(hours=8),
+        timedelta(hours=24),
+        timedelta(days=3),
+        timedelta(days=7),
+        timedelta(days=7),
+    ]
+
+
+def test_rate_ladder_walks_each_rung_length(env: dict[str, str]) -> None:
+    moment = NOW
+    lengths: list[timedelta] = []
+    for _ in range(6):
+        rest = record(env, "h", Failure("rate", None, "e"), now=moment)
+        assert rest is not None
+        lengths.append(rest.until - moment)
+        moment = rest.until + timedelta(seconds=1)
+    assert lengths == [
+        timedelta(minutes=1),
+        timedelta(minutes=2),
+        timedelta(minutes=5),
+        timedelta(minutes=15),
+        timedelta(minutes=30),
+        timedelta(minutes=30),
+    ]
+
+
+def test_restricted_and_quota_defaults_differ(env: dict[str, str]) -> None:
+    restricted = record(env, "r", Failure("restricted", None, "e"), now=NOW)
+    assert restricted is not None
+    assert restricted.until == NOW + timedelta(hours=2)
+    assert restricted.until_source == "default"
+
+    quota = record(env, "q", Failure("quota", None, "e"), now=NOW)
+    assert quota is not None
+    assert quota.until == NOW + timedelta(minutes=15)
+    assert quota.until_source == "default"
+
+
+def test_active_rest_until_equal_to_now_is_ended(env: dict[str, str]) -> None:
+    write_rest(env, make_rest("h", kind="quota", until=NOW, rung=0))
+    assert active_rest(env, "h", now=NOW) is None
+    assert active_rest(env, "h", now=NOW - timedelta(seconds=1)) is not None
+
+
+def test_new_failure_never_shortens_a_rest(env: dict[str, str]) -> None:
+    first = record(env, "h", Failure("quota", NOW + timedelta(hours=10), "e"), now=NOW)
+    assert first is not None
+    assert first.until == NOW + timedelta(hours=10)
+
+    shorter = record(
+        env,
+        "h",
+        Failure("quota", NOW + timedelta(hours=1), "e"),
+        now=NOW + timedelta(minutes=1),
+    )
+    assert shorter is not None
+    assert shorter.until == NOW + timedelta(hours=10)
+    assert shorter.until_source == "reported"
+
+    longer = record(
+        env,
+        "h",
+        Failure("quota", NOW + timedelta(hours=20), "e"),
+        now=NOW + timedelta(minutes=2),
+    )
+    assert longer is not None
+    assert longer.until == NOW + timedelta(hours=20)
+    assert longer.until_source == "reported"
+
+
+def test_failures_count_same_kind_and_reset_on_kind_change(env: dict[str, str]) -> None:
+    moment = NOW
+    rest: Rest | None = None
+    for _ in range(3):
+        rest = record(env, "h", Failure("credit", None, "e"), now=moment)
+        assert rest is not None
+        moment = rest.until + timedelta(seconds=1)
+    assert rest is not None
+    assert rest.failures == 3
+
+    rest = record(env, "h", Failure("quota", None, "e"), now=moment)
+    assert rest is not None
+    assert (rest.rung, rest.failures) == (0, 1)
+
+
+def test_record_failure_prunes_old_rests(env: dict[str, str]) -> None:
+    old = record(
+        env,
+        "old",
+        Failure("quota", NOW - timedelta(days=40), "e"),
+        now=NOW - timedelta(days=41),
+    )
+    assert old is not None
+    assert rest_path(env, "old").exists()
+
+    record(env, "new", Failure("quota", None, "e"), now=NOW)
+    assert not rest_path(env, "old").exists()
+    assert rest_path(env, "new").exists()
+
+
+def test_auth_prunes_without_writing(env: dict[str, str]) -> None:
+    old = record(
+        env,
+        "old",
+        Failure("quota", NOW - timedelta(days=40), "e"),
+        now=NOW - timedelta(days=41),
+    )
+    assert old is not None
+    assert rest_path(env, "old").exists()
+
+    assert record(env, "other", Failure("auth", None, "e"), now=NOW) is None
+    assert not rest_path(env, "old").exists()
+    assert not rest_path(env, "other").exists()
+
+
+def test_opencode_without_model_is_the_harness_subject() -> None:
+    env = {"XDG_STATE_HOME": "/tmp/state"}
+    assert (
+        subject_for(harness="opencode", model=None, endpoint=None, env=env, home=HOME)
+        == "harness-opencode"
+    )
+    assert (
+        subject_for(harness="opencode", model="gpt-5", endpoint=None, env=env, home=HOME)
+        == "harness-opencode"
+    )
+
+
+def test_sanitize_keeps_allowed_characters() -> None:
+    assert sanitize("a-B_c.d") == "a-b_c.d"
+    assert sanitize("a b/c") == "a-b-c"
+    # sanitize rewrites every unsafe character to "-", so a hyphen that is itself
+    # safe looks the same in the output; check the pattern keeps it.
+    assert _UNSAFE.sub("", "a-b") == "a-b"
+
+
+@pytest.mark.parametrize("rung", [True, 1.5])
+def test_a_non_integer_rung_reads_as_no_rest(env: dict[str, str], rung: bool | float) -> None:
+    document = make_rest("h", kind="quota", until=NOW + timedelta(hours=1), rung=0).to_dict()
+    document["rung"] = rung
+    path = rest_path(env, "h")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert read_rest(env, "h") is None
