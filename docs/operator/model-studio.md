@@ -90,7 +90,7 @@ Endpoint fields (stored under `[agents.profiles.endpoints.<name>]` in `pitwall.t
 | `workspace` | workspace id for a dedicated pay-as-you-go host |
 | `protocol` | `openai` (default) or `anthropic` — selects the derived base URL path |
 | `concurrency` | explicit slot count; else derived from the tier |
-| `renewsOn` | `YYYY-MM-DD` cycle start; lockouts lift here |
+| `renewsOn` | `YYYY-MM-DD` cycle start; the default rest end when no reset time is reported |
 | `tokenPlanAutomation` | `accept` — records the automation-risk acceptance |
 | `apiKeyEnv` | environment variable holding the key (required; never the value) |
 
@@ -106,11 +106,11 @@ and takes no `effort` (the Anthropic protocol path has no effort parameter; use 
 with `endpoint_busy` and exit code `75`; slots are freed by the kernel if a dispatch process
 dies.
 
-**Local exhaustion lockout.** A Token Plan 429 whose body says the quota is exhausted writes a
-lockout and refuses dispatch until the renewal date. The lockout lives at
-`$XDG_STATE_HOME/pitwall/agents/endpoint-slots/<endpoint>/exhausted.json`
-(`~/.local/state/...` when `XDG_STATE_HOME` is unset); delete the file after the plan renews to
-lift it early. `pitwall agents profiles probe` reports the endpoint `quota-exhausted` with the renewal date.
+**Exhaustion rests the endpoint.** A Token Plan 429 whose body says the quota is exhausted writes
+a rest for `endpoint-<name>`: until the reset the harness reported, else until the cycle end from
+`renewsOn`, else one day. While it rests, dispatch exits `69`. Delete
+`$XDG_STATE_HOME/pitwall/agents/rests/endpoint-<endpoint>.json` after the plan renews to lift it
+early. `pitwall agents profiles probe` reports the endpoint `quota-exhausted` with the rest end.
 
 ## Broker setup
 

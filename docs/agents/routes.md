@@ -114,7 +114,7 @@ guide, [`docs/operator/model-studio.md`](../operator/model-studio.md); the refer
 | `workspace` | workspace id for a dedicated pay-as-you-go host |
 | `protocol` | `openai` (default) or `anthropic` — selects the derived base URL path |
 | `concurrency` | explicit per-endpoint slot count; else derived from the tier |
-| `renewsOn` | `YYYY-MM-DD` Token Plan cycle start; exhaustion lockouts lift here |
+| `renewsOn` | `YYYY-MM-DD` Token Plan cycle start; default rest end when the harness prints no reset time |
 | `tokenPlanAutomation` | `accept` — records acceptance of the Token Plan automation risk |
 
 Create one with `pitwall agents profiles add-model-studio-endpoint <name>` (flags mirror
@@ -129,9 +129,11 @@ choose. The `anthropic` protocol pairs with the opencode harness only and takes 
 
 Dispatch holds one `flock` slot per in-flight session; when all slots are busy it exits `75`
 (`endpoint_busy`), and the kernel frees slots of crashed dispatches. A Token Plan quota
-exhaustion writes a local lockout until the renewal date; `pitwall agents profiles probe` reports the endpoint
-`quota-exhausted` (with the renewal date) and `misconfigured` for key/plan/URL refusals, on top
-of the usual `reachable`/`warming`/`unauthorized`/`down`/`model-missing` states.
+exhaustion detected in the harness output writes a rest for `endpoint-<name>` until the reset
+the harness reported, else until the cycle end from `renewsOn`, else one day; while it rests
+dispatch exits `69`. `pitwall agents profiles probe` reports the endpoint `quota-exhausted`
+(with the rest end) and `misconfigured` for key/plan/URL refusals, on top of the usual
+`reachable`/`warming`/`unauthorized`/`down`/`model-missing` states.
 
 ## Harness defaults
 

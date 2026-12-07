@@ -12,7 +12,7 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
 
 import contextlib
+
+from pitwall.providers.model_studio import catalog as model_studio
 
 from . import rests
 from .caller import SESSION_ENV, Caller, resolve_caller
@@ -47,6 +49,7 @@ from .hooks import HookRunner
 from .mailbox import DEFAULT_MAX_ASKS, MAX_DEADLINE_S, derive_deadline_s
 from .pids import process_identity
 from .process import ProcessResult, run_process
+from .profiles import resolved_endpoint
 from .result import validate_result
 from .run_store import (
     MANAGED_LAUNCH_ENV,
@@ -1605,6 +1608,7 @@ class _LegacyDispatch:
                 dispatch_id=self.dispatch_id,
                 harness=self.harness_id,
                 route=self.route.name if self.route is not None else None,
+                quota_default=self._quota_default(now) if failure.kind == "quota" else None,
             )
         except (OSError, ValueError) as exc:
             print(
@@ -1620,6 +1624,20 @@ class _LegacyDispatch:
             "failoverSafe": self._failover_safe(failure.kind),
             "rest": _rest_member(rest) if rest is not None else None,
         }
+
+    def _quota_default(self, now: datetime) -> datetime | None:
+        """The default rest end for a Token Plan quota failure: the cycle end, else one day."""
+        if self.route is None:
+            return None
+        endpoint = resolved_endpoint(self.route.entry)
+        if endpoint is None or endpoint.get("kind") != model_studio.KIND:
+            return None
+        if not model_studio.is_token_plan(str(endpoint["plan"])):
+            return None
+        renews_on = endpoint.get("renewsOn")
+        if renews_on:
+            return model_studio.credits_window(str(renews_on), now)[1]
+        return now + timedelta(days=1)
 
     def _failover_safe(self, kind: str) -> bool:
         """Whether another account can take this attempt over without losing any work."""

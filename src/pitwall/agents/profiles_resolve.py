@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -57,7 +57,6 @@ from .profiles import (
 from .registry import RegistryError, load_registry
 from .run_store import (
     ensure_private_directory,
-    find_run,
     state_root,
 )
 
@@ -576,15 +575,7 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
             resolved.harness, list(resolved.argv), environ=child_env, route=resolved
         )
     endpoint_name, ms_endpoint = model_studio_target
-    locked_until = endpoints.read_lockout(env, endpoint_name, now=datetime.now(UTC))
-    if locked_until is not None:
-        print(
-            f"route-shim: credits_exhausted: endpoint {endpoint_name!r} is locked until {locked_until}",
-            file=sys.stderr,
-        )
-        _emit_sentinel(endpoints.EX_TEMPFAIL, leading_newline=False)
-        return endpoints.EX_TEMPFAIL
-    dispatch_id = child_env.setdefault("PITWALL_AGENTS_DISPATCH_ID", str(uuid.uuid4()))
+    child_env.setdefault("PITWALL_AGENTS_DISPATCH_ID", str(uuid.uuid4()))
     capacity = int(ms_endpoint.get("concurrency") or 1_000_000)
     try:
         wait_seconds = float(env.get("PITWALL_AGENTS_TIMEOUT_SECS", "1140"))
@@ -599,22 +590,4 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         print(f"route-shim: {exc}", file=sys.stderr)
         _emit_sentinel(endpoints.EX_TEMPFAIL, leading_newline=False)
         return endpoints.EX_TEMPFAIL
-    if code != 0 and model_studio.is_token_plan(str(ms_endpoint["plan"])):
-        try:
-            exhausted = endpoints.output_reports_exhaustion(find_run(env, dispatch_id))
-        except FileNotFoundError:
-            exhausted = False
-        if exhausted:
-            now = datetime.now(UTC)
-            renews_on = ms_endpoint.get("renewsOn")
-            until = (
-                model_studio.credits_window(str(renews_on), now)[1]
-                if renews_on
-                else now + timedelta(days=1)
-            )
-            endpoints.write_lockout(env, endpoint_name, until)
-            print(
-                f"route-shim: credits_exhausted: endpoint {endpoint_name!r} locked until {until.isoformat()}",
-                file=sys.stderr,
-            )
     return code

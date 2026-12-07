@@ -9,7 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
-from pitwall.agents import endpoints, profiles, profiles_probe
+from pitwall.agents import profiles, profiles_probe, rests
+from pitwall.agents.failure import Failure
 from pitwall.providers.model_studio import catalog as model_studio
 from pitwall.providers.model_studio import openapi as model_studio_openapi
 from tests.agents.http_test_support import (
@@ -123,8 +124,16 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual("misconfigured", result.status)
         self.assertIn("key_plan_mismatch", result.detail)
 
-    def test_local_lockout_reports_quota_exhausted(self) -> None:
-        endpoints.write_lockout(self.env, "ms", NOW + timedelta(days=2))
+    def test_local_rest_reports_quota_exhausted(self) -> None:
+        rests.record_failure(
+            self.env,
+            rests.sanitize("endpoint-ms"),
+            Failure("quota", NOW + timedelta(days=2), "Credits exhausted"),
+            now=NOW,
+            dispatch_id="d",
+            harness="opencode",
+            route="flash",
+        )
         with LoopbackServer(
             {
                 "/compatible-mode/v1/models": (

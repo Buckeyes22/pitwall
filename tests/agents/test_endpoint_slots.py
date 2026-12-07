@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pitwall.agents import endpoints as slots
@@ -62,25 +61,6 @@ class SlotTests(unittest.TestCase):
                 holder.wait(timeout=HANG_GUARD_SECS)
             if holder.stdout is not None:
                 holder.stdout.close()
-
-    def test_lockout_round_trip(self) -> None:
-        now = datetime(2026, 9, 26, tzinfo=UTC)
-        self.assertIsNone(slots.read_lockout(self.env, "ms", now=now))
-        slots.write_lockout(self.env, "ms", now + timedelta(days=3))
-        self.assertEqual("2026-09-29T00:00:00+00:00", slots.read_lockout(self.env, "ms", now=now))
-        self.assertIsNone(slots.read_lockout(self.env, "ms", now=now + timedelta(days=4)))
-
-    def test_exhaustion_is_detected_in_run_output(self) -> None:
-        run = Path(self.tmp.name) / "run"
-        run.mkdir()
-        (run / "stdout.log").write_text("ok\n", encoding="utf-8")
-        (run / "stderr.log").write_text(
-            "Error: 429 insufficient_quota: Your token-plan quota has been exhausted.\n",
-            encoding="utf-8",
-        )
-        self.assertTrue(slots.output_reports_exhaustion(run))
-        (run / "stderr.log").write_text("", encoding="utf-8")
-        self.assertFalse(slots.output_reports_exhaustion(run))
 
 
 if __name__ == "__main__":
