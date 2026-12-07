@@ -203,6 +203,27 @@ class AccountDiscoveryTests(unittest.TestCase):
             [account.plan for account in self.discover(self.config({}))],
         )
 
+    def test_deepseek_is_found_from_the_opencode_store_entry_named_deepseek(self) -> None:
+        store = self.home / ".local" / "share" / "opencode"
+        store.mkdir(parents=True)
+        (store / "auth.json").write_text(
+            json.dumps({"opencode-go": {"type": "api", "key": "k1"}}),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            [],
+            [
+                account.plan
+                for account in self.discover(self.config({}))
+                if account.plan == "deepseek"
+            ],
+        )
+        (store / "auth.json").write_text(
+            json.dumps({"deepseek": {"type": "api", "key": "ds-key"}}),  # pragma: allowlist secret
+            encoding="utf-8",
+        )
+        self.assertEqual(["deepseek"], [account.plan for account in self.discover(self.config({}))])
+
     def test_deepseek_is_found_only_with_its_key(self) -> None:
         self.assertEqual([], self.discover(self.config({})))
         self.env["DEEPSEEK_API_KEY"] = "ds-key"  # pragma: allowlist secret

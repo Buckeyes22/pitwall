@@ -124,6 +124,10 @@ class PaceTests(unittest.TestCase):
         window = rows.Window("7d", 60, "2026-10-02T00:00:00Z")  # NOW + 3.5 days
         self.assertEqual(10.0, rows.pace(window, NOW))
 
+    def test_a_fractional_lead_keeps_one_decimal(self) -> None:
+        window = rows.Window("5h", 62.34, "2026-09-28T14:30:00Z")  # NOW + 2.5h, half elapsed
+        self.assertEqual(12.3, rows.pace(window, NOW))
+
     def test_an_unknown_window_has_no_pace(self) -> None:
         self.assertIsNone(rows.pace(rows.Window("1h", 50, "2026-09-28T13:00:00Z"), NOW))
 
