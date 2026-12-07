@@ -490,10 +490,18 @@ class AgentProfilesSettings(_StrictBase):
     pitwall: dict[str, Any] | None = None
 
 
+class AgentsQueueSettings(_StrictBase):
+    """``[agents.queue]``: user-level defaults layered under the queue's own config."""
+
+    push: dict[str, Any] = Field(default_factory=dict)
+    concurrency: dict[str, Any] = Field(default_factory=dict)
+
+
 class AgentsSettings(_StrictBase):
     """``[agents]``: everything Agent Routing used to keep in its own config."""
 
     profiles: AgentProfilesSettings = Field(default_factory=AgentProfilesSettings)
+    queue: AgentsQueueSettings = Field(default_factory=AgentsQueueSettings)
 
 
 def agents_settings_from_toml(raw: Mapping[str, Any]) -> AgentsSettings:

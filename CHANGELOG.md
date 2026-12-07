@@ -9,6 +9,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Queue configuration can now be shared through a committed `.pitwall/queue.json`:
+  `pitwall agents queue config status` reports drift and `queue config sync`
+  applies the file, but a change to the gate commands is skipped with a
+  `--trust` hint and a non-zero exit instead of running new commands by itself.
+  A `[agents.queue]` table in `pitwall.toml` supplies user defaults under the
+  queue's private configuration, `queue show --json` reports where each push and
+  concurrency value came from in `configSources`, and `queue show` points at
+  `config status` when the committed file differs. `pitwall agents runs show`,
+  `diff`, `apply` and `discard` take their id from a `pitwall-agents/<id>`
+  branch when none is given, and an ambiguous run prefix lists its matches
+  instead of guessing. `pitwall agents runs path [--cd]` prints a run's worktree
+  path and can write it for a shell to follow, `pitwall agents shell-init` adds
+  the `pwcd <id>` wrapper, and `pitwall agents completion` generates bash, zsh or
+  fish completion from the live parser. See `docs/agents/queue.md` and
+  `docs/agents/delivery.md`.
+
+- The project queue now records what it does as lifecycle events — `task.delivered`,
+  `task.gated`, `task.merged`, `task.parked` and `queue.base_red` — in the queue
+  directory's `events.jsonl`, and offers each to the hooks in `hooks.json`, so a
+  notify command can react to a parked or merged task without polling; `runs land`
+  records `land.completed` or `land.refused` the same way. `pitwall agents runs
+  list --json` prints the runs as one array with workspace, branch, merged and
+  corrupt fields, `pitwall agents queue show` opens with one line naming the base,
+  integration tip, merged-but-unlanded count, upstream position and base health,
+  and `runs merge --verbose` and `runs land --verbose` echo each git command to
+  stderr. See `docs/agents/lifecycle-hooks.md` and `docs/agents/queue.md`.
+
+- `pitwall agents worktrees list [--json]` shows every dispatch, integration and
+  foreign worktree with its run state, task, branch, path, changed count and
+  whether its delivery is merged; `pitwall agents worktrees prune [--dry-run]
+  [--force]` removes the ones Pitwall owns that have finished, are clean and are
+  merged, and never touches foreign worktrees or unmerged deliveries. A
+  `runs land` that moves the base now frees the finished task worktrees the same
+  way and names each removed or kept one in its output. See
+  `docs/agents/delivery.md`.
+
+- The per-repository project queue keeps a persistent list of dependent tasks,
+  runs ready ones through the existing scheduler and verified-delivery path, and
+  parks what needs an operator decision. `pitwall agents queue` adds, shows and
+  edits tasks, starts the foreground runner, blocks in `wait`, explains and
+  answers parked work, and reports an away summary and a local read-only push
+  verdict. See `docs/agents/queue.md`.
+
+- `pitwall agents queue checks` reads the repository's files and runs nothing: it reports
+  the checks the files show and the ones that look missing, each with a priority and one next
+  step, writes `checks-report.json` when a queue exists, and proposes gate commands that
+  `--apply` writes only after confirmation. `checks show`, `plan`, `dismiss`, `restore`,
+  `off` and `on` act on one suggestion, and `queue show` warns on stderr while an important
+  suggestion is open. See `docs/agents/queue.md`.
+
+- `pitwall agents queue inspection` forces a scan for repeated gate failures and lists the
+  open ones with the proposals a scan added; `inspection snooze` holds one proposal for a
+  while. `pitwall agents queue guards` lists the tracked guard registry with measures
+  computed from the gate-run log, and `guards retire` retires an entry without deleting it.
+  A scan adds `proposed` tasks with source `inspection` that run only after `queue approve`,
+  and a guard that did not hold is an important `queue checks` item. See
+  `docs/agents/queue.md`.
+
+- `pitwall agents queue board` serves a local page for the queue on 127.0.0.1 with five
+  views (Board, Graph, Decisions, Checks, Since you left) and buttons that call the same
+  functions as the commands. It runs in the foreground, uses a random per-start key sent in
+  an `X-Board-Key` header, and is not for exposure beyond the machine. See
+  `docs/agents/queue.md`.
+
 - GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
   prompting guidance. Both routes accept low through max plus Codex's ultra setting and
   reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability
@@ -45,6 +109,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (it was `muse-spark-1.3`). The Claude routing
   skill gains a Muse Code section.
 
+- Workflow tasks can opt into verified delivery: after the executor exits, the runtime commits
+  the isolated worktree (tracked, untracked, renamed, deleted, and binary files, with ignored files
+  kept out) and runs the configured `quick` gate commands on that exact commit. A task with no
+  changes records nothing delivered and runs no gates. See `docs/agents/delivery.md`.
+
+- Gate runs write commit-bound evidence under the private state root: `quick`, `full`, and
+  `merge-tip` entries bind to the commit sha and gate-configuration hash, the newest entry for a
+  sha and kind decides, and the capped store is guarded against a command rewriting it mid-run. An
+  uncapped gate-run log keeps the signature and paths; a corrupt store stops with its path instead
+  of being repaired. Executors also receive a push guard that points `core.hooksPath` at a
+  queue-owned `pre-push` hook; it is a guard against mistakes, not a security boundary.
+
+- A red gate starts bounded fix rounds. Each round is a new dispatch that adopts the task's
+  existing worktree and branch, receives the failing command's output, uses the task route or an
+  optional stronger `fixRoute`, and ends in a new delivery commit and gate run. Exhausted rounds end
+  `verification_failed` and block dependents.
+
+- A task with `merge` is merged serially onto `pitwall-queue/<id>`, an integration branch created
+  from a base commit pinned at run start. Every merge requires green delivery evidence for the
+  current gate configuration, uses `--no-ff`, gates the new tip, and marks the task merged only when
+  the integration tip contains its delivery commit. Per-task merge state makes `runs merge --resume`
+  continue an interrupted merge without a second merge commit.
+
+- `pitwall agents runs deliver`, `runs merge`, `runs land`, and `runs evidence` expose the delivery
+  steps on a single run. `land` is the only step that fast-forwards the base branch; a moved base is
+  merged into the integration branch and gated first, and a red base blocks further merges until it
+  is repaired. Nothing in the runtime pushes.
+
+- Workflow task definitions gain optional `gates`, `merge`, `fixRoute`, and `maxFixRounds` keys plus
+  `defaults.gates` and `defaults.maxFixRounds`. Tasks with `gates` or `merge` fold their `verify`
+  commands into the gate commands; documents without the keys validate and behave exactly as today,
+  and no existing state changes meaning.
+
 ### Changed
 
 - Unflagged shims enable ask support only while the launching Claude session has a fresh monitor
@@ -72,6 +169,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   listing them; the `agy` sandbox default no longer cites the Antigravity app's preset table.
 
 ### Fixed
+
+- `pitwall agents runs merge` and `pitwall agents runs land` print the outcome
+  detail after the unchanged `status=` line (on stdout when the command exits 0,
+  on stderr otherwise) and take `--json`, which prints one object with the
+  status, the sha and the detail. Both merge commits now pass `--no-verify`, so a
+  maintainer's `commit-msg` or `pre-merge-commit` hook cannot block the queue,
+  and a merge that fails with no conflicted paths is reported as `refused` with
+  git's reason instead of `conflict`. `runs land` lands onto the base branch the
+  queue recorded in `run.json` when it first ran and refuses from any other
+  checkout; `queue push-check` counts against that branch too. A bisect, or a
+  multi-commit cherry-pick or revert, now counts as an operation in progress and
+  is named in the refusal, and `runs cleanup --help` says a run whose worktree
+  still exists is kept (use `runs discard`). See `docs/agents/delivery.md` and
+  `docs/agents/queue.md`.
+
+- A stale merge state can now be discarded with `pitwall agents runs merge
+  <dispatch-id> --abort` (mutually exclusive with `--resume`). It prints
+  `status=removed`, `status=none` when there was no state, or `status=refused`
+  with the reason, and removes the state only when the integration worktree has
+  no merge, rebase, cherry-pick, revert, sequencer or bisect in progress and its
+  tip still matches the tip the state recorded; a state that does not parse is
+  refused with its path. `runs land` now refuses when the base branch is behind
+  or has diverged from its upstream tracking ref as of the last fetch, naming the
+  commits and telling you to pull or rebase first; nothing is fetched and there
+  is no override, while a base that is only ahead or has no upstream lands as
+  before. The first time a queue pins its base, a base that is already behind
+  prints one warning line and the run continues. A `--routing-base` value that
+  starts with `-` is rejected as a usage error instead of reaching git as an
+  option.
 
 - Locked dnspython 2.9.2 and OpenTelemetry API/SDK 1.45.2 close CVE-2026-128089 and
   CVE-2026-126360. The dependency audit and SBOM include the patched versions.

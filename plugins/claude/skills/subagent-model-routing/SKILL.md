@@ -896,6 +896,17 @@ Dispatched CLIs may expose MCP tools the user configured.
 Treat those tools as additive grounding, not a guaranteed dependency.
 Keep pong probes tool-free.
 
+## Project queue
+
+For repository work with several dependent tasks, use the persistent queue instead of one-off dispatches.
+
+- Add tasks from a JSON file: `pitwall agents queue add --file tasks.json`.
+- Start the queue runner as a background job: `pitwall agents queue run`.
+- Block until the queue needs a decision or is idle: `pitwall agents queue wait`.
+- Inspect why a task is waiting with `pitwall agents queue explain <id>`.
+- Answer open decisions with `pitwall agents queue decide` when present (a later task adds it).
+- Keep the queue directory on one machine; a queue shared across machines is unsupported.
+
 ## Asking and steering through the orchestrator channel
 
 The `pitwall-asks` monitor runs `pitwall agents inbox --watch` in each interactive Claude Code

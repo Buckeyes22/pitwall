@@ -58,10 +58,13 @@ from .run_store import (
 )
 from .token_usage import TokenUsage
 from .workspace import (
+    OwnershipError,
     UsageConfigurationError,
     WorkspaceError,
     WorkspaceRequest,
+    adopt_worktree,
     capture_changes,
+    load_worktree_metadata,
     prepare_isolated_worktree,
     resolve_workspace,
 )
@@ -212,6 +215,7 @@ class RoutingOptions:
     workspace: str = "shared"
     task_mode: str | None = None
     base: str | None = None
+    adopt: str | None = None
     ask_support: bool | None = None
     max_asks: int | None = None
 
@@ -272,6 +276,7 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             ("--routing-workspace", "workspace", {"shared", "isolated", "auto"}),
             ("--routing-task-mode", "task_mode", {"read", "write"}),
             ("--routing-base", "base", None),
+            ("--routing-adopt", "adopt", None),
             ("--routing-max-asks", "max_asks", None),
         ):
             if argument == flag:
@@ -289,6 +294,10 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             if field == "max_asks":
                 setattr(options, field, parse_max_asks(value, source=flag))
                 break
+            if flag == "--routing-base" and value.startswith("-"):
+                raise UsageError(
+                    f"--routing-base must be a commit or ref, not an option (got {value!r})"
+                )
             if not value or (choices is not None and value not in choices):
                 expected = "|".join(sorted(choices)) if choices else "COMMIT"
                 raise UsageError(f"{flag} expects {expected}")
@@ -303,7 +312,7 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
         index += 1
     try:
         options.workspace = resolve_workspace(
-            WorkspaceRequest(options.workspace, options.task_mode)
+            WorkspaceRequest(options.workspace, options.task_mode, options.adopt)
         )
     except UsageConfigurationError as exc:
         raise UsageError(str(exc)) from exc
@@ -1198,12 +1207,34 @@ class _LegacyDispatch:
         }
         try:
             if routing.workspace == "isolated":
-                self.worktree_metadata = prepare_isolated_worktree(
-                    env,
-                    self.dispatch_id,
-                    Path.cwd(),
-                    base_ref=routing.base,
-                )
+                if routing.adopt:
+                    # A fix round continues the task's worktree instead of
+                    # creating one, so the branch name stays the first
+                    # dispatch's.
+                    self.worktree_metadata = adopt_worktree(
+                        env,
+                        from_dispatch_id=routing.adopt,
+                        to_dispatch_id=self.dispatch_id,
+                    )
+                elif self.resume_mode:
+                    # A resumed run keeps the workspace its earlier attempt
+                    # prepared, including one it adopted.
+                    try:
+                        self.worktree_metadata = load_worktree_metadata(env, self.dispatch_id)
+                    except OwnershipError:
+                        self.worktree_metadata = prepare_isolated_worktree(
+                            env,
+                            self.dispatch_id,
+                            Path.cwd(),
+                            base_ref=routing.base,
+                        )
+                else:
+                    self.worktree_metadata = prepare_isolated_worktree(
+                        env,
+                        self.dispatch_id,
+                        Path.cwd(),
+                        base_ref=routing.base,
+                    )
                 self.workspace_path = Path(self.worktree_metadata.path)
                 self.workspace_result = {
                     "mode": "isolated",

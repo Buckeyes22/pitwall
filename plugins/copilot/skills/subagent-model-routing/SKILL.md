@@ -168,6 +168,17 @@ a `503` in child output, run `pitwall agents profiles probe <name>` and report t
 result and the refusal code; never silently reroute. Manual refresh and serve
 commands remain the fallback. See `docs/agents/pitwall.md`.
 
+## Project queue
+
+For repository work with several dependent tasks, use the persistent queue instead of one-off dispatches.
+
+- Add tasks from a JSON file: `pitwall agents queue add --file tasks.json`.
+- Start the queue runner as a background job: `pitwall agents queue run`.
+- Block until the queue needs a decision or is idle: `pitwall agents queue wait`.
+- Inspect why a task is waiting with `pitwall agents queue explain <id>`.
+- Answer open decisions with `pitwall agents queue decide` when present (a later task adds it).
+- Keep the queue directory on one machine; a queue shared across machines is unsupported.
+
 ## Asking and steering through the orchestrator channel
 
 A dispatched model can ask you a blocking question mid-task instead of guessing. For routed work,

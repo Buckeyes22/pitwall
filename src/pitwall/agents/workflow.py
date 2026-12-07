@@ -17,8 +17,14 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Never
 
+from .gate_config import (
+    DEFAULT_TIMEOUT_SECONDS,
+    GateConfig,
+    GateConfigError,
+    parse_gate_config,
+)
 from .harnesses import get_adapter
 
 
@@ -34,9 +40,13 @@ _WORKSPACES = {"shared", "isolated", "auto"}
 _MODES = {"read", "write"}
 _FAILURE_POLICIES = {"fail-fast", "continue"}
 _ROUTE_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,63}$")
+_MERGE_WORKSPACES = {"isolated", "auto"}
+_DELIVERY_TASK_KEYS = {"gates", "merge", "fixRoute", "maxFixRounds"}
+_DELIVERY_DEFAULTS_KEYS = {"gates", "maxFixRounds"}
+DEFAULT_MAX_FIX_ROUNDS = 3
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> Never:
     raise WorkflowError(message)
 
 
@@ -153,42 +163,44 @@ def _validate_prompt(prompt: Any, task_name: str, workflow_dir: Path) -> dict[st
 
 
 def _normalize_route(
-    route: Mapping[str, Any],
+    route: Any,
     *,
     task_name: str,
     registry_harnesses: Mapping[str, Any],
     native_harnesses: set[str],
     host: str,
     warnings: list[str],
+    field: str | None = None,
 ) -> dict[str, Any]:
+    prefix = field if field is not None else f"tasks.{task_name}.route"
     if not isinstance(route, Mapping):
-        _fail(f"tasks.{task_name}.route must be an object")
-    _require_keys(route, f"tasks.{task_name}.route", {"name", "provider", "model", "effort"})
+        _fail(f"{prefix} must be an object")
+    _require_keys(route, prefix, {"name", "provider", "model", "effort"})
 
     route_name = route.get("name")
     if route_name is not None and (
         not isinstance(route_name, str) or _ROUTE_NAME_PATTERN.fullmatch(route_name) is None
     ):
-        _fail(f"tasks.{task_name}.route.name must match [A-Za-z][A-Za-z0-9._-]{{0,63}}")
+        _fail(f"{prefix}.name must match [A-Za-z][A-Za-z0-9._-]{{0,63}}")
 
     harness = route.get("provider")
     if not isinstance(harness, str) or not harness:
-        _fail(f"tasks.{task_name}.route.harness must be a non-empty string")
+        _fail(f"{prefix}.harness must be a non-empty string")
     assert isinstance(harness, str)
     if harness not in registry_harnesses:
-        _fail(f"tasks.{task_name}.route.harness {harness!r} is not a registered harness")
+        _fail(f"{prefix}.harness {harness!r} is not a registered harness")
     if harness in native_harnesses:
         _fail(
-            f"tasks.{task_name}.route.harness {harness!r} is native to host {host!r}; "
+            f"{prefix}.harness {harness!r} is native to host {host!r}; "
             "keep that work native to the host"
         )
     try:
         adapter = get_adapter(harness)
     except ValueError:
-        _fail(f"tasks.{task_name}.route.harness {harness!r} has no harness adapter")
+        _fail(f"{prefix}.harness {harness!r} has no harness adapter")
     model = route.get("model")
     if not isinstance(model, str) or not model:
-        _fail(f"tasks.{task_name}.route.model must be a non-empty string")
+        _fail(f"{prefix}.model must be a non-empty string")
     assert isinstance(model, str)
 
     harness_def = registry_harnesses.get(harness, {})
@@ -199,36 +211,29 @@ def _normalize_route(
         else False
     )
     if not found and adapter.model_bound:
-        _fail(
-            f"tasks.{task_name}.route.model {model!r} is not a model of model-bound "
-            f"harness {harness!r}"
-        )
+        _fail(f"{prefix}.model {model!r} is not a model of model-bound harness {harness!r}")
     if not found:
         if allow_unknown:
             warnings.append(
-                f"tasks.{task_name}.route.model {model!r} is not declared by harness {harness!r}; "
+                f"{prefix}.model {model!r} is not declared by harness {harness!r}; "
                 "passing through because allowUnknownModels is true"
             )
         else:
-            _fail(
-                f"tasks.{task_name}.route.model {model!r} is not a known model of harness {harness!r}"
-            )
+            _fail(f"{prefix}.model {model!r} is not a known model of harness {harness!r}")
 
     effort = route.get("effort")
     if effort is not None:
         if not isinstance(effort, str) or not effort:
-            _fail(f"tasks.{task_name}.route.effort must be a non-empty string")
+            _fail(f"{prefix}.effort must be a non-empty string")
         if adapter.supported_efforts is None:
             _fail(
-                f"tasks.{task_name}.route.effort {effort!r} is not supported: "
+                f"{prefix}.effort {effort!r} is not supported: "
                 f"harness {harness!r} has no effort control"
             )
         effort_def = harness_def.get("effort") if isinstance(harness_def, Mapping) else None
         allowed = list(effort_def.get("values", [])) if isinstance(effort_def, Mapping) else []
         if effort not in allowed:
-            _fail(
-                f"tasks.{task_name}.route.effort {effort!r} is not allowed for harness {harness!r}"
-            )
+            _fail(f"{prefix}.effort {effort!r} is not allowed for harness {harness!r}")
         if found and isinstance(harness_def, Mapping):
             models = harness_def.get("models")
             if isinstance(models, Mapping):
@@ -237,7 +242,7 @@ def _normalize_route(
                     model_effort = entry.get("effortValues") or []
                     if model_effort and effort not in model_effort:
                         _fail(
-                            f"tasks.{task_name}.route.effort {effort!r} is not allowed for "
+                            f"{prefix}.effort {effort!r} is not allowed for "
                             f"model {canonical_model!r} of harness {harness!r}"
                         )
 
@@ -280,22 +285,85 @@ def _normalize_retry(retry: Any, task_name: str) -> dict[str, Any]:
     return {"maxAttempts": max_attempts, "backoffSeconds": backoff, "on": normalized_on}
 
 
-def _normalize_verify(verify: Any, task_name: str) -> list[list[str]]:
-    if verify is None:
+def _normalize_argv_commands(value: Any, field: str) -> list[list[str]]:
+    """Validate a list of non-empty argv arrays."""
+
+    if value is None:
         return []
-    if not isinstance(verify, list):
-        _fail(f"tasks.{task_name}.verify must be a list")
+    if not isinstance(value, list):
+        _fail(f"{field} must be a list")
     normalized: list[list[str]] = []
-    for index, command in enumerate(verify):
+    for index, command in enumerate(value):
         if not isinstance(command, list) or not command:
-            _fail(f"tasks.{task_name}.verify[{index}] must be a non-empty array of strings")
+            _fail(f"{field}[{index}] must be a non-empty array of strings")
         argv: list[str] = []
         for arg_index, arg in enumerate(command):
             if not isinstance(arg, str) or not arg:
-                _fail(f"tasks.{task_name}.verify[{index}][{arg_index}] must be a non-empty string")
+                _fail(f"{field}[{index}][{arg_index}] must be a non-empty string")
             argv.append(arg)
         normalized.append(argv)
     return normalized
+
+
+def _normalize_verify(verify: Any, task_name: str) -> list[list[str]]:
+    return _normalize_argv_commands(verify, f"tasks.{task_name}.verify")
+
+
+def _normalize_max_fix_rounds(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        _fail(f"{field} must be a non-negative integer")
+    return int(value)
+
+
+def _gate_config_payload(config: GateConfig, timeout_seconds: float) -> dict[str, Any]:
+    """Return the JSON form of a gate snapshot for the normalized workflow."""
+
+    return {
+        "quick": [list(command.argv) for command in config.quick],
+        "full": [list(command.argv) for command in config.full],
+        "setup": [list(command.argv) for command in config.setup],
+        "slots": config.slots,
+        "baseGate": config.base_gate,
+        "timeoutSeconds": timeout_seconds,
+    }
+
+
+def _gate_timeout_seconds(raw_value: Any) -> float:
+    """Return the validated gate timeout for the normalized payload.
+
+    ``parse_gate_config`` has already validated ``raw_value`` by the time this
+    runs, so the configured value is safe to read directly. A document without
+    ``gates`` or without ``timeoutSeconds`` uses the runtime default.
+    """
+
+    if isinstance(raw_value, Mapping) and "timeoutSeconds" in raw_value:
+        return float(raw_value["timeoutSeconds"])
+    return DEFAULT_TIMEOUT_SECONDS
+
+
+def _parse_workflow_gates(value: Any, field: str) -> GateConfig:
+    try:
+        return parse_gate_config(value)
+    except GateConfigError as exc:
+        _fail(f"{field}: {exc}")
+
+
+def _document_uses_delivery_keys(data: Mapping[str, Any]) -> bool:
+    """Report whether the document opts into gate/merge/route/round keys.
+
+    Documents that use none of the new keys keep today's normalized output
+    byte for byte, so their ``workflow_digest`` does not change.
+    """
+
+    raw_defaults = data.get("defaults")
+    if isinstance(raw_defaults, Mapping) and _DELIVERY_DEFAULTS_KEYS & set(raw_defaults):
+        return True
+    raw_tasks = data.get("tasks")
+    if isinstance(raw_tasks, Mapping):
+        for task_def in raw_tasks.values():
+            if isinstance(task_def, Mapping) and _DELIVERY_TASK_KEYS & set(task_def):
+                return True
+    return False
 
 
 def _normalize_context_from(
@@ -338,6 +406,8 @@ def _normalize_task(
     task_def: Any,
     *,
     defaults: Mapping[str, Any],
+    default_gates: GateConfig,
+    delivery_mode: bool,
     workflow_dir: Path,
     registry_harnesses: Mapping[str, Any],
     native_harnesses: set[str],
@@ -362,6 +432,10 @@ def _normalize_task(
             "verify",
             "askSupport",
             "maxAsks",
+            "gates",
+            "merge",
+            "fixRoute",
+            "maxFixRounds",
         },
     )
 
@@ -438,6 +512,46 @@ def _normalize_task(
     retry = _normalize_retry(task_def.get("retry"), task_name)
     verify = _normalize_verify(task_def.get("verify"), task_name)
 
+    merge = task_def.get("merge", False)
+    if not isinstance(merge, bool):
+        _fail(f"tasks.{task_name}.merge must be a boolean")
+    gates = _normalize_argv_commands(task_def.get("gates"), f"tasks.{task_name}.gates")
+    gates_declared = "gates" in task_def
+    if merge or gates_declared:
+        gates = gates + verify
+        verify = []
+
+    raw_fix_route = task_def.get("fixRoute")
+    fix_route: dict[str, Any] | None = None
+    if raw_fix_route is not None:
+        fix_route = _normalize_route(
+            raw_fix_route,
+            task_name=task_name,
+            registry_harnesses=registry_harnesses,
+            native_harnesses=native_harnesses,
+            host=host,
+            warnings=warnings,
+            field=f"tasks.{task_name}.fixRoute",
+        )
+
+    if "maxFixRounds" in task_def:
+        max_fix_rounds = _normalize_max_fix_rounds(
+            task_def["maxFixRounds"], f"tasks.{task_name}.maxFixRounds"
+        )
+    else:
+        max_fix_rounds = defaults.get("maxFixRounds", DEFAULT_MAX_FIX_ROUNDS)
+
+    if merge:
+        if mode != "write":
+            _fail(f"tasks.{task_name}.merge requires mode 'write'")
+        if workspace not in _MERGE_WORKSPACES:
+            _fail(f"tasks.{task_name}.merge requires workspace 'isolated' or 'auto'")
+        if not default_gates.quick and not gates:
+            _fail(
+                f"tasks.{task_name}.merge requires gate commands in workflow.defaults.gates "
+                f"or tasks.{task_name}.gates"
+            )
+
     normalized_task = {
         "route": route,
         "mode": mode,
@@ -449,6 +563,11 @@ def _normalize_task(
         "retry": retry,
         "verify": verify,
     }
+    if delivery_mode:
+        normalized_task["gates"] = gates
+        normalized_task["merge"] = merge
+        normalized_task["fixRoute"] = fix_route
+        normalized_task["maxFixRounds"] = max_fix_rounds
     # Decision 15: channel keys appear in the normalized task only when set.
     effective_ask_support = ask_support if ask_support is not None else defaults.get("askSupport")
     if effective_ask_support:
@@ -458,15 +577,23 @@ def _normalize_task(
     return normalized_task
 
 
-def _normalize_defaults(raw_defaults: Any, registry_harnesses: Mapping[str, Any]) -> dict[str, Any]:
+def _normalize_defaults(
+    raw_defaults: Any,
+    registry_harnesses: Mapping[str, Any],
+    *,
+    delivery_mode: bool,
+) -> tuple[dict[str, Any], GateConfig]:
     if raw_defaults is None:
-        return {
-            "maxConcurrency": 2,
-            "providerConcurrency": {},
-            "timeoutSeconds": 1140,
-            "workspace": "auto",
-            "failurePolicy": "fail-fast",
-        }
+        return (
+            {
+                "maxConcurrency": 2,
+                "providerConcurrency": {},
+                "timeoutSeconds": 1140,
+                "workspace": "auto",
+                "failurePolicy": "fail-fast",
+            },
+            GateConfig(quick=(), full=(), setup=()),
+        )
     if not isinstance(raw_defaults, Mapping):
         _fail("workflow.defaults must be an object")
     _require_keys(
@@ -480,6 +607,8 @@ def _normalize_defaults(raw_defaults: Any, registry_harnesses: Mapping[str, Any]
             "failurePolicy",
             "askSupport",
             "autoAnswer",
+            "gates",
+            "maxFixRounds",
         },
     )
 
@@ -547,6 +676,14 @@ def _normalize_defaults(raw_defaults: Any, registry_harnesses: Mapping[str, Any]
             _fail("workflow.defaults.autoAnswer.timeoutSeconds must be a number 1..120")
         normalized_auto_answer = {"route": route_name, "timeoutSeconds": timeout_seconds_auto}
 
+    raw_gates = raw_defaults.get("gates")
+    gate_config = _parse_workflow_gates(raw_gates, "workflow.defaults.gates")
+
+    max_fix_rounds = _normalize_max_fix_rounds(
+        raw_defaults.get("maxFixRounds", DEFAULT_MAX_FIX_ROUNDS),
+        "workflow.defaults.maxFixRounds",
+    )
+
     normalized_defaults = {
         "maxConcurrency": max_concurrency,
         "providerConcurrency": normalized_harness_concurrency,
@@ -558,7 +695,12 @@ def _normalize_defaults(raw_defaults: Any, registry_harnesses: Mapping[str, Any]
         normalized_defaults["askSupport"] = True
     if normalized_auto_answer is not None:
         normalized_defaults["autoAnswer"] = normalized_auto_answer
-    return normalized_defaults
+    if delivery_mode:
+        normalized_defaults["gates"] = _gate_config_payload(
+            gate_config, _gate_timeout_seconds(raw_gates)
+        )
+        normalized_defaults["maxFixRounds"] = max_fix_rounds
+    return normalized_defaults, gate_config
 
 
 def validate_workflow(
@@ -602,7 +744,10 @@ def validate_workflow(
     if not isinstance(registry_harnesses, Mapping):
         _fail("registry.harnesses must be an object")
 
-    defaults = _normalize_defaults(data.get("defaults"), registry_harnesses)
+    delivery_mode = _document_uses_delivery_keys(data)
+    defaults, default_gates = _normalize_defaults(
+        data.get("defaults"), registry_harnesses, delivery_mode=delivery_mode
+    )
 
     registry_hosts = registry.get("hosts", {}) if isinstance(registry, Mapping) else {}
     if not isinstance(registry_hosts, Mapping):
@@ -635,6 +780,8 @@ def validate_workflow(
             task_name,
             task_def,
             defaults=defaults,
+            default_gates=default_gates,
+            delivery_mode=delivery_mode,
             workflow_dir=workflow_dir,
             registry_harnesses=registry_harnesses,
             native_harnesses=native_harnesses,

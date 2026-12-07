@@ -397,7 +397,9 @@
     "env": "PITWALL_COST_EXPORTER_HOST",
     "valid": "127.0.0.8",
     "probe": "uvicorn_kwargs('pitwall.cost')['host']",
-    "with": {"PITWALL_MONTHLY_BUDGET_USD": "100"},
+    "with": {
+      "PITWALL_MONTHLY_BUDGET_USD": "100"
+    },
     "expect": "127.0.0.8",
     "expect_unset": "127.0.0.1",
     "no_invalid_reason": "a URL or host used verbatim; an unusable one fails where it is first used and never falls back to a default"
@@ -407,7 +409,9 @@
     "env": "PITWALL_COST_EXPORTER_MAX_CONCURRENCY",
     "valid": "5",
     "probe": "uvicorn_kwargs('pitwall.cost')['limit_concurrency']",
-    "with": {"PITWALL_MONTHLY_BUDGET_USD": "100"},
+    "with": {
+      "PITWALL_MONTHLY_BUDGET_USD": "100"
+    },
     "invalid": "-1",
     "expect": 5,
     "expect_unset": 20
@@ -1415,10 +1419,25 @@
     "toml": "[agents.profiles.pitwall]\nleases = {}\n",
     "wrong_toml": "[agents.profiles]\npitwall = 3\n"
   },
+  "config:field:AgentsQueueSettings:concurrency": {
+    "kind": "agents",
+    "toml": "[agents.queue.concurrency]\nmaxConcurrency = 3\n",
+    "wrong_toml": "[agents.queue]\nconcurrency = 3\n"
+  },
+  "config:field:AgentsQueueSettings:push": {
+    "kind": "agents",
+    "toml": "[agents.queue.push]\nminTasks = 5\n",
+    "wrong_toml": "[agents.queue]\npush = 3\n"
+  },
   "config:field:AgentsSettings:profiles": {
     "kind": "agents",
     "toml": "[agents.profiles.models.m]\nmodel = \"x\"\n",
     "wrong_toml": "[agents]\nprofiles = 3\n"
+  },
+  "config:field:AgentsSettings:queue": {
+    "kind": "agents",
+    "toml": "[agents.queue.push]\nminTasks = 5\n",
+    "wrong_toml": "[agents]\nqueue = 3\n"
   },
   "config:field:PitwallSettings:cloudflare_account_id": {
     "kind": "field",
@@ -2244,5 +2263,25 @@
     "valid": "0.5",
     "invalid": "-1",
     "expect": "0.5"
+  },
+  "config:env:PITWALL_AGENTS_CD_FILE": {
+    "kind": "consumer",
+    "env": "PITWALL_AGENTS_CD_FILE",
+    "valid": "{tmp}/cd-target",
+    "probe": "m('pitwall.agents.cli')._cd_file_target() is not None",
+    "with": {},
+    "expect": true,
+    "expect_unset": false,
+    "no_invalid_reason": "a file path used verbatim; an unwritable path only produces a warning from the command that writes it, and an empty value is the same as unset"
+  },
+  "config:env:PITWALL_AGENTS_GIT_ECHO": {
+    "kind": "consumer",
+    "env": "PITWALL_AGENTS_GIT_ECHO",
+    "valid": "1",
+    "probe": "git_echo_prints_command()",
+    "with": {},
+    "expect": true,
+    "expect_unset": false,
+    "no_invalid_reason": "only the value 1 turns the echo on; any other value is the same as unset, so nothing is invalid"
   }
 }
