@@ -414,8 +414,11 @@ keep running. The runner stops only when nothing else is runnable.
 | `merge_conflict` | The merge hit a conflict that was not fixed. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
 | `ask_unanswered` | A dispatch ask has no auto-answer, or the ask bound was reached. | One of the option ids the ask offered, as listed by `queue decide` |
 | `base_red` | Base health was red at the integration tip. `retry` keeps the delivered work and retries only the merge; the other three retry reasons start a fresh attempt. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
-| `route_down` | Preflight failed or the executor exited 78. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
+| `route_down` | Preflight failed, the executor exited 78, or the attempt's failure was quota, rate or credit. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
 | `gate_command_needed` | A task needs gates and none are configured; the proposed gates are the detail. | `yes` or `no` |
+
+`queue explain` names the failure kind and rest end for a failed task, such as
+`task is failed: quota; rests until 2026-12-10T07:27:00+00:00`.
 
 For `fix_rounds_exhausted`, `merge_conflict` and `route_down`, `retry` dispatches a
 fresh attempt, clearing the last attempt's resumable status, delivery sha, gate

@@ -217,7 +217,24 @@ def _with_failure(recommendation: str, detail: str) -> str:
     return f"{recommendation} (last failure: {line[:160]})"
 
 
-def _question(reason: str, title: str, task_id: str) -> str:
+def _rest_timestamp(park_detail: str | None) -> str | None:
+    """The timestamp after ``rests until`` in a park detail, up to ``;`` or a space."""
+
+    if not isinstance(park_detail, str):
+        return None
+    marker = "rests until "
+    index = park_detail.find(marker)
+    if index == -1:
+        return None
+    rest = park_detail[index + len(marker) :]
+    for position, character in enumerate(rest):
+        if character == ";" or character.isspace():
+            rest = rest[:position]
+            break
+    return rest or None
+
+
+def _question(reason: str, title: str, task_id: str, park_detail: str | None = None) -> str:
     if reason == "fix_rounds_exhausted":
         return (
             f"Fix rounds are exhausted for {title} ({task_id}); retry, edit the brief, or cancel?"
@@ -229,6 +246,12 @@ def _question(reason: str, title: str, task_id: str) -> str:
     if reason == "base_red":
         return f"The base is red for {title} ({task_id}); retry when it is green?"
     if reason == "route_down":
+        rest = _rest_timestamp(park_detail)
+        if rest is not None:
+            return (
+                f"The route for {title} ({task_id}) is resting until {rest}; "
+                "retry after that, or cancel?"
+            )
         return f"The route is down for {title} ({task_id}); retry?"
     if reason == "gate_command_needed":
         return f"Gate commands need approval for {title} ({task_id}); accept them?"
@@ -294,8 +317,10 @@ def _recommendation(task: Mapping[str, Any], reason: str, ask: Mapping[str, Any]
         if task.get("fixRoute") is not None:
             return "retry_stronger_route"
         return "edit_brief:describe what failed"
-    if reason in {"merge_conflict", "base_red", "route_down"}:
+    if reason in {"merge_conflict", "base_red"}:
         return "retry"
+    if reason == "route_down":
+        return "retry_stronger_route" if task.get("fixRoute") is not None else "retry"
     if reason == "gate_command_needed":
         return "yes"
     return "answer_the_ask"
@@ -366,10 +391,13 @@ def open_decisions(
             if opened is not None:
                 ask = opened[1]
         if ask is not None:
-            question = str(ask.get("question") or _question(reason, str(title), task_id))
+            question = str(
+                ask.get("question")
+                or _question(reason, str(title), task_id, _detail_text(task.get("parkDetail")))
+            )
             evidence = _ask_evidence(ask, evidence_detail)
         else:
-            question = _question(reason, str(title), task_id)
+            question = _question(reason, str(title), task_id, _detail_text(task.get("parkDetail")))
             evidence = evidence_detail
         decisions.append(
             Decision(

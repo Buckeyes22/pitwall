@@ -851,6 +851,37 @@ def _gate_failure_summary(
     return f"gate round {number} was red; evidence {evidence}"
 
 
+_PARK_FAILURE_KINDS = frozenset({"quota", "rate", "credit"})
+
+
+def _attempt_failure(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The ``failure`` object from the last attempt's result, or ``None``.
+
+    A missing path, a missing or unreadable file, invalid JSON or a non-object
+    document all mean the attempt left no failure information.
+    """
+
+    path = _last_attempt(record).get("resultPath")
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(document, Mapping):
+        return None
+    failure = document.get("failure")
+    return failure if isinstance(failure, Mapping) else None
+
+
+def _failure_rest_until(failure: Mapping[str, Any]) -> str | None:
+    rest = failure.get("rest")
+    if not isinstance(rest, Mapping):
+        return None
+    until = rest.get("until")
+    return until if isinstance(until, str) and until else None
+
+
 def _park_reason(
     record: Mapping[str, Any], task_state: str, failure: BaseException | None
 ) -> str | None:
@@ -870,6 +901,13 @@ def _park_reason(
         return "fix_rounds_exhausted"
     last_attempt = _last_attempt(record)
     if last_attempt.get("status") == "preflight_failed" or last_attempt.get("exitCode") == 78:
+        return "route_down"
+    attempt_failure = _attempt_failure(record)
+    if (
+        attempt_failure is not None
+        and isinstance(attempt_failure.get("kind"), str)
+        and attempt_failure.get("kind") in _PARK_FAILURE_KINDS
+    ):
         return "route_down"
     error = record.get("error")
     if isinstance(error, str) and (
@@ -901,6 +939,14 @@ def _park_detail(
         exit_code = attempt.get("exitCode")
         if isinstance(exit_code, int) and not isinstance(exit_code, bool):
             summary += f" (exit {exit_code})"
+        attempt_failure = _attempt_failure(record)
+        kind = attempt_failure.get("kind") if attempt_failure is not None else None
+        if isinstance(kind, str) and kind:
+            summary += f" [{kind}"
+            until = _failure_rest_until(attempt_failure) if attempt_failure is not None else None
+            if until:
+                summary += f"; rests until {until}"
+            summary += "]"
         tail = _stderr_tail(attempt.get("stderrPath"))
         return f"{summary}: {tail}" if tail else summary
     if reason in {"merge_conflict", "base_red"}:

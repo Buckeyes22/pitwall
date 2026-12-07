@@ -20,7 +20,7 @@ from typing import Any
 from .decisions import answer, open_decisions
 from .landing import BaseHealth
 from .push_check import register_push_check, run_push_check
-from .queue_runner import run_queue, wait_for_attention
+from .queue_runner import _attempt_failure, _failure_rest_until, run_queue, wait_for_attention
 from .queue_store import QueueError, QueueStore
 from .queue_user_defaults import load as load_user_queue_defaults
 from .run_store import TERMINAL_STATES, state_root, utc_now
@@ -558,6 +558,17 @@ def _handle_explain(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
             print(f"held by {named}")
         else:
             print("task is held")
+        return 0
+    if state == "failed":
+        line = "task is failed"
+        failure = _attempt_failure(record)
+        kind = failure.get("kind") if failure is not None else None
+        if isinstance(kind, str) and kind:
+            line += f": {kind}"
+            until = _failure_rest_until(failure) if failure is not None else None
+            if until:
+                line += f"; rests until {until}"
+        print(line)
         return 0
     if state not in {"pending", "ready"}:
         print(f"task is {state}")
