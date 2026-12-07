@@ -2263,5 +2263,25 @@
     "valid": "0.5",
     "invalid": "-1",
     "expect": "0.5"
+  },
+  "config:env:PITWALL_AGENTS_CD_FILE": {
+    "kind": "consumer",
+    "env": "PITWALL_AGENTS_CD_FILE",
+    "valid": "{tmp}/cd-target",
+    "probe": "m('pitwall.agents.cli')._cd_file_target() is not None",
+    "with": {},
+    "expect": true,
+    "expect_unset": false,
+    "no_invalid_reason": "a file path used verbatim; an unwritable path only produces a warning from the command that writes it, and an empty value is the same as unset"
+  },
+  "config:env:PITWALL_AGENTS_GIT_ECHO": {
+    "kind": "consumer",
+    "env": "PITWALL_AGENTS_GIT_ECHO",
+    "valid": "1",
+    "probe": "git_echo_prints_command()",
+    "with": {},
+    "expect": true,
+    "expect_unset": false,
+    "no_invalid_reason": "only the value 1 turns the echo on; any other value is the same as unset, so nothing is invalid"
   }
 }

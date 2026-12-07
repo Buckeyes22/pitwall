@@ -11830,6 +11830,34 @@
       "generated": "journey-rule"
     },
     {
+      "surface_id": "config:env:PITWALL_AGENTS_CD_FILE",
+      "framework": "pytest",
+      "source": "tests/release/test_config_keys_journey.py:237",
+      "test_source_sha256": "4ba5f008a638a38491c2ac983b34c7c2a7f4885a5f5700889a9677cdf2b8cfc3",
+      "reviewed_oracle": "the consumer that reads the key directly returns the pinned result with the key set and the pinned default without it",
+      "proof_lane": "release",
+      "limits": "hermetic fixtures and loopback fakes; no paid provider or live RunPod call",
+      "reviewer": "root journey review (journey-coverage plan, Task 14)",
+      "review_state": "journey_bound_execution_by_harness",
+      "status": "not_run",
+      "test_node_id": "tests/release/test_config_keys_journey.py::test_env_example_key_reaches_its_consumer[config:env:PITWALL_AGENTS_CD_FILE]",
+      "generated": "journey-rule"
+    },
+    {
+      "surface_id": "config:env:PITWALL_AGENTS_GIT_ECHO",
+      "framework": "pytest",
+      "source": "tests/release/test_config_keys_journey.py:237",
+      "test_source_sha256": "4ba5f008a638a38491c2ac983b34c7c2a7f4885a5f5700889a9677cdf2b8cfc3",
+      "reviewed_oracle": "the consumer that reads the key directly returns the pinned result with the key set and the pinned default without it",
+      "proof_lane": "release",
+      "limits": "hermetic fixtures and loopback fakes; no paid provider or live RunPod call",
+      "reviewer": "root journey review (journey-coverage plan, Task 14)",
+      "review_state": "journey_bound_execution_by_harness",
+      "status": "not_run",
+      "test_node_id": "tests/release/test_config_keys_journey.py::test_env_example_key_reaches_its_consumer[config:env:PITWALL_AGENTS_GIT_ECHO]",
+      "generated": "journey-rule"
+    },
+    {
       "surface_id": "config:env:PITWALL_ALERT_FROM",
       "framework": "pytest",
       "source": "tests/release/test_config_keys_journey.py:229",
