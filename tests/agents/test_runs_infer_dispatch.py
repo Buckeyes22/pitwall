@@ -7,6 +7,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from pitwall.agents.workspace import prepare_isolated_worktree
 from tests.agents.shim_test_support import PITWALL
 
@@ -99,6 +101,20 @@ def test_non_pitwall_branch_prints_usage_and_exits_two(tmp_path: Path) -> None:
         "pitwall-agents/ branch" in result.stderr
     )
     assert "not found" not in result.stderr
+
+
+@pytest.mark.parametrize("command", ["diff", "apply", "discard"])
+def test_non_pitwall_branch_usage_for_every_run_command(tmp_path: Path, command: str) -> None:
+    repo, env, _worktree = prepare(tmp_path)
+    result = cli(repo, env, command)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "usage:" in result.stderr
+    assert f"runs {command}" in result.stderr
+    assert (
+        "pitwall agents: no dispatch id given and the current branch is not a "
+        "pitwall-agents/ branch" in result.stderr
+    )
 
 
 def test_detached_head_prints_usage_and_exits_two(tmp_path: Path) -> None:

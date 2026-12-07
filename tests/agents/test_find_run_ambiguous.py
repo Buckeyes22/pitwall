@@ -36,6 +36,28 @@ class FindRunAmbiguousTests(unittest.TestCase):
             listed = ", ".join(f"many-{index:02d}" for index in range(10))
             self.assertEqual(f"run 'many' ambiguous: {listed} (and 2 more)", str(raised.exception))
 
+    def test_prefix_lists_all_ten_matches_without_the_rest_count(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            env = _env(Path(directory))
+            for index in reversed(range(10)):
+                RunStore.create(env, f"decade-{index:02d}")
+            with self.assertRaises(FileNotFoundError) as raised:
+                find_run(env, "decade")
+            listed = ", ".join(f"decade-{index:02d}" for index in range(10))
+            self.assertEqual(f"run 'decade' ambiguous: {listed}", str(raised.exception))
+
+    def test_prefix_lists_ten_then_one_more_at_eleven_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            env = _env(Path(directory))
+            for index in reversed(range(11)):
+                RunStore.create(env, f"eleven-{index:02d}")
+            with self.assertRaises(FileNotFoundError) as raised:
+                find_run(env, "eleven")
+            listed = ", ".join(f"eleven-{index:02d}" for index in range(10))
+            self.assertEqual(
+                f"run 'eleven' ambiguous: {listed} (and 1 more)", str(raised.exception)
+            )
+
     def test_unknown_prefix_message_is_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             env = _env(Path(directory))
