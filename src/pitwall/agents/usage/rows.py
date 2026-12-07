@@ -10,6 +10,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib import error, request
 
+from .accounts import PLAN_ORDER
+
 STATUSES = ("ok", "warn", "limit", "error", "stale", "unknown")
 WARN_AT = 80
 LIMIT_AT = 100
@@ -18,6 +20,9 @@ RESPONSE_CAP = 1024 * 1024
 WINDOW_SECONDS = {"5h": 18000, "7d": 604800, "30d": 2592000}
 HINT_WITHIN = timedelta(hours=24)
 HINT_UNDER = 85
+BAND_LOW = 90
+BAND_HIGH = 98
+_UNORDERED = {"unknown", "error", "stale"}
 Opener = Callable[..., Any]
 
 
@@ -164,6 +169,67 @@ def derive_status(windows: Sequence[Window], *, limit_reached: bool = False) -> 
     if worst >= WARN_AT:
         return "warn"
     return "ok"
+
+
+def _fullest(row: Row) -> int | None:
+    return max(
+        (window.used_pct for window in row.windows if window.used_pct is not None), default=None
+    )
+
+
+def band(row: Row) -> int:
+    """The row's rank band: 0 for room, 3 for exhausted, 1 for no information."""
+    fullest = _fullest(row)
+    if row.status == "limit" or (fullest is not None and fullest >= BAND_HIGH):
+        return 3
+    if fullest is not None and fullest >= BAND_LOW:
+        return 2
+    if row.status in _UNORDERED or fullest is None:
+        return 1
+    return 0
+
+
+def _plan_order(row: Row) -> int:
+    try:
+        return PLAN_ORDER.index(row.plan)
+    except ValueError:
+        return len(PLAN_ORDER)
+
+
+def _longest_reset(row: Row) -> float:
+    """The longest window's reset, truncated to the hour; infinity when there is none."""
+    candidates: list[tuple[int, datetime]] = []
+    for window in row.windows:
+        length = WINDOW_SECONDS.get(window.name)
+        if length is None or window.resets_at is None:
+            continue
+        try:
+            resets = parse_instant(window.resets_at).astimezone(UTC)
+        except ValueError:
+            continue
+        candidates.append((length, resets.replace(minute=0, second=0, microsecond=0)))
+    if not candidates:
+        return math.inf
+    return max(candidates, key=lambda item: item[0])[1].timestamp()
+
+
+def _sort_key(row: Row, index: int) -> tuple[int, float, int, int]:
+    row_band = band(row)
+    if row_band == 0:
+        return (0, _longest_reset(row), _plan_order(row), index)
+    if row_band == 1:
+        return (1, float(_plan_order(row)), index, 0)
+    return (row_band, float(_fullest(row) or 0), 1 if row.status == "limit" else 0, index)
+
+
+def rank(rows: Sequence[Row], now: datetime) -> list[tuple[int, int]]:
+    """``(rank, band)`` per row in input order, computed after the rest overlay."""
+    del now  # The reset comparison is absolute; the caller's clock is not needed.
+    order = sorted(range(len(rows)), key=lambda index: _sort_key(rows[index], index))
+    result = [(0, 0) for _ in rows]
+    for position, index in enumerate(order, start=1):
+        result[index] = (position, band(rows[index]))
+    return result
 
 
 def fetch_json(outbound: request.Request, opener: Opener, *, timeout: float = 15.0) -> Any:

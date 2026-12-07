@@ -149,7 +149,7 @@ Run `pitwall agents harnesses` (or `--json`) to see which harnesses are installe
 1. Before choosing a subscription-backed route, run `pitwall usage --json`. Each row is one plan and account: `windows` holds percent used and the reset time, `status` is `ok`, `warn`, `limit`, `error`, `stale`, or `unknown`, and `routes` names the routes that reach that account (empty means the harness default).
 2. Do not choose an account whose status is `limit`.
 3. Avoid an account with any window at or above 90 percent when another suitable one is below it. This keeps a 10 percent reserve.
-4. When a plan has more than one account, use the route of the account with the most room.
+4. When more than one account can take the work, use the route of the account with the lowest `rank` in `pitwall usage --json`. Rank puts accounts below 90 percent first, the soonest renewal first among them, and accounts at or above 98 percent or at `limit` last.
 5. Treat `error`, `stale`, and `unknown` as no information. They are not a reason to avoid an account.
 6. When this host's own account is at `warn` or `limit` and no other account of that plan is configured, say so to the user and continue.
 

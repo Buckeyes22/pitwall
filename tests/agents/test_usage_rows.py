@@ -257,6 +257,73 @@ class UsageCellTests(unittest.TestCase):
         self.assertEqual(1, line.count("-"))
 
 
+class RankTests(unittest.TestCase):
+    def row(self, plan: str, windows: tuple[rows.Window, ...], status: str = "ok") -> rows.Row:
+        return rows.Row(plan, "", (), plan, "", windows, status, "", "2026-09-28T12:00:00Z")
+
+    def test_room_renews_soonest_first_then_a_ninety_five_row(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("claude", (rows.Window("7d", 50, "2026-09-30T12:00:00Z"),)),
+                self.row("codex", (rows.Window("7d", 20, "2026-10-04T12:00:00Z"),)),
+                self.row("glm", (rows.Window("5h", 95, "2026-09-28T15:00:00Z"),), "warn"),
+            ],
+            NOW,
+        )
+        self.assertEqual([(1, 0), (2, 0), (3, 2)], ranked)
+
+    def test_bands_order_unknown_then_ninety_five_then_ninety_nine_then_limit(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("claude", (rows.Window("7d", 50, "2026-09-30T12:00:00Z"),)),
+                self.row("kimi", ()),
+                self.row("glm", (rows.Window("5h", 95, "2026-09-28T15:00:00Z"),), "warn"),
+                self.row("minimax", (rows.Window("7d", 99, "2026-10-04T12:00:00Z"),), "warn"),
+                self.row("deepseek", (rows.Window("5h", 99, "2026-09-28T15:00:00Z"),), "limit"),
+            ],
+            NOW,
+        )
+        self.assertEqual([(1, 0), (2, 1), (3, 2), (4, 3), (5, 3)], ranked)
+
+    def test_same_hour_ties_use_plan_order(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("codex", (rows.Window("7d", 50, "2026-09-30T15:10:00Z"),)),
+                self.row("claude", (rows.Window("7d", 50, "2026-09-30T15:45:00Z"),)),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 0), (1, 0)], ranked)
+
+    def test_the_longest_window_decides_the_reset(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row(
+                    "claude",
+                    (
+                        rows.Window("5h", 10, "2026-09-28T13:00:00Z"),
+                        rows.Window("7d", 50, "2026-10-03T12:00:00Z"),
+                    ),
+                ),
+                self.row("codex", (rows.Window("7d", 20, "2026-09-30T12:00:00Z"),)),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 0), (1, 0)], ranked)
+
+    def test_band_thresholds_and_missing_numbers(self) -> None:
+        def measured(used: int | None, status: str = "ok") -> rows.Row:
+            return self.row("claude", (rows.Window("7d", used, None),), status)
+
+        self.assertEqual(0, rows.band(measured(89)))
+        self.assertEqual(2, rows.band(measured(90)))
+        self.assertEqual(2, rows.band(measured(97)))
+        self.assertEqual(3, rows.band(measured(98)))
+        self.assertEqual(3, rows.band(measured(50, "limit")))
+        self.assertEqual(1, rows.band(measured(None)))
+        self.assertEqual(1, rows.band(measured(None, "unknown")))
+
+
 class TableTests(unittest.TestCase):
     def test_rows_render_with_reset_times_and_routes(self) -> None:
         table = rows.render_table(

@@ -26,6 +26,7 @@ unreadable `pitwall.toml` exits 2.
 | `status` | `ok`, `warn` (80 percent or more), `limit` (100 percent or a reported limit), `error`, `stale`, or `unknown` |
 | `detail` | The reason for `error`, `stale`, or `unknown`, or an extra figure |
 | `observed_at` | When the row was read |
+| `rank`, `band` | Position and band for routing; only in `--json`, see [Rank and band](#rank-and-band) |
 
 `error`, `stale`, and `unknown` mean there is no information. They never mean the plan is used up.
 `stale` keeps the last good numbers.
@@ -33,6 +34,22 @@ unreadable `pitwall.toml` exits 2.
 A `7d` or `30d` window that resets within 24 hours with more than 15 percent unused adds
 `<name> renews in <N>h with <M>% unused` to the row's detail. Hints are computed at render time,
 so the table and `--json` show them even for a cached row.
+
+## Rank and band
+
+`--json` adds a 1-based `rank` and a `band` to every plan. The array keeps the table's order; the
+routing skill picks the account with the lowest `rank` among those that can take the work. Ranks
+are computed after the rest overlay, so a resting account is ranked as `limit`.
+
+| Band | Rows | Order inside the band |
+|---|---|---|
+| 0 | `ok` or `warn`, every window below 90 percent | soonest reset of the longest window first, truncated to the hour, then plan order |
+| 1 | `unknown`, `error`, `stale`, or no window with a number | plan order |
+| 2 | highest window at 90 to below 98 percent | fullest window ascending |
+| 3 | highest window at 98 percent or more, or status `limit` | fullest window ascending, `limit` last |
+
+An account that renews sooner loses its unused allowance sooner, so spending it first wastes less.
+The 90 percent band keeps the 10 percent reserve the routing skill names.
 
 ## Where each plan is read from
 

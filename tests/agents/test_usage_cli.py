@@ -81,9 +81,57 @@ class UsageCliTests(unittest.TestCase):
         self.assertEqual("2026-09-28T12:00:00Z", payload["observed_at"])
         claude, kimi = payload["plans"]
         self.assertEqual(ROWS[0].plan, claude["plan"])
+        self.assertEqual((1, 0), (claude["rank"], claude["band"]))
+        self.assertEqual((2, 1), (kimi["rank"], kimi["band"]))
+        self.assertEqual(["claude", "kimi"], [plan["plan"] for plan in payload["plans"]])
         self.assertEqual([-12.3, -31.6], [window["pace"] for window in claude["windows"]])
         self.assertEqual("7d renews in 9h with 37% unused", claude["detail"])
         self.assertEqual(("kimi", "no usage source"), (kimi["plan"], kimi["detail"]))
+
+    def test_json_keeps_row_order_while_ranks_sort(self) -> None:
+        rows = [
+            Row(
+                "codex",
+                "",
+                (),
+                "Codex",
+                "",
+                (Window("7d", 20, "2026-10-04T12:00:00Z"),),
+                "ok",
+                "",
+                "2026-09-28T12:00:00Z",
+            ),
+            Row(
+                "claude",
+                "",
+                (),
+                "Claude",
+                "",
+                (Window("7d", 50, "2026-09-30T12:00:00Z"),),
+                "ok",
+                "",
+                "2026-09-28T12:00:00Z",
+            ),
+            Row(
+                "glm",
+                "",
+                (),
+                "GLM",
+                "",
+                (Window("5h", 95, "2026-09-28T15:00:00Z"),),
+                "warn",
+                "",
+                "2026-09-28T12:00:00Z",
+            ),
+        ]
+        clock = mock.Mock(wraps=datetime)
+        clock.now.return_value = NOW
+        with mock.patch.object(usage_cli, "datetime", clock):
+            code, out, err = self.run_cli("usage", "--json", rows=rows)
+        self.assertEqual(0, code, err)
+        plans = json.loads(out)["plans"]
+        self.assertEqual(["codex", "claude", "glm"], [plan["plan"] for plan in plans])
+        self.assertEqual([(2, 0), (1, 0), (3, 2)], [(p["rank"], p["band"]) for p in plans])
 
     def test_table(self) -> None:
         code, out, _err = self.run_cli("usage", rows=ROWS)
