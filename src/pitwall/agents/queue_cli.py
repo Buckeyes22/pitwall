@@ -22,6 +22,7 @@ from .landing import BaseHealth
 from .push_check import register_push_check, run_push_check
 from .queue_runner import run_queue, wait_for_attention
 from .queue_store import QueueError, QueueStore
+from .queue_user_defaults import load as load_user_queue_defaults
 from .run_store import TERMINAL_STATES, state_root, utc_now
 from .scheduler import WorkflowRunError
 from .since import render_text as render_since_text
@@ -197,11 +198,28 @@ def add_tasks(env: Mapping[str, str], repo_root: Path, tasks: Any) -> list[str]:
 
 
 def show_payload(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
-    """The stored queue document plus the effective configuration."""
+    """The stored queue document plus the effective configuration and its layers."""
 
     store = QueueStore(env, Path(repo_root))
     document = store.read()
-    return {**document, "config": store.config()}
+    config = store.config()
+    user = load_user_queue_defaults(env)
+    stored, raw = store._load_config()
+    # A missing config.json is synthetic defaults, not a private layer.
+    private_push = stored.get("push", {}) if raw is not None else {}
+    private_concurrency = stored.get("concurrency", {}) if raw is not None else {}
+    push_sources = {
+        key: "private" if key in private_push else "user" if key in user["push"] else "default"
+        for key in config["push"]
+    }
+    concurrency_sources = {
+        key: "private" if key in private_concurrency else "user" for key in config["concurrency"]
+    }
+    return {
+        **document,
+        "config": config,
+        "configSources": {"push": push_sources, "concurrency": concurrency_sources},
+    }
 
 
 def _load_json_file(path: Path) -> Any:

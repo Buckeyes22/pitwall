@@ -130,6 +130,22 @@ def _integer(value: Any, field: str, *, minimum: int = 0) -> int:
     return value
 
 
+def _validate_push_section(value: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate push thresholds; the caller decides which defaults to merge."""
+
+    result = dict(value)
+    for name in ("minTasks", "warnTasks"):
+        if name in result:
+            result[name] = _integer(result[name], f"push.{name}")
+    if "maxAgeHours" in result and (
+        isinstance(result["maxAgeHours"], bool)
+        or not isinstance(result["maxAgeHours"], int | float)
+        or result["maxAgeHours"] <= 0
+    ):
+        raise QueueError("push.maxAgeHours must be a positive number")
+    return result
+
+
 def _validate_concurrency(value: Any) -> dict[str, Any]:
     """Validate the concurrency section: a positive max and per-harness limits."""
 
@@ -456,11 +472,18 @@ class QueueStore:
             self._commit_queue(document, raw)
 
     def config(self) -> dict[str, Any]:
-        stored, _ = self._load_config()
+        from .queue_user_defaults import load as load_user_defaults
+
+        stored, raw = self._load_config()
+        user = load_user_defaults(self.env)
         gates = stored.get("gates", {})
-        push = {**_DEFAULT_PUSH, **stored.get("push", {})}
+        # A missing config.json is synthetic defaults, not a private layer: user defaults
+        # must still show through until the queue writes its own push or concurrency keys.
+        stored_push = stored.get("push", {}) if raw is not None else {}
+        push = {**_DEFAULT_PUSH, **user.get("push", {}), **stored_push}
         inspection = stored.get("inspection", {})
-        concurrency = stored.get("concurrency", {})
+        stored_concurrency = stored.get("concurrency", {}) if raw is not None else {}
+        concurrency = {**user.get("concurrency", {}), **stored_concurrency}
         setup_hash = stored.get("setupHash")
         if not isinstance(setup_hash, str) or not setup_hash:
             setup_hash = parse_gate_config(gates).setup_hash()
@@ -484,17 +507,7 @@ class QueueStore:
                 stored["gates"] = json.loads(json.dumps(dict(value)))
                 stored["setupHash"] = parsed.setup_hash()
             elif section == "push":
-                merged = {**_DEFAULT_PUSH, **dict(value)}
-                for name in ("minTasks", "warnTasks"):
-                    if name in merged:
-                        merged[name] = _integer(merged[name], f"push.{name}")
-                if "maxAgeHours" in merged and (
-                    isinstance(merged["maxAgeHours"], bool)
-                    or not isinstance(merged["maxAgeHours"], int | float)
-                    or merged["maxAgeHours"] <= 0
-                ):
-                    raise QueueError("push.maxAgeHours must be a positive number")
-                stored["push"] = merged
+                stored["push"] = {**_DEFAULT_PUSH, **_validate_push_section(value)}
             elif section == "concurrency":
                 stored["concurrency"] = _validate_concurrency(value)
             else:
