@@ -177,7 +177,49 @@ def _runs_usage(args: argparse.Namespace) -> int:
     return 0
 
 
-def _runs_show(dispatch_id: str) -> int:
+def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
+    """Resolve an omitted id from the current checkout's ``pitwall-agents/`` branch.
+
+    Returns the given id unchanged when one is provided. When it is omitted, a
+    ``pitwall-agents/<id>`` branch names the dispatch and is echoed to stderr;
+    any other branch (or a detached HEAD) prints the command's usage line and
+    returns ``None`` so the caller can exit 2.
+    """
+
+    if dispatch_id is not None:
+        return dispatch_id
+    from .workspace import _run_git
+
+    branch = ""
+    result: subprocess.CompletedProcess[bytes] | None
+    try:
+        result = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=Path.cwd(), check=False)
+    except WorkspaceError:
+        result = None
+    if result is not None and result.returncode == 0:
+        branch = result.stdout.decode("utf-8", errors="replace").strip()
+    prefix = "pitwall-agents/"
+    if branch.startswith(prefix) and branch != prefix:
+        dispatch_id = branch[len(prefix) :]
+        print(f"using dispatch {dispatch_id} (from branch {branch})", file=sys.stderr)
+        return dispatch_id
+    extras = {"apply": " [--target TARGET] [--commits]", "discard": " [--yes]"}
+    print(
+        f"usage: {_program_name()} runs {command} [-h]{extras.get(command, '')} [dispatch_id]",
+        file=sys.stderr,
+    )
+    print(
+        "pitwall agents: no dispatch id given and the current branch is not a "
+        "pitwall-agents/ branch",
+        file=sys.stderr,
+    )
+    return None
+
+
+def _runs_show(dispatch_id: str | None) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "show")
+    if dispatch_id is None:
+        return 2
     try:
         path = find_run(os.environ, dispatch_id)
     except FileNotFoundError as exc:
@@ -247,7 +289,10 @@ def _runs_cleanup(days: float | None, remove_all: bool) -> int:
     return 0
 
 
-def _runs_diff(dispatch_id: str) -> int:
+def _runs_diff(dispatch_id: str | None) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "diff")
+    if dispatch_id is None:
+        return 2
     try:
         path = find_run(os.environ, dispatch_id)
     except FileNotFoundError as exc:
@@ -280,7 +325,10 @@ def _runs_diff(dispatch_id: str) -> int:
     return 0
 
 
-def _runs_apply(dispatch_id: str, target: Path, commits: bool) -> int:
+def _runs_apply(dispatch_id: str | None, target: Path, commits: bool) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "apply")
+    if dispatch_id is None:
+        return 2
     try:
         outcome = apply_run(os.environ, dispatch_id, target, apply_commits=commits)
     except WorkspaceError as exc:
@@ -307,7 +355,10 @@ def _runs_apply(dispatch_id: str, target: Path, commits: bool) -> int:
     return 1 if outcome.status == "conflicted" else 0
 
 
-def _runs_discard(dispatch_id: str, yes: bool) -> int:
+def _runs_discard(dispatch_id: str | None, yes: bool) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "discard")
+    if dispatch_id is None:
+        return 2
     try:
         metadata = load_worktree_metadata(os.environ, dispatch_id)
         if not yes:
@@ -2189,7 +2240,7 @@ def _add_run_commands(subparsers: Any) -> None:
         "--json", action="store_true", dest="json_output", help="Print the report as JSON."
     )
     show = run_commands.add_parser("show", help="Show one run record.")
-    show.add_argument("dispatch_id")
+    show.add_argument("dispatch_id", nargs="?", default=None)
     logs = run_commands.add_parser("logs", help="Print a run's stdout and/or stderr.")
     logs.add_argument("dispatch_id")
     logs.add_argument("--channel", choices=("stdout", "stderr", "both"), default="stdout")
@@ -2208,7 +2259,7 @@ def _add_run_commands(subparsers: Any) -> None:
     cleanup.add_argument("--older-than", type=_parse_age, metavar="DAYS")
     cleanup.add_argument("--all", action="store_true")
     diff = run_commands.add_parser("diff", help="Show the changes a worktree run made.")
-    diff.add_argument("dispatch_id")
+    diff.add_argument("dispatch_id", nargs="?", default=None)
     deliver = run_commands.add_parser(
         "deliver", help="Commit a dispatch worktree and run its quick gates."
     )
@@ -2240,7 +2291,7 @@ def _add_run_commands(subparsers: Any) -> None:
     apply = run_commands.add_parser(
         "apply", help="Apply a worktree run's changes to a target checkout."
     )
-    apply.add_argument("dispatch_id")
+    apply.add_argument("dispatch_id", nargs="?", default=None)
     apply.add_argument("--target", type=Path, default=Path.cwd())
     apply.add_argument(
         "--commits",
@@ -2250,7 +2301,7 @@ def _add_run_commands(subparsers: Any) -> None:
     discard = run_commands.add_parser(
         "discard", help="Discard a worktree run's branch and worktree."
     )
-    discard.add_argument("dispatch_id")
+    discard.add_argument("dispatch_id", nargs="?", default=None)
     discard.add_argument("--yes", action="store_true")
     resume = run_commands.add_parser(
         "resume", help="Resume a run paused for answers to its questions."
