@@ -93,6 +93,21 @@ def test_land_without_verbose_does_not_echo(
     assert "+ git" not in out.err
 
 
+def test_land_without_verbose_does_not_echo_even_when_the_variable_is_not_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, env = prepare_repo(tmp_path, monkeypatch)
+    prepare_landable(env, repo)
+    monkeypatch.setenv(ECHO_ENV, "0")
+    capsys.readouterr()
+
+    rc = _runs_land(QUEUE_ID)
+
+    out = capsys.readouterr()
+    assert rc == 0, out.out + out.err
+    assert not echoed(out.err)
+
+
 def test_land_verbose_restores_a_previously_set_variable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

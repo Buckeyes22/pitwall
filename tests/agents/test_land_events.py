@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ import pytest
 
 from pitwall.agents.cli import _runs_land
 from pitwall.agents.evidence import EvidenceStore, GateRunLog
+from pitwall.agents.landing import BaseHealth
 from pitwall.agents.merge import integration_branch_name
 from pitwall.agents.paths import config_root
 from pitwall.agents.queue_store import QueueStore, queue_directory
@@ -166,7 +168,7 @@ def _run_land(
     capsys: pytest.CaptureFixture[str],
     *,
     with_hooks: bool,
-) -> tuple[int, str]:
+) -> tuple[int, str, str]:
     repo, env = prepare_repo(root, monkeypatch)
     if with_hooks:
         install_recorder(env)
@@ -174,18 +176,35 @@ def _run_land(
     capsys.readouterr()
     rc = _runs_land(QUEUE_ID)
     out = capsys.readouterr()
-    return rc, out.out.splitlines()[0]
+    return rc, out.out.splitlines()[0], git(repo, "rev-parse", BASE_BRANCH)
+
+
+def _printed_base_sha(line: str) -> str:
+    match = re.search(r"base=([0-9a-f]{7,64})", line)
+    assert match is not None, line
+    return match.group(1)
 
 
 def test_hooks_do_not_change_the_printed_line_or_the_exit_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    plain = _run_land(tmp_path / "plain", monkeypatch, capsys, with_hooks=False)
-    hooked = _run_land(tmp_path / "hooked", monkeypatch, capsys, with_hooks=True)
+    plain_rc, plain_line, plain_sha = _run_land(
+        tmp_path / "plain", monkeypatch, capsys, with_hooks=False
+    )
+    hooked_rc, hooked_line, hooked_sha = _run_land(
+        tmp_path / "hooked", monkeypatch, capsys, with_hooks=True
+    )
 
-    assert plain[0] == hooked[0] == 0
-    assert plain[1] == hooked[1]
-    assert plain[1].startswith("status=landed")
+    assert plain_rc == hooked_rc == 0
+    # The two repositories create their merge commits in different seconds, so
+    # their shas differ; mask the sha for the comparison but still verify each
+    # printed sha against that run's own base branch.
+    assert re.sub(r"base=[0-9a-f]{7,64}", "base=<sha>", plain_line) == re.sub(
+        r"base=[0-9a-f]{7,64}", "base=<sha>", hooked_line
+    )
+    assert plain_line.startswith("status=landed")
+    assert _printed_base_sha(plain_line) == plain_sha
+    assert _printed_base_sha(hooked_line) == hooked_sha
 
 
 def test_a_failing_hook_does_not_change_the_land_result(
@@ -203,6 +222,49 @@ def test_a_failing_hook_does_not_change_the_land_result(
     assert rc == 0, out.out + out.err
     assert out.out.splitlines()[0].startswith("status=landed")
     assert git(repo, "rev-parse", BASE_BRANCH) == tip
+
+
+LONG_FIX_TASK = "fix-" + "x" * 600
+
+
+def test_refused_land_truncates_the_event_detail_to_300_characters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, env = prepare_repo(tmp_path, monkeypatch)
+    install_recorder(env)
+    tip = prepare_landable(env, repo)
+    BaseHealth(queue_directory(env, repo)).mark(tip, red=True, fix_task=LONG_FIX_TASK)
+    capsys.readouterr()
+
+    rc = _runs_land(QUEUE_ID)
+
+    out = capsys.readouterr()
+    assert rc == 1, out.out + out.err
+    expected = f"base health is red on {tip}; fix task {LONG_FIX_TASK} must merge first"
+    assert len(expected) > 300
+    events = captured(env)
+    assert [event["event"] for event in events] == ["land.refused"]
+    assert events[0]["data"]["detail"] == expected[:300]
+
+
+def test_refused_land_passes_a_short_detail_through_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, env = prepare_repo(tmp_path, monkeypatch)
+    install_recorder(env)
+    tip = prepare_landable(env, repo)
+    BaseHealth(queue_directory(env, repo)).mark(tip, red=True, fix_task="fix-1")
+    capsys.readouterr()
+
+    rc = _runs_land(QUEUE_ID)
+
+    out = capsys.readouterr()
+    assert rc == 1, out.out + out.err
+    expected = f"base health is red on {tip}; fix task fix-1 must merge first"
+    assert len(expected) < 300
+    events = captured(env)
+    assert [event["event"] for event in events] == ["land.refused"]
+    assert events[0]["data"]["detail"] == expected
 
 
 def test_a_malformed_hooks_json_does_not_change_the_land_result(
