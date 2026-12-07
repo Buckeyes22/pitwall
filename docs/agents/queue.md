@@ -287,6 +287,121 @@ or failed ancestors for a held task, the dependency it waits on, a red base, or
 the concurrency limit. It prints `ready` when none of those apply. It never
 changes state.
 
+## Shared configuration
+
+The queue's own configuration lives outside the working tree in
+`config.json`. To share gate commands, push thresholds, inspection settings and
+concurrency limits with a team, commit a small `.pitwall/queue.json` at the
+repository root. Only those four sections travel: the queue document, evidence,
+merge state, locks and run metadata never do.
+
+```json
+{
+  "schemaVersion": 1,
+  "gates": {"quick": [["uv", "run", "--frozen", "pytest", "-q"]]},
+  "push": {"minTasks": 20, "warnTasks": 60},
+  "inspection": {"minRepeats": 2},
+  "concurrency": {"maxConcurrency": 3, "providerConcurrency": {"codex": 2}}
+}
+```
+
+`schemaVersion` is `1`; `gates`, `push`, `inspection` and `concurrency` are
+objects, and any other top-level key is an error that names the file.
+
+```bash
+pitwall agents queue config status [--json]
+pitwall agents queue config sync [--trust] [--json]
+```
+
+`config status` compares the committed file with this queue's private
+configuration. It exits `0` when the file is absent or in sync, and `1` when a
+section has drifted or the committed gate commands are untrusted. `--json`
+prints `present`, `path`, `drift` (the section names), `untrusted`,
+`committedSetupHash` and `currentSetupHash`. `config sync` applies each section
+to the private configuration and exits `1` if any was skipped; `--json` prints
+`applied`, `skipped` and `path`.
+
+A committed file is untrusted in one place: `gates` names commands that run.
+The queue compares the gate command snapshot (`quick`, `full`, `setup` and their
+timeouts) with its current `setupHash`. If they differ, `sync` reports
+`skipped: gates: gate commands changed (setup <old12> -> <new12>); rerun with
+--trust`, applies the other sections and exits `1`. `--trust` is the deliberate
+step that accepts the new commands. A pulled file must never make the queue run
+new commands by itself; that is why the command-bearing section is the one that
+needs consent.
+
+When `queue show` sees drift it prints
+`committed configuration differs from this queue (run: pitwall agents queue config status)`
+after the overview line.
+
+## Configuration reference
+
+These are the keys `config.json` holds and `.pitwall/queue.json` may carry.
+`queue set <section> FILE` replaces a whole section; omitted keys keep their
+defaults.
+
+| Section and key | Type | Default |
+| --- | --- | --- |
+| `gates.quick` | list of argv arrays | empty |
+| `gates.full` | list of argv arrays | empty |
+| `gates.setup` | list of argv arrays | empty |
+| `gates.slots` | integer ≥ 1 | `1` |
+| `gates.baseGate` | boolean | `false` |
+| `gates.timeoutSeconds` | positive number | `600` |
+| `push.minTasks` | integer ≥ 0 | `10` |
+| `push.warnTasks` | integer ≥ 0 | `50` |
+| `push.maxAgeHours` | positive number | unset |
+| `inspection.mode` | `on` or `off` | `on` |
+| `inspection.minRepeats` | integer ≥ 1 | `2` |
+| `inspection.windowDays` | integer ≥ 1 | `30` |
+| `inspection.classMinRepeats` | integer ≥ 1 | `2` |
+| `inspection.classWindowDays` | integer ≥ 1 | `90` |
+| `inspection.classProjectRepeats` | integer ≥ 1 | `3` |
+| `inspection.maxProposed` | integer ≥ 0 | `3` |
+| `inspection.registryPath` | non-empty string | `.pitwall/guards.json` |
+| `concurrency.maxConcurrency` | integer ≥ 1 | `5` |
+| `concurrency.providerConcurrency` | object of harness to integer ≥ 1 | empty |
+| `setupHash` | string | written by the queue |
+
+`concurrency.providerConcurrency` limits each named harness; a harness without
+an entry uses `maxConcurrency`. `setupHash` is the SHA-256 of the gate command
+snapshot; the queue writes it when `gates` changes, and it is not set by hand.
+
+User defaults sit under `[agents.queue]` in `pitwall.toml` (the file
+`PITWALL_CONFIG_FILE` names, else `./pitwall.toml`, the same resolution as
+`[agents.profiles]`):
+
+```toml
+[agents.queue.push]
+minTasks = 20
+warnTasks = 60
+maxAgeHours = 72
+
+[agents.queue.concurrency]
+maxConcurrency = 3
+
+[agents.queue.concurrency.providerConcurrency]
+codex = 2
+```
+
+Precedence, lowest to highest: built-in defaults, then these user defaults, then
+the queue's private `config.json` (which `queue config sync` writes), then the
+command-line flag (`queue run --max-concurrency`). An invalid user value is
+dropped silently, never an error.
+
+`queue show --json` reports where each effective push and concurrency value came
+from in `configSources`, with one entry per key under `push` and
+`concurrency`:
+
+```json
+"configSources": {
+  "push": {"minTasks": "user", "warnTasks": "private"},
+  "concurrency": {"maxConcurrency": "user"}
+}
+```
+
+Each value is `default`, `user` or `private`.
+
 ## Parking, decisions and answers
 
 A task that cannot continue is moved to `parked` with one of six reason codes,
@@ -668,6 +783,17 @@ branch instead of `main`:
   types. They are the queue's working branches, not release branches.
 - git-flow's push options are your own publishing step, never the queue's. The
   queue never pushes; `push-check` only reports what is unpushed.
+
+The division of work is the same in any branch model:
+
+| The queue does | You do |
+| --- | --- |
+| Lands each merged delivery on the base branch, fast-forwarding it and refusing while the base is behind or divergent. | Fetch and bring the base branch up to date; decide when a landing happens. |
+| Records evidence for the landed commit and writes `land.completed` or `land.refused`. | Read the evidence and the land status; act on a refusal. |
+| Nothing about publishing: it never pushes and never fetches. | Push the base branch and your working branches. |
+| Nothing about pull requests: it merges onto the local integration branch only. | Open, review and merge pull requests in your forge. |
+| Nothing about tags: it moves no tag. | Tag the landings you release. |
+| Nothing about releases: releases are not a queue step. | Run your release process (for git-flow, `git flow release`) after landing. |
 
 ## Worked example
 

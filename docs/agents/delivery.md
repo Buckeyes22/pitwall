@@ -16,10 +16,15 @@ what a queue reuses later; this page documents only the Stage 1 surface.
 
 ```bash
 pitwall agents runs list [--json]
+pitwall agents runs show [dispatch-id]
+pitwall agents runs diff [dispatch-id]
+pitwall agents runs path [dispatch-id] [--cd]
 pitwall agents runs deliver <dispatch-id>
 pitwall agents runs merge <dispatch-id> [--resume | --abort] [--queue-id ID] [--json] [--verbose]
 pitwall agents runs land [--queue-id ID] [--json] [--verbose]
 pitwall agents runs evidence <sha>
+pitwall agents shell-init bash|zsh|fish [--quiet]
+pitwall agents completion bash|zsh|fish
 ```
 
 `runs list` prints one tab-separated line per recorded run: id, provider, model
@@ -29,6 +34,29 @@ prints one array instead, one object per run with `id`, `provider`, `model`,
 `merged` (whether the current HEAD already contains the run's delivery commit)
 and `corrupt`; an empty state prints `[]`. The tab-separated output is unchanged
 when the flag is absent.
+
+Every command that takes a dispatch id accepts a unique prefix. When a prefix
+matches more than one run, the command stops before touching anything and names
+the matches, sorted, at most ten followed by `(and N more)`, and exits `1`:
+
+```text
+$ pitwall agents runs show 2f
+pitwall agents: run '2f' ambiguous: 2f0b1c2d-..., 2f14a6e8-... (and 3 more)
+```
+
+`runs show`, `runs diff`, `runs apply` and `runs discard` also take no id when
+the current checkout is on a `pitwall-agents/<id>` branch: they use that id and
+say where it came from on stderr. On any other branch they print the usage line
+and `pitwall agents: no dispatch id given and the current branch is not a
+pitwall-agents/ branch`, and exit `2`. `runs discard` still requires `--yes`.
+
+```text
+$ git branch --show-current
+pitwall-agents/7c9e6679-7425-40de-944b-e07fc1f0b0d1
+$ pitwall agents runs show
+using dispatch 7c9e6679-7425-40de-944b-e07fc1f0b0d1 (from branch pitwall-agents/7c9e6679-7425-40de-944b-e07fc1f0b0d1)
+{"id": "7c9e6679-...", "status": "finished", ...}
+```
 
 `deliver` commits the dispatch worktree and runs its `quick` gates, then prints
 `sha=<commit> gates=green|red`. `merge` merges the delivered dispatch onto the
@@ -345,6 +373,58 @@ on the task. Every removed or kept worktree is one line appended to the land
 detail, `removed worktree <path>` or `kept worktree <path>: <reason>`. A
 cleanup failure never changes the land status, and a refused land cleans
 nothing.
+
+## Changing directory into a run
+
+```bash
+pitwall agents runs path [dispatch-id] [--cd]
+```
+
+`runs path` prints the isolated worktree path of the run, one line, and prints
+nothing else on success:
+
+```text
+$ pitwall agents runs path 7c9e
+$HOME/.local/state/pitwall/agents/worktrees/7c9e6679-7425-40de-944b-e07fc1f0b0d1
+```
+
+It exits `1` for a shared workspace, which has no separate path, and for an
+unknown or ambiguous id. Like the other `runs` commands it infers the id from a
+`pitwall-agents/<id>` branch when none is given.
+
+With `--cd` and `PITWALL_AGENTS_CD_FILE` set, the path is written to that file
+instead of printed; the file is written only after the run is resolved, so a
+failed lookup leaves it untouched. A write failure warns and prints the path
+anyway, and still exits `0`. Without the variable, `--cd` prints the path and a
+tip on stderr. `worktrees prune` writes the repository root to the same file
+when you were standing in a worktree it removed, so a shell can follow along.
+
+`shell-init` prints a shell function, `pwcd <id>`, that does the three steps
+together: a temporary file, `runs path --cd`, and `cd` to what was written. It
+returns the tool's exit status, changes directory only on success, and removes
+the temporary file.
+
+```bash
+eval "$(pitwall agents shell-init bash)"   # bash and zsh
+pitwall agents shell-init fish | source    # fish
+pwcd 7c9e
+```
+
+`--quiet` drops the leading comment lines from the script.
+
+## Shell completion
+
+`completion` prints a completion script generated from the live parser, so it
+covers every `pitwall agents` command, its options and their choices, plus the
+`pitwall` group names:
+
+```bash
+eval "$(pitwall agents completion bash)"
+source <(pitwall agents completion zsh)
+pitwall agents completion fish | source
+```
+
+Commands whose names start with an underscore are not offered.
 
 ## Push guard
 

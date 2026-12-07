@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Queue configuration can now be shared through a committed `.pitwall/queue.json`:
+  `pitwall agents queue config status` reports drift and `queue config sync`
+  applies the file, but a change to the gate commands is skipped with a
+  `--trust` hint and a non-zero exit instead of running new commands by itself.
+  A `[agents.queue]` table in `pitwall.toml` supplies user defaults under the
+  queue's private configuration, `queue show --json` reports where each push and
+  concurrency value came from in `configSources`, and `queue show` points at
+  `config status` when the committed file differs. `pitwall agents runs show`,
+  `diff`, `apply` and `discard` take their id from a `pitwall-agents/<id>`
+  branch when none is given, and an ambiguous run prefix lists its matches
+  instead of guessing. `pitwall agents runs path [--cd]` prints a run's worktree
+  path and can write it for a shell to follow, `pitwall agents shell-init` adds
+  the `pwcd <id>` wrapper, and `pitwall agents completion` generates bash, zsh or
+  fish completion from the live parser. See `docs/agents/queue.md` and
+  `docs/agents/delivery.md`.
+
 - The project queue now records what it does as lifecycle events — `task.delivered`,
   `task.gated`, `task.merged`, `task.parked` and `queue.base_red` — in the queue
   directory's `events.jsonl`, and offers each to the hooks in `hooks.json`, so a

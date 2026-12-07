@@ -2877,5 +2877,67 @@
   ],
   "database": false,
   "exit": 2
+ },
+ "pitwall|agents completion": {
+  "argv": [
+   "agents",
+   "completion",
+   "bash"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "_pitwall_complete"
+ },
+ "pitwall|agents queue config": {
+  "argv": [
+   "agents",
+   "queue",
+   "config"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue config status": {
+  "argv": [
+   "agents",
+   "queue",
+   "config",
+   "status"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue config sync": {
+  "argv": [
+   "agents",
+   "queue",
+   "config",
+   "sync"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents runs path": {
+  "argv": [
+   "agents",
+   "runs",
+   "path",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not found"
+ },
+ "pitwall|agents shell-init": {
+  "argv": [
+   "agents",
+   "shell-init",
+   "bash"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "pwcd()"
  }
 }

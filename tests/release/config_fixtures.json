@@ -397,7 +397,9 @@
     "env": "PITWALL_COST_EXPORTER_HOST",
     "valid": "127.0.0.8",
     "probe": "uvicorn_kwargs('pitwall.cost')['host']",
-    "with": {"PITWALL_MONTHLY_BUDGET_USD": "100"},
+    "with": {
+      "PITWALL_MONTHLY_BUDGET_USD": "100"
+    },
     "expect": "127.0.0.8",
     "expect_unset": "127.0.0.1",
     "no_invalid_reason": "a URL or host used verbatim; an unusable one fails where it is first used and never falls back to a default"
@@ -407,7 +409,9 @@
     "env": "PITWALL_COST_EXPORTER_MAX_CONCURRENCY",
     "valid": "5",
     "probe": "uvicorn_kwargs('pitwall.cost')['limit_concurrency']",
-    "with": {"PITWALL_MONTHLY_BUDGET_USD": "100"},
+    "with": {
+      "PITWALL_MONTHLY_BUDGET_USD": "100"
+    },
     "invalid": "-1",
     "expect": 5,
     "expect_unset": 20
@@ -1415,10 +1419,25 @@
     "toml": "[agents.profiles.pitwall]\nleases = {}\n",
     "wrong_toml": "[agents.profiles]\npitwall = 3\n"
   },
+  "config:field:AgentsQueueSettings:concurrency": {
+    "kind": "agents",
+    "toml": "[agents.queue.concurrency]\nmaxConcurrency = 3\n",
+    "wrong_toml": "[agents.queue]\nconcurrency = 3\n"
+  },
+  "config:field:AgentsQueueSettings:push": {
+    "kind": "agents",
+    "toml": "[agents.queue.push]\nminTasks = 5\n",
+    "wrong_toml": "[agents.queue]\npush = 3\n"
+  },
   "config:field:AgentsSettings:profiles": {
     "kind": "agents",
     "toml": "[agents.profiles.models.m]\nmodel = \"x\"\n",
     "wrong_toml": "[agents]\nprofiles = 3\n"
+  },
+  "config:field:AgentsSettings:queue": {
+    "kind": "agents",
+    "toml": "[agents.queue.push]\nminTasks = 5\n",
+    "wrong_toml": "[agents]\nqueue = 3\n"
   },
   "config:field:PitwallSettings:cloudflare_account_id": {
     "kind": "field",
