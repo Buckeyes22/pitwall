@@ -2282,6 +2282,14 @@ def _add_shell_init_command(subparsers: Any) -> None:
     shell_init.add_argument("--quiet", action="store_true", help="Omit the leading comment lines.")
 
 
+def _add_completion_command(subparsers: Any) -> None:
+    completion = subparsers.add_parser(
+        "completion",
+        help="Print a shell completion script for the pitwall command.",
+    )
+    completion.add_argument("shell", choices=("bash", "zsh", "fish"))
+
+
 def _add_run_commands(subparsers: Any) -> None:
     runs = subparsers.add_parser(
         "runs", help="List, inspect, resume, stop, apply, and clean up dispatch runs."
@@ -2628,6 +2636,7 @@ def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     _add_run_commands(subparsers)
     _add_worktree_commands(subparsers)
     _add_shell_init_command(subparsers)
+    _add_completion_command(subparsers)
     if queue_commands:
         _add_queue_commands(subparsers)
     _add_doctor_commands(subparsers)
@@ -2663,7 +2672,7 @@ def main(argv: list[str] | None = None) -> int:
         pass  # not the main thread; this entry point cannot own signals
     # The queue commands are imported only when one is requested: shim and
     # steer-gate invocations must not pay for the queue modules.
-    include_queue = requested[:1] in ([], ["-h"], ["--help"], ["queue"])
+    include_queue = requested[:1] in ([], ["-h"], ["--help"], ["queue"], ["completion"])
     args = build_parser(queue_commands=include_queue).parse_args(argv)
     if args.command == "_steer-gate":
         return _steer_gate()
@@ -2769,6 +2778,14 @@ def main(argv: list[str] | None = None) -> int:
         from . import shell_init
 
         sys.stdout.write(shell_init.render(args.shell, quiet=args.quiet))
+        return 0
+    if args.command == "completion":
+        from pitwall.cli import GROUPS
+
+        from . import completion
+
+        groups = [name for name, _module, _function in GROUPS]
+        sys.stdout.write(completion.render(args.shell, build_parser(), groups=groups))
         return 0
     if args.runs_command == "list":
         return _runs_list(args.json_output)
