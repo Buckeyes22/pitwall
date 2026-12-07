@@ -147,24 +147,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failure writes a rest under `<state root>/rests/<subject>.json` that lasts until the reported
   reset, else a ladder of rest lengths, and every dispatch to a resting account exits
   `69` with the reset time and the rest file named on stderr until a success clears it.
-  `result.json` carries a `failure` member. See `docs/agents/run-records.md`.
+  z.ai's weekly and monthly exhaustion (code 1310) counts as `quota`, so it rests until the reset
+  instead of for 30 minutes. `result.json` carries a `failure` member. See
+  `docs/agents/run-records.md`.
 
 - `pitwall usage` shows a resting account as `limit` with `resting until <time> UTC (<kind>)`.
   `--json` gains `pace` per window, a renewal hint in `detail` for a 7d or 30d window that renews
   within a day with room to spare, and `rank` and `band` per plan. The OpenCode Go row now reads
-  the Zen usage endpoint, and a new DeepSeek row shows the balance. See `docs/agents/usage.md`.
+  the Zen usage endpoint, taking the key from OpenCode's own credential store (the active entry),
+  falling back to `auth.json`, and calling the documented `inference/go/v1/usage` URL. A new
+  DeepSeek row shows the balance. See `docs/agents/usage.md`.
 
 - Route groups combine two to eight existing routes in one `[agents.profiles.groups.<name>]` table
   with `members = [...]`. Only `route-shim.sh` runs a group, trying members in order, skipping
   resting ones, and handing over only when the failed attempt left nothing behind; each attempt
   records a `group` member in `result.json`. See `docs/agents/routes.md`.
 
+- A project queue task whose attempt fails with a quota, rate, or credit failure is now parked as
+  `route_down`, and its dependents are held rather than failed. The park detail names the failure
+  kind and rest end in `queue decide`, and `queue explain` names the failure kind and rest end for
+  a failed task.
+
 - Dispatch warns on stderr, with a line number and a kind and never the value, when a prompt holds
   a token value of 20 or more characters, a bearer credential, or URL credentials, then continues.
 
 - `pitwall agents harnesses --check-updates` reports the newest published version of each installed
   harness and whether an update is available. It is read-only and makes no network request without
-  the flag.
+  the flag. opencode is checked against the `@opencode/cli` package, the one that matches its
+  release line.
 
 - `docs/sdlc/lessons.md` keeps a capped list of technical lessons, linked from `CONTRIBUTING.md`.
   The managed-config marker written by the Hermes and dsh profile sync now says how to undo it, and
