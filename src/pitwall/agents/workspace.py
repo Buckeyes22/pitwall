@@ -7,8 +7,10 @@ import fcntl
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
@@ -210,6 +212,8 @@ def _run_git(
     full_env = dict(os.environ if env is None else env)
     full_env.setdefault("LC_ALL", "C.UTF-8")
     full_env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    if os.environ.get("PITWALL_AGENTS_GIT_ECHO") == "1":
+        print(f"+ git {shlex.join(argv)}", file=sys.stderr)
     try:
         return subprocess.run(
             ["git", *argv],

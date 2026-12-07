@@ -484,119 +484,159 @@ def _runs_merge(
     queue_id: str | None,
     json_output: bool = False,
     abort: bool = False,
+    verbose: bool = False,
 ) -> int:
     from .evidence import EvidenceStore, GateRunLog
     from .merge import MergeStateError, merge_task
     from .workspace import _run_git
 
-    repo_root = Path.cwd()
-    if abort:
-        return _runs_merge_abort(dispatch_id, queue_id, repo_root, json_output)
+    echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
+    if verbose:
+        os.environ["PITWALL_AGENTS_GIT_ECHO"] = "1"
     try:
-        config = _runs_gate_config(repo_root)
-    except (OSError, ValueError, WorkspaceError) as exc:
-        print(f"pitwall agents: {exc}", file=sys.stderr)
-        return 1
-    if not config.quick:
-        return _runs_no_gates()
-    selected = _runs_queue_id(queue_id, repo_root)
-    if selected is None:
-        return 2
-    try:
-        metadata = load_worktree_metadata(os.environ, dispatch_id)
-        head = _run_git(["rev-parse", "HEAD"], cwd=Path(metadata.path))
-        delivery_sha = head.stdout.decode("utf-8", errors="replace").strip()
-        if not delivery_sha:
-            raise WorkspaceError(f"cannot read HEAD in {metadata.path}")
-        directory = _runs_queue_directory(repo_root)
-        outcome = merge_task(
-            os.environ,
-            repo_root,
-            queue_id=selected,
-            task_id=dispatch_id,
-            branch=metadata.branch,
-            delivery_sha=delivery_sha,
-            config=config,
-            store=EvidenceStore(directory),
-            log=GateRunLog(directory),
-            dispatch_id=dispatch_id,
-            resume=resume,
+        repo_root = Path.cwd()
+        if abort:
+            return _runs_merge_abort(dispatch_id, queue_id, repo_root, json_output)
+        try:
+            config = _runs_gate_config(repo_root)
+        except (OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        if not config.quick:
+            return _runs_no_gates()
+        selected = _runs_queue_id(queue_id, repo_root)
+        if selected is None:
+            return 2
+        try:
+            metadata = load_worktree_metadata(os.environ, dispatch_id)
+            head = _run_git(["rev-parse", "HEAD"], cwd=Path(metadata.path))
+            delivery_sha = head.stdout.decode("utf-8", errors="replace").strip()
+            if not delivery_sha:
+                raise WorkspaceError(f"cannot read HEAD in {metadata.path}")
+            directory = _runs_queue_directory(repo_root)
+            outcome = merge_task(
+                os.environ,
+                repo_root,
+                queue_id=selected,
+                task_id=dispatch_id,
+                branch=metadata.branch,
+                delivery_sha=delivery_sha,
+                config=config,
+                store=EvidenceStore(directory),
+                log=GateRunLog(directory),
+                dispatch_id=dispatch_id,
+                resume=resume,
+            )
+        except (MergeStateError, OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        _runs_outcome(
+            outcome.status,
+            "tip",
+            "tipSha",
+            outcome.tip_sha,
+            outcome.detail,
+            json_output=json_output,
+            ok=outcome.status == "merged",
+            hint=outcome.hint,
         )
-    except (MergeStateError, OSError, ValueError, WorkspaceError) as exc:
-        print(f"pitwall agents: {exc}", file=sys.stderr)
-        return 1
-    _runs_outcome(
-        outcome.status,
-        "tip",
-        "tipSha",
-        outcome.tip_sha,
-        outcome.detail,
-        json_output=json_output,
-        ok=outcome.status == "merged",
-        hint=outcome.hint,
-    )
-    return 0 if outcome.status == "merged" else 1
+        return 0 if outcome.status == "merged" else 1
+    finally:
+        if verbose:
+            if echo_previous is None:
+                os.environ.pop("PITWALL_AGENTS_GIT_ECHO", None)
+            else:
+                os.environ["PITWALL_AGENTS_GIT_ECHO"] = echo_previous
 
 
-def _runs_land(queue_id: str | None, json_output: bool = False) -> int:
+def _runs_land(queue_id: str | None, json_output: bool = False, verbose: bool = False) -> int:
     from .base_pin import pinned_base_branch
     from .evidence import EvidenceStore, GateRunLog
     from .landing import BaseHealthError, land
     from .workspace import _run_git
 
-    repo_root = Path.cwd()
+    echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
+    if verbose:
+        os.environ["PITWALL_AGENTS_GIT_ECHO"] = "1"
     try:
-        config = _runs_gate_config(repo_root)
-    except (OSError, ValueError, WorkspaceError) as exc:
-        print(f"pitwall agents: {exc}", file=sys.stderr)
-        return 1
-    if not config.quick:
-        return _runs_no_gates()
-    selected = _runs_queue_id(queue_id, repo_root)
-    if selected is None:
-        return 2
-    try:
-        directory = _runs_queue_directory(repo_root)
-        pinned = pinned_base_branch(directory)
-    except (OSError, ValueError) as exc:
-        print(f"pitwall agents: {exc}", file=sys.stderr)
-        return 1
-    if pinned is not None:
-        base_branch = pinned
-    else:
-        head = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=repo_root, check=False)
-        base_branch = head.stdout.decode("utf-8", errors="replace").strip()
-        if head.returncode != 0 or not base_branch:
-            print(
-                "pitwall agents: the checkout is on a detached HEAD; land needs a base branch",
-                file=sys.stderr,
-            )
+        repo_root = Path.cwd()
+        try:
+            config = _runs_gate_config(repo_root)
+        except (OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        if not config.quick:
+            return _runs_no_gates()
+        selected = _runs_queue_id(queue_id, repo_root)
+        if selected is None:
             return 2
-    try:
-        outcome = land(
-            os.environ,
-            repo_root,
-            queue_id=selected,
-            base_branch=base_branch,
-            config=config,
-            store=EvidenceStore(directory),
-            log=GateRunLog(directory),
+        try:
+            directory = _runs_queue_directory(repo_root)
+            pinned = pinned_base_branch(directory)
+        except (OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        if pinned is not None:
+            base_branch = pinned
+        else:
+            head = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=repo_root, check=False)
+            base_branch = head.stdout.decode("utf-8", errors="replace").strip()
+            if head.returncode != 0 or not base_branch:
+                print(
+                    "pitwall agents: the checkout is on a detached HEAD; land needs a base branch",
+                    file=sys.stderr,
+                )
+                return 2
+        try:
+            outcome = land(
+                os.environ,
+                repo_root,
+                queue_id=selected,
+                base_branch=base_branch,
+                config=config,
+                store=EvidenceStore(directory),
+                log=GateRunLog(directory),
+            )
+        except (BaseHealthError, OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        ok = outcome.status in {"landed", "up_to_date"}
+        data: dict[str, Any] = {
+            "status": outcome.status,
+            "baseSha": outcome.base_sha,
+            "detail": outcome.detail[:300],
+            "baseBranch": base_branch,
+        }
+        if outcome.hint is not None:
+            data["hint"] = outcome.hint
+        try:
+            from .queue_events import emit_queue_event
+
+            emit_queue_event(
+                os.environ,
+                repo_root,
+                "land.completed" if ok else "land.refused",
+                data=data,
+            )
+        except Exception:  # reason: a land event must never change the land result
+            pass
+        _runs_outcome(
+            outcome.status,
+            "base",
+            "baseSha",
+            outcome.base_sha,
+            outcome.detail,
+            json_output=json_output,
+            ok=ok,
+            hint=outcome.hint,
         )
-    except (BaseHealthError, OSError, ValueError, WorkspaceError) as exc:
-        print(f"pitwall agents: {exc}", file=sys.stderr)
-        return 1
-    ok = outcome.status in {"landed", "up_to_date"}
-    _runs_outcome(
-        outcome.status,
-        "base",
-        "baseSha",
-        outcome.base_sha,
-        outcome.detail,
-        json_output=json_output,
-        ok=ok,
-        hint=outcome.hint,
-    )
-    return 0 if ok else 1
+        return 0 if ok else 1
+    finally:
+        if verbose:
+            if echo_previous is None:
+                os.environ.pop("PITWALL_AGENTS_GIT_ECHO", None)
+            else:
+                os.environ["PITWALL_AGENTS_GIT_ECHO"] = echo_previous
 
 
 def _runs_evidence(sha: str) -> int:
@@ -2186,11 +2226,13 @@ def _add_run_commands(subparsers: Any) -> None:
     )
     merge.add_argument("--queue-id", dest="queue_id")
     merge.add_argument("--json", action="store_true", dest="json_output")
+    merge.add_argument("--verbose", action="store_true")
     land = run_commands.add_parser(
         "land", help="Fast-forward the base branch to the queue's integration tip."
     )
     land.add_argument("--queue-id", dest="queue_id")
     land.add_argument("--json", action="store_true", dest="json_output")
+    land.add_argument("--verbose", action="store_true")
     evidence = run_commands.add_parser(
         "evidence", help="Print the gate evidence recorded for one commit."
     )
@@ -2618,10 +2660,15 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_deliver(args.dispatch_id)
     if args.runs_command == "merge":
         return _runs_merge(
-            args.dispatch_id, args.resume, args.queue_id, args.json_output, args.abort
+            args.dispatch_id,
+            args.resume,
+            args.queue_id,
+            args.json_output,
+            args.abort,
+            args.verbose,
         )
     if args.runs_command == "land":
-        return _runs_land(args.queue_id, args.json_output)
+        return _runs_land(args.queue_id, args.json_output, args.verbose)
     if args.runs_command == "evidence":
         return _runs_evidence(args.sha)
     return _runs_cleanup(args.older_than, args.all)
