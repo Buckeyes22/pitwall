@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The project queue now records what it does as lifecycle events — `task.delivered`,
+  `task.gated`, `task.merged`, `task.parked` and `queue.base_red` — in the queue
+  directory's `events.jsonl`, and offers each to the hooks in `hooks.json`, so a
+  notify command can react to a parked or merged task without polling; `runs land`
+  records `land.completed` or `land.refused` the same way. `pitwall agents runs
+  list --json` prints the runs as one array with workspace, branch, merged and
+  corrupt fields, `pitwall agents queue show` opens with one line naming the base,
+  integration tip, merged-but-unlanded count, upstream position and base health,
+  and `runs merge --verbose` and `runs land --verbose` echo each git command to
+  stderr. See `docs/agents/lifecycle-hooks.md` and `docs/agents/queue.md`.
+
 - `pitwall agents worktrees list [--json]` shows every dispatch, integration and
   foreign worktree with its run state, task, branch, path, changed count and
   whether its delivery is merged; `pitwall agents worktrees prune [--dry-run]

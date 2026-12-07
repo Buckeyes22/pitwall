@@ -15,11 +15,20 @@ what a queue reuses later; this page documents only the Stage 1 surface.
 ## Commands
 
 ```bash
+pitwall agents runs list [--json]
 pitwall agents runs deliver <dispatch-id>
-pitwall agents runs merge <dispatch-id> [--resume | --abort] [--queue-id ID] [--json]
-pitwall agents runs land [--queue-id ID] [--json]
+pitwall agents runs merge <dispatch-id> [--resume | --abort] [--queue-id ID] [--json] [--verbose]
+pitwall agents runs land [--queue-id ID] [--json] [--verbose]
 pitwall agents runs evidence <sha>
 ```
+
+`runs list` prints one tab-separated line per recorded run: id, provider, model
+and status, with `-\t-\tcorrupt` for a run whose record does not parse. `--json`
+prints one array instead, one object per run with `id`, `provider`, `model`,
+`status`, `state`, `workspace` (the worktree path, or `null`), `branch`,
+`merged` (whether the current HEAD already contains the run's delivery commit)
+and `corrupt`; an empty state prints `[]`. The tab-separated output is unchanged
+when the flag is absent.
 
 `deliver` commits the dispatch worktree and runs its `quick` gates, then prints
 `sha=<commit> gates=green|red`. `merge` merges the delivered dispatch onto the
@@ -48,6 +57,19 @@ sees the same text as before. With `--json` each command prints one object
 instead of those lines: `{"status": ..., "tipSha": ..., "detail": ...}` for
 `merge` and `{"status": ..., "baseSha": ..., "detail": ...}` for `land`, with
 `null` for a sha that does not exist. Exit codes are unchanged.
+
+`merge --verbose` and `land --verbose` print `+ git <args>` to stderr before
+each git command the command runs, for following along when a merge or land
+takes a while. Without the flag nothing extra is printed, and the echo is
+restored after the command, so it never leaks into a later invocation.
+
+`runs land` also records one lifecycle event: `land.completed` when it finishes
+`landed` or `up_to_date`, and `land.refused` for every other status. The event
+carries the status, base sha, detail (cut to 300 characters), base branch and any
+hint, is appended to the queue's `events.jsonl`, and is offered to the hooks in
+`hooks.json`. `runs merge` emits no event, and neither event changes what the
+command prints or its exit code. See
+[Queue and land events](lifecycle-hooks.md#queue-and-land-events).
 
 Exit codes are `0` success, `1` red or refused, and `2` usage. A bare
 `merge`, `land`, or `evidence` that cannot find what it needs exits `1` or `2`

@@ -72,3 +72,68 @@ A hook can pull the operator in the moment an ask escalates — for example, a t
 ```
 
 See [the orchestrator channel](orchestrator-channel.md) for the full contract.
+
+## Queue and land events
+
+The project queue and `runs land` emit these events through the same
+`hooks.json` pipeline. They are recorded as one JSON object per line in the
+queue directory's `events.jsonl` and offered, in turn, to the hooks registered
+for each event name:
+
+| Event | When | `data` keys |
+| --- | --- | --- |
+| `task.delivered` | A task's delivery commit was recorded. | `deliverySha` |
+| `task.gated` | A gate round finished and the task reached `gated`. | `green` (boolean), `gates` (the failing gate commands) |
+| `task.merged` | The task's delivery was merged onto the integration branch. | `mergedSha` |
+| `task.parked` | The task parked and needs an operator decision. | `reason`, `detail` (cut to 200 characters) |
+| `queue.base_red` | A task parked because the base is red; emitted beside `task.parked`. | `detail` (cut to 200 characters) |
+| `land.completed` | `runs land` finished with status `landed` or `up_to_date`. | `status`, `baseSha`, `detail` (cut to 300 characters), `baseBranch`, `hint` when present |
+| `land.refused` | `runs land` finished with any other status. | `status`, `baseSha`, `detail` (cut to 300 characters), `baseBranch`, `hint` when present |
+
+The queue directory is
+`${XDG_STATE_HOME:-~/.local/state}/pitwall/agents/queues/<queue-key>/` (see
+[the queue](queue.md#state-location-and-files)). Its `events.jsonl` is
+append-only, and hook output for these events is captured below that directory's
+`hooks/`, with the same `<event>-<id>.stdout.log`, `<event>-<id>.stderr.log`
+and `<event>-<id>.json` files the dispatch hooks produce.
+
+The envelope has the same shape as a dispatch event: `schemaVersion` is `1`,
+and every event carries `eventId`, `event`, `timestamp`, `dispatchId` (the
+task's latest attempt dispatch id, or `""` when it has none), `workflowId`
+(`null` for these events), `taskId` (the queue task id; `null` for the land
+events), `provider` (`queue`), `model` (`queue`) and `data`. Each event is
+emitted once per state change, after the queue and merge locks are released, so
+a hook never runs while the queue is locked. `runs merge` emits no event; only
+`runs land` records `land.completed` or `land.refused`, and neither changes what
+the command prints or its exit code.
+
+These events are the post-event half of the lifecycle: a hook cannot veto a
+merge, a land or a task transition, because the gates already vetoed before
+the state changed. A broken `events.jsonl`, malformed hook configuration or a
+crashing hook is ignored, exactly like the dispatch hooks.
+
+One entry, registered for both events, runs a notify command on `task.parked`
+and on `land.refused`:
+
+```json
+{
+  "task.parked": [
+    {
+      "command": ["/home/user/bin/notify-operator", "--queue-event"],
+      "timeoutSeconds": 5,
+      "failurePolicy": "ignore"
+    }
+  ],
+  "land.refused": [
+    {
+      "command": ["/home/user/bin/notify-operator", "--queue-event"],
+      "timeoutSeconds": 5,
+      "failurePolicy": "ignore"
+    }
+  ]
+}
+```
+
+The hook reads the event object on stdin and can use `PITWALL_AGENTS_TASK_ID`
+(the task, for the queue events), `PITWALL_AGENTS_DISPATCH_ID` and
+`PITWALL_AGENTS_EVENT` instead of parsing it.

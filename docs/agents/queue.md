@@ -216,7 +216,32 @@ differences below.
 
 `queue add` prints each assigned id on its own line. `queue show` prints a tab
 table of id, state, priority, mode, dependencies and title; `--json` prints the
-stored document plus the effective configuration. `queue approve` moves only a
+stored document plus the effective configuration.
+
+Before the table, `queue show` prints one header line describing what the queue
+is building on:
+
+```text
+base develop @ 1a2b3c4 | integration 5d6e7f8 | 2 merged, not landed | upstream origin/develop +1/-0 | health green
+```
+
+The segments are the pinned base branch and its short sha, the integration
+branch tip (or `-` when no integration worktree exists), how many tasks are
+merged but not landed, how the base stands against its upstream tracking ref as
+of the last fetch (`+ahead/-behind`; the segment is omitted when there is no
+upstream), and the saved base health (`green`, `red` or `unknown`). The header is
+omitted when the queue never ran, so a repository without a queue still prints
+only the empty table.
+
+`queue show --json` adds the same values under `overview`: `baseBranch`,
+`baseSha`, `integrationBranch`, `integrationTip`, `mergedUnlanded`, `upstream`
+(`{"ref": ..., "ahead": ..., "behind": ...}` or `null`) and `baseHealth`, with
+`null` where a value is unknown.
+
+The queue records each task transition as a lifecycle event (`task.delivered`,
+`task.gated`, `task.merged`, `task.parked`, `queue.base_red`) and offers it to
+the hooks in `hooks.json`; see
+[Queue and land events](lifecycle-hooks.md#queue-and-land-events). `queue approve` moves only a
 `proposed` task to `pending`. `queue cancel` accepts any task that has not
 merged, including a proposed one.
 
