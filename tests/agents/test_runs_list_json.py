@@ -21,6 +21,8 @@ from tests.agents.shim_test_support import PITWALL
 ISOLATED_ID = "11111111-1111-4111-8111-111111111111"
 SHARED_ID = "22222222-2222-4222-8222-222222222222"
 CORRUPT_ID = "33333333-3333-4333-8333-333333333333"
+MERGED_ID = "44444444-4444-4444-8444-444444444444"
+UNMERGED_ID = "55555555-5555-4555-8555-555555555555"
 
 
 def make_repo(tmp_path: Path) -> Path:
@@ -197,6 +199,55 @@ def test_default_text_output_is_unchanged(tmp_path: Path) -> None:
         f"{SHARED_ID}\tcodex\tgpt-5\tsucceeded",
         f"{CORRUPT_ID}\t-\t-\tcorrupt",
     ]
+
+
+def git(repo: Path, *args: str) -> str:
+    result = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+    return result.stdout.strip()
+
+
+def commit_in_worktree(worktree: Path, name: str, text: str, message: str) -> str:
+    (worktree / name).write_text(text, encoding="utf-8")
+    git(worktree, "add", name)
+    git(worktree, "commit", "-q", "-m", message)
+    return git(worktree, "rev-parse", "HEAD")
+
+
+def record_delivery(env: dict[str, str], run_id: str, final_sha: str, *, age: float = 0.0) -> Path:
+    """Write a run directory whose changeset records *final_sha* as delivered."""
+
+    path = write_run(
+        env,
+        run_id,
+        {"provider": "opencode", "model": "test/model-1", "state": "succeeded"},
+        age=age,
+    )
+    (path / "changeset.json").write_text(
+        json.dumps({"schemaVersion": 1, "dispatchId": run_id, "finalSha": final_sha}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_merged_delivery_is_reported_per_run(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    env = make_env(tmp_path)
+
+    merged_worktree = Path(prepare_isolated_worktree(env, MERGED_ID, repo).path)
+    merged_sha = commit_in_worktree(merged_worktree, "merged.txt", "merged\n", "merged work")
+    record_delivery(env, MERGED_ID, merged_sha, age=10)
+    git(repo, "merge", "-q", "--ff-only", merged_sha)
+
+    open_worktree = Path(prepare_isolated_worktree(env, UNMERGED_ID, repo).path)
+    open_sha = commit_in_worktree(open_worktree, "open.txt", "open\n", "open work")
+    record_delivery(env, UNMERGED_ID, open_sha, age=100)
+
+    result = run_cli(repo, env, "runs", "list", "--json")
+
+    assert result.returncode == 0, result.stderr
+    rows = {row["id"]: row for row in json.loads(result.stdout)}
+    assert rows[MERGED_ID]["merged"] is True
+    assert rows[UNMERGED_ID]["merged"] is False
 
 
 def test_json_output_is_exactly_one_document(tmp_path: Path) -> None:

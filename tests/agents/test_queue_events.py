@@ -35,6 +35,10 @@ RECORDER = (
     "    handle.write(sys.stdin.read())\n"
 )
 FAILING_GATE = "raise SystemExit(1)"
+LONG_DETAIL_MARKER = "abcdefghij" * 50
+LONG_DETAIL_GATE = (
+    "import sys; sys.stderr.write('Error: ' + 'abcdefghij' * 50 + '\\n'); raise SystemExit(1)"
+)
 EVENT_NAMES = ("task.delivered", "task.gated", "task.merged", "task.parked", "queue.base_red")
 
 
@@ -178,6 +182,45 @@ def test_parked_task_reports_its_reason(fixture: QueueFixture) -> None:
     parked = [event for event in captured(fixture) if event["event"] == "task.parked"]
     assert len(parked) == 1
     assert parked[0]["data"]["reason"] == "fix_rounds_exhausted"
+
+
+def test_parked_detail_is_cut_to_two_hundred_characters(fixture: QueueFixture) -> None:
+    install_recorder(fixture.env)
+    store = fixture.store
+    store.set_config("gates", {"quick": [[sys.executable, "-c", LONG_DETAIL_GATE]]})
+    store.add([write_task()])
+    runner = DeliveryRunner(fixture.env, fixture.repo, {"T-001": [write_change_behavior]})
+
+    result = run_queue(fixture.env, fixture.repo, runner=runner, max_concurrency=1)
+
+    assert result["tasks"]["T-001"]["state"] == "parked", result
+    (record,) = store.read()["tasks"]
+    park_detail = record["parkDetail"]
+    assert LONG_DETAIL_MARKER in park_detail
+    assert len(park_detail) > 500
+    parked = [event for event in captured(fixture) if event["event"] == "task.parked"]
+    assert len(parked) == 1
+    detail = parked[0]["data"]["detail"]
+    assert len(detail) == 200
+    assert detail == park_detail[:200]
+
+
+def test_short_park_detail_passes_through_unchanged(fixture: QueueFixture) -> None:
+    install_recorder(fixture.env)
+    store = fixture.store
+    store.set_config("gates", {"quick": [[sys.executable, "-c", FAILING_GATE]]})
+    store.add([write_task()])
+    runner = DeliveryRunner(fixture.env, fixture.repo, {"T-001": [write_change_behavior]})
+
+    result = run_queue(fixture.env, fixture.repo, runner=runner, max_concurrency=1)
+
+    assert result["tasks"]["T-001"]["state"] == "parked", result
+    (record,) = store.read()["tasks"]
+    park_detail = record["parkDetail"]
+    assert len(park_detail) < 200
+    parked = [event for event in captured(fixture) if event["event"] == "task.parked"]
+    assert len(parked) == 1
+    assert parked[0]["data"]["detail"] == park_detail
 
 
 def test_red_base_emits_queue_base_red(fixture: QueueFixture) -> None:
