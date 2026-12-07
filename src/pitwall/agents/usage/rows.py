@@ -213,13 +213,13 @@ def _longest_reset(row: Row) -> float:
     return max(candidates, key=lambda item: item[0])[1].timestamp()
 
 
-def _sort_key(row: Row, index: int) -> tuple[int, float, int, int]:
+def _sort_key(row: Row, index: int) -> tuple[int, float, float, int]:
     row_band = band(row)
     if row_band == 0:
         return (0, _longest_reset(row), _plan_order(row), index)
     if row_band == 1:
         return (1, float(_plan_order(row)), index, 0)
-    return (row_band, float(_fullest(row) or 0), 1 if row.status == "limit" else 0, index)
+    return (row_band, 1 if row.status == "limit" else 0, float(_fullest(row) or 0), index)
 
 
 def rank(rows: Sequence[Row], now: datetime) -> list[tuple[int, int]]:

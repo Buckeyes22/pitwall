@@ -323,6 +323,112 @@ class RankTests(unittest.TestCase):
         self.assertEqual(1, rows.band(measured(None)))
         self.assertEqual(1, rows.band(measured(None, "unknown")))
 
+    def test_stale_and_error_rows_with_a_number_stay_band_one(self) -> None:
+        unknown = (rows.Window("7d", 40, None),)
+        measured = (rows.Window("7d", 40, "2026-10-01T12:00:00Z"),)
+        self.assertEqual(1, rows.band(self.row("claude", unknown, "stale")))
+        self.assertEqual(1, rows.band(self.row("claude", unknown, "error")))
+        self.assertEqual(0, rows.band(self.row("claude", measured)))
+
+    def test_a_known_plan_outranks_an_unknown_plan_in_the_same_hour(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("zzz-unknown-plan", (rows.Window("7d", 50, "2026-09-30T15:45:00Z"),)),
+                self.row("claude", (rows.Window("7d", 50, "2026-09-30T15:10:00Z"),)),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 0), (1, 0)], ranked)
+
+    def test_band_one_follows_plan_order_not_input_order(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("glm", (), "unknown"),
+                self.row("claude", (), "unknown"),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 1), (1, 1)], ranked)
+
+    def test_a_row_with_no_resetting_window_ranks_after_one_that_has_one(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("claude", (rows.Window("5h", 40, None),)),
+                self.row("glm", (rows.Window("5h", 40, "2026-09-28T16:00:00Z"),)),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 0), (1, 0)], ranked)
+
+    def test_the_longest_window_decides_even_when_a_short_window_resets_first(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row(
+                    "claude",
+                    (
+                        rows.Window("5h", 10, "2026-09-28T13:00:00Z"),
+                        rows.Window("7d", 50, "2026-10-04T12:00:00Z"),
+                    ),
+                ),
+                self.row("codex", (rows.Window("7d", 20, "2026-10-01T12:00:00Z"),)),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 0), (1, 0)], ranked)
+
+    def test_the_longest_window_decides_when_a_shorter_window_resets_later(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row(
+                    "claude",
+                    (
+                        rows.Window("7d", 50, "2026-09-28T13:00:00Z"),
+                        rows.Window("5h", 10, "2026-09-28T16:00:00Z"),
+                    ),
+                ),
+                self.row("codex", (rows.Window("7d", 20, "2026-09-28T14:00:00Z"),)),
+            ],
+            NOW,
+        )
+        self.assertEqual([(1, 0), (2, 0)], ranked)
+
+    def test_a_resting_limit_row_ranks_after_a_full_but_usable_row(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("deepseek", (rows.Window("5h", 20, None),), "limit"),
+                self.row("claude", (rows.Window("7d", 99, None),), "ok"),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 3), (1, 3)], ranked)
+
+    def test_exhausted_rows_rank_by_fullness_when_neither_is_a_limit(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("claude", (rows.Window("7d", 99, None),), "warn"),
+                self.row("codex", (rows.Window("7d", 98, None),), "warn"),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 3), (1, 3)], ranked)
+
+    def test_limit_rows_rank_by_fullness_too(self) -> None:
+        ranked = rows.rank(
+            [
+                self.row("claude", (rows.Window("5h", 30, None),), "limit"),
+                self.row("codex", (rows.Window("5h", 10, None),), "limit"),
+            ],
+            NOW,
+        )
+        self.assertEqual([(2, 3), (1, 3)], ranked)
+
+    def test_equal_keys_keep_input_order(self) -> None:
+        windows = (rows.Window("5h", 50, None),)
+        ranked = rows.rank(
+            [self.row("claude", windows, "limit"), self.row("claude", windows, "limit")], NOW
+        )
+        self.assertEqual([(1, 3), (2, 3)], ranked)
+
 
 class TableTests(unittest.TestCase):
     def test_rows_render_with_reset_times_and_routes(self) -> None:
