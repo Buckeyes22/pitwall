@@ -134,6 +134,17 @@ class PaceTests(unittest.TestCase):
     def test_a_past_reset_clamps_elapsed_to_one_hundred(self) -> None:
         self.assertEqual(-90.0, rows.pace(rows.Window("7d", 10, "2026-09-28T06:00:00Z"), NOW))
 
+    def test_half_elapsed_has_no_lead_for_each_window_length(self) -> None:
+        self.assertEqual(0.0, rows.pace(rows.Window("5h", 50, "2026-09-28T14:30:00Z"), NOW))
+        self.assertEqual(0.0, rows.pace(rows.Window("7d", 50, "2026-10-02T00:00:00Z"), NOW))
+        self.assertEqual(0.0, rows.pace(rows.Window("30d", 50, "2026-10-13T12:00:00Z"), NOW))
+
+    def test_a_reset_beyond_the_window_clamps_elapsed_to_zero(self) -> None:
+        self.assertEqual(10.0, rows.pace(rows.Window("5h", 10, "2026-09-28T22:00:00Z"), NOW))
+
+    def test_each_window_length_is_the_nominal_span(self) -> None:
+        self.assertEqual({"5h": 18000, "7d": 604800, "30d": 2592000}, rows.WINDOW_SECONDS)
+
 
 class RenewalHintTests(unittest.TestCase):
     def test_a_long_window_with_room_hints(self) -> None:
@@ -154,6 +165,33 @@ class RenewalHintTests(unittest.TestCase):
 
     def test_a_reset_beyond_a_day_does_not_hint(self) -> None:
         self.assertIsNone(rows.renewal_hint(rows.Window("7d", 40, "2026-09-30T18:00:00Z"), NOW))
+
+    def test_the_hint_threshold_is_strictly_under_eighty_five(self) -> None:
+        for used in (84, 84.9):
+            self.assertIsNotNone(
+                rows.renewal_hint(rows.Window("7d", used, "2026-09-28T22:00:00Z"), NOW)
+            )
+        for used in (85, 86):
+            self.assertIsNone(
+                rows.renewal_hint(rows.Window("7d", used, "2026-09-28T22:00:00Z"), NOW)
+            )
+
+    def test_the_hint_window_includes_exactly_one_day(self) -> None:
+        self.assertIsNotNone(rows.renewal_hint(rows.Window("7d", 40, "2026-09-29T12:00:00Z"), NOW))
+        self.assertIsNone(rows.renewal_hint(rows.Window("7d", 40, "2026-09-29T12:00:01Z"), NOW))
+
+    def test_a_reset_at_the_present_moment_does_not_hint(self) -> None:
+        self.assertIsNone(rows.renewal_hint(rows.Window("7d", 40, "2026-09-28T12:00:00Z"), NOW))
+        self.assertEqual(
+            "7d renews in 1h with 60% unused",
+            rows.renewal_hint(rows.Window("7d", 40, "2026-09-28T12:00:01Z"), NOW),
+        )
+
+    def test_hours_are_rounded_down(self) -> None:
+        self.assertEqual(
+            "7d renews in 10h with 60% unused",
+            rows.renewal_hint(rows.Window("7d", 40, "2026-09-28T22:59:59Z"), NOW),
+        )
 
 
 class RowDetailTests(unittest.TestCase):
@@ -185,6 +223,34 @@ class RowDetailTests(unittest.TestCase):
         lines = rows.render_table([row], now=NOW).splitlines()
         self.assertIn("5h 41% resets 14:20", lines[1])
         self.assertIn("resting until 2026-09-28 13:00 UTC (quota)", lines[1])
+
+
+class UsageCellTests(unittest.TestCase):
+    def usage_line(self, windows: tuple[rows.Window, ...], detail: str) -> str:
+        row = rows.Row(
+            "claude",
+            "home",
+            (),
+            "Claude",
+            "Max 20x",
+            windows,
+            "ok",
+            detail,
+            "2026-09-28T12:00:00Z",
+        )
+        return rows.render_table([row], now=NOW).splitlines()[1]
+
+    def test_windows_and_detail_are_separated_by_two_spaces(self) -> None:
+        line = self.usage_line((rows.Window("5h", 41, "2026-09-28T14:20:00Z"),), "note")
+        self.assertIn("5h 41% resets 14:20  note", line)
+
+    def test_a_detail_without_windows_is_the_whole_cell(self) -> None:
+        line = self.usage_line((), "only a note")
+        self.assertIn("only a note", line)
+
+    def test_neither_windows_nor_detail_renders_a_dash(self) -> None:
+        line = self.usage_line((), "")
+        self.assertEqual(1, line.count("-"))
 
 
 class TableTests(unittest.TestCase):
