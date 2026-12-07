@@ -517,3 +517,29 @@ def test_evidence_scrubs_request_and_opaque_ids() -> None:
     assert "0f3c2a9b8d" not in request_id.evidence
     assert "[id]" in opaque_id.evidence
     assert "ZxQpLm" not in opaque_id.evidence
+
+
+def test_limit_exhausted_phrase_is_quota_in_any_case() -> None:
+    lower = classify_text("Daily limit exhausted for this key", now=NOW)
+    upper = classify_text("DAILY LIMIT EXHAUSTED", now=NOW)
+
+    assert lower.kind == "quota"
+    assert upper.kind == "quota"
+
+
+def test_weekly_monthly_limit_phrase_with_spaced_slash_is_quota() -> None:
+    slash = classify_text("Weekly/Monthly limit reached", now=NOW)
+    spaced = classify_text("monthly / weekly limit hit", now=NOW)
+
+    assert slash.kind == "quota"
+    assert spaced.kind == "quota"
+
+
+def test_provider_quota_requires_a_literal_dot() -> None:
+    lower = classify_text('{"type":"provider.quota"}', now=NOW)
+    upper = classify_text("PROVIDER.QUOTA", now=NOW)
+    no_dot = classify_text("providerXquota", now=NOW)
+
+    assert lower.kind == "quota"
+    assert upper.kind == "quota"
+    assert no_dot.kind == "other"
