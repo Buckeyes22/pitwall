@@ -62,6 +62,23 @@ def add_queue_commands(subparsers: Any) -> None:
     show = commands.add_parser("show", help="Show the queue and its configuration.")
     show.add_argument("--json", action="store_true", dest="json_output")
 
+    config_parser = commands.add_parser(
+        "config",
+        help="Compare or apply the committed configuration in .pitwall/queue.json.",
+    )
+    config_commands = config_parser.add_subparsers(dest="config_command", required=True)
+    config_status = config_commands.add_parser(
+        "status", help="Report whether the committed configuration differs from this queue."
+    )
+    config_status.add_argument("--json", action="store_true", dest="json_output")
+    config_sync = config_commands.add_parser(
+        "sync", help="Apply the committed configuration to this queue."
+    )
+    config_sync.add_argument(
+        "--trust", action="store_true", help="Apply a committed gate command change too."
+    )
+    config_sync.add_argument("--json", action="store_true", dest="json_output")
+
     set_parser = commands.add_parser(
         "set", help="Change a task field, or replace a configuration section from a JSON file."
     )
@@ -266,6 +283,7 @@ def _overview_line(summary: Mapping[str, Any]) -> str | None:
 
 def _handle_show(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
     from .queue_overview import overview
+    from .queue_shared_config import status as shared_status
 
     payload = show_payload(env, repo_root)
     summary = overview(env, Path(repo_root))
@@ -276,11 +294,64 @@ def _handle_show(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
         line = _overview_line(summary)
         if line is not None:
             print(line)
+        try:
+            shared = shared_status(QueueStore(env, Path(repo_root)), Path(repo_root))
+        except QueueError:
+            shared = {"present": False, "drift": []}
+        if shared["present"] and shared["drift"]:
+            print(
+                "committed configuration differs from this queue"
+                " (run: pitwall agents queue config status)"
+            )
         _render_table(payload)
         important = _important_open(env, repo_root)
         if important:
             print(f"checks: {important} important suggestion(s) open", file=sys.stderr)
     return 0
+
+
+def _handle_config(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
+    from .queue_shared_config import status as shared_status
+    from .queue_shared_config import sync as shared_sync
+
+    store = QueueStore(env, Path(repo_root))
+    command = getattr(args, "config_command", None)
+    if command == "status":
+        report = shared_status(store, Path(repo_root))
+        if getattr(args, "json_output", False):
+            print(json.dumps(report, indent=2, sort_keys=True))
+        elif not report["present"]:
+            print("no committed queue configuration at .pitwall/queue.json")
+        elif not report["drift"] and not report["untrusted"]:
+            print("in sync")
+        else:
+            if report["drift"]:
+                print(f"drift: {', '.join(report['drift'])}")
+            if report["untrusted"]:
+                print(
+                    "gate commands differ"
+                    f" (setup {str(report['currentSetupHash'])[:12]}"
+                    f" -> {str(report['committedSetupHash'])[:12]});"
+                    " apply with: pitwall agents queue config sync --trust"
+                )
+        return 1 if report["drift"] or report["untrusted"] else 0
+    if command == "sync":
+        result = shared_sync(
+            store,
+            Path(repo_root),
+            trust=bool(getattr(args, "trust", False)),
+        )
+        if getattr(args, "json_output", False):
+            print(json.dumps(result, indent=2, sort_keys=True))
+        else:
+            if result["applied"]:
+                print(f"applied: {', '.join(result['applied'])}")
+            for item in result["skipped"]:
+                print(f"skipped: {item['section']}: {item['reason']}")
+            if not result["applied"] and not result["skipped"]:
+                print("nothing to apply")
+        return 1 if result["skipped"] else 0
+    raise QueueError(f"unknown config command {command!r}")
 
 
 def _handle_set(args: Any, env: Mapping[str, str], repo_root: Path) -> int:
@@ -936,6 +1007,8 @@ def handle_queue(args: Any, env: Mapping[str, str]) -> int:
             return _handle_show(args, env, repo_root)
         if command == "set":
             return _handle_set(args, env, repo_root)
+        if command == "config":
+            return _handle_config(args, env, repo_root)
         if command == "approve":
             return _handle_approve(args, env, repo_root)
         if command == "cancel":
