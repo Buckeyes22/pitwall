@@ -2113,6 +2113,62 @@ def _worktrees_list(json_output: bool) -> int:
     return 0
 
 
+_CD_FILE_VARIABLE = "PITWALL_AGENTS_CD_FILE"
+
+
+def _cd_file_target() -> str | None:
+    """Return the directory-change file the caller asked for, if any."""
+    target = os.environ.get(_CD_FILE_VARIABLE, "")
+    return target or None
+
+
+def _write_cd_file(target: str, value: str) -> bool:
+    """Write ``value`` and a newline to ``target``; warn instead of failing."""
+    try:
+        Path(target).write_text(f"{value}\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"pitwall agents: warning: cannot write {target}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _runs_path(dispatch_id: str | None, cd: bool) -> int:
+    from .worktree_report import _workspace_for
+
+    dispatch_id = _infer_dispatch_id(dispatch_id, "path")
+    if dispatch_id is None:
+        return 2
+    try:
+        path = find_run(os.environ, dispatch_id)
+    except FileNotFoundError as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    workspace = _workspace_for(os.environ, path.name)
+    worktree = workspace.get("path") if workspace is not None else None
+    if not isinstance(worktree, str) or not worktree:
+        print(
+            f"pitwall agents: run {path.name} uses the shared workspace; "
+            "inspect the files named by its asks in place",
+            file=sys.stderr,
+        )
+        return 1
+    if not cd:
+        print(worktree)
+        return 0
+    target = _cd_file_target()
+    if target is None:
+        print(worktree)
+        print(
+            'tip: run  eval "$(pitwall agents shell-init bash)"  '
+            "and use  pwcd <id>  to change directory",
+            file=sys.stderr,
+        )
+        return 0
+    if not _write_cd_file(target, worktree):
+        print(worktree)
+    return 0
+
+
 def _worktrees_prune(dry_run: bool, force: bool) -> int:
     from .base_pin import pinned_base_branch
     from .queue_store import queue_directory
@@ -2181,6 +2237,9 @@ def _worktrees_prune(dry_run: bool, force: bool) -> int:
             print(f"kept {item.path}: not attempted")
     if any(cwd_real == path or path in cwd_real.parents for path in removed):
         print(f"now in a removed worktree; cd {repo_root}")
+        target = _cd_file_target()
+        if target is not None:
+            _write_cd_file(target, str(repo_root))
     return 0
 
 
@@ -2214,6 +2273,15 @@ def _add_worktree_commands(subparsers: Any) -> None:
     )
 
 
+def _add_shell_init_command(subparsers: Any) -> None:
+    shell_init = subparsers.add_parser(
+        "shell-init",
+        help="Print a shell wrapper (pwcd) that changes into a run's worktree.",
+    )
+    shell_init.add_argument("shell", choices=("bash", "zsh", "fish"))
+    shell_init.add_argument("--quiet", action="store_true", help="Omit the leading comment lines.")
+
+
 def _add_run_commands(subparsers: Any) -> None:
     runs = subparsers.add_parser(
         "runs", help="List, inspect, resume, stop, apply, and clean up dispatch runs."
@@ -2244,6 +2312,15 @@ def _add_run_commands(subparsers: Any) -> None:
     logs = run_commands.add_parser("logs", help="Print a run's stdout and/or stderr.")
     logs.add_argument("dispatch_id")
     logs.add_argument("--channel", choices=("stdout", "stderr", "both"), default="stdout")
+    path_command = run_commands.add_parser(
+        "path", help="Print the isolated worktree path of one run."
+    )
+    path_command.add_argument("dispatch_id", nargs="?", default=None)
+    path_command.add_argument(
+        "--cd",
+        action="store_true",
+        help="Write the path to $PITWALL_AGENTS_CD_FILE instead of printing it.",
+    )
     cleanup = run_commands.add_parser(
         "cleanup",
         help=(
@@ -2550,6 +2627,7 @@ def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     _add_dispatch_commands(subparsers)
     _add_run_commands(subparsers)
     _add_worktree_commands(subparsers)
+    _add_shell_init_command(subparsers)
     if queue_commands:
         _add_queue_commands(subparsers)
     _add_doctor_commands(subparsers)
@@ -2687,8 +2765,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.worktrees_command == "list":
             return _worktrees_list(args.json_output)
         return _worktrees_prune(args.dry_run, args.force)
+    if args.command == "shell-init":
+        from . import shell_init
+
+        sys.stdout.write(shell_init.render(args.shell, quiet=args.quiet))
+        return 0
     if args.runs_command == "list":
         return _runs_list(args.json_output)
+    if args.runs_command == "path":
+        return _runs_path(args.dispatch_id, args.cd)
     if args.runs_command == "usage":
         return _runs_usage(args)
     if args.runs_command == "show":
