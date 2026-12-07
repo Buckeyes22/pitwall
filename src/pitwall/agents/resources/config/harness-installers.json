@@ -126,7 +126,7 @@
     },
     "opencode": {
       "documentationUrl": "https://opencode.ai/docs/",
-      "latestVersionSource": { "npm": "opencode-ai" },
+      "latestVersionSource": { "npm": "@opencode/cli" },
       "platforms": {
         "darwin": {
           "installerUrl": "https://opencode.ai/install",
