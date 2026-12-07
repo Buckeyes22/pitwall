@@ -22,13 +22,17 @@ unreadable `pitwall.toml` exits 2.
 | `account` | Short label for the account; empty when the plan has one account |
 | `routes` | Routes that send work to this account; empty means the harness default |
 | `label`, `tier` | Display name, and the plan tier when the source reports one |
-| `windows` | `{name, used_pct, resets_at}` for `5h`, `7d`, or `30d`; times are UTC |
+| `windows` | `{name, used_pct, resets_at, pace}` for `5h`, `7d`, or `30d`; times are UTC. `pace` is percentage points ahead of an even burn through the window, and appears only in `--json` |
 | `status` | `ok`, `warn` (80 percent or more), `limit` (100 percent or a reported limit), `error`, `stale`, or `unknown` |
 | `detail` | The reason for `error`, `stale`, or `unknown`, or an extra figure |
 | `observed_at` | When the row was read |
 
 `error`, `stale`, and `unknown` mean there is no information. They never mean the plan is used up.
 `stale` keeps the last good numbers.
+
+A `7d` or `30d` window that resets within 24 hours with more than 15 percent unused adds
+`<name> renews in <N>h with <M>% unused` to the row's detail. Hints are computed at render time,
+so the table and `--json` show them even for a cached row.
 
 ## Where each plan is read from
 

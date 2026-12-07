@@ -45,6 +45,16 @@ def _routes_context() -> tuple[dict[str, Any], dict[str, Any], Path]:
     return registry, load_profiles(os.environ, registry=registry), _home_dir()
 
 
+def _row_payload(row: usage.Row, now: datetime) -> dict[str, Any]:
+    """A row as JSON, with the render-time pace and detail."""
+    payload = row.to_dict()
+    payload["windows"] = [
+        {**window.to_dict(), "pace": usage.rows.pace(window, now)} for window in row.windows
+    ]
+    payload["detail"] = usage.rows.row_detail(row, now)
+    return payload
+
+
 def _show(json_output: bool) -> int:
     try:
         registry, config, home = _routes_context()
@@ -56,7 +66,10 @@ def _show(json_output: bool) -> int:
     if json_output:
         print(
             json.dumps(
-                {"observed_at": usage.iso_utc(now), "plans": [row.to_dict() for row in rows]},
+                {
+                    "observed_at": usage.iso_utc(now),
+                    "plans": [_row_payload(row, now) for row in rows],
+                },
                 indent=2,
                 sort_keys=True,
             )

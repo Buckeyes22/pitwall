@@ -6,7 +6,7 @@ import json
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib import error, request
 
@@ -15,6 +15,9 @@ WARN_AT = 80
 LIMIT_AT = 100
 DETAIL_MAX = 120
 RESPONSE_CAP = 1024 * 1024
+WINDOW_SECONDS = {"5h": 18000, "7d": 604800, "30d": 2592000}
+HINT_WITHIN = timedelta(hours=24)
+HINT_UNDER = 85
 Opener = Callable[..., Any]
 
 
@@ -104,6 +107,47 @@ def from_epoch(seconds: float) -> str:
     return iso_utc(datetime.fromtimestamp(seconds, tz=UTC))
 
 
+def pace(window: Window, now: datetime) -> float | None:
+    """Percentage points ahead of an even burn through the window; None when unknown."""
+    length = WINDOW_SECONDS.get(window.name)
+    if length is None or window.used_pct is None or window.resets_at is None:
+        return None
+    try:
+        resets = parse_instant(window.resets_at)
+    except ValueError:
+        return None
+    elapsed_pct = 100 * (1 - (resets - now).total_seconds() / length)
+    clamped = min(100.0, max(0.0, elapsed_pct))
+    return round(window.used_pct - clamped, 1)
+
+
+def renewal_hint(window: Window, now: datetime) -> str | None:
+    """A hint for a long window that renews within a day with room to spare."""
+    if window.name not in ("7d", "30d"):
+        return None
+    if window.used_pct is None or window.used_pct >= HINT_UNDER or window.resets_at is None:
+        return None
+    try:
+        resets = parse_instant(window.resets_at)
+    except ValueError:
+        return None
+    remaining = resets - now
+    if not timedelta(0) < remaining <= HINT_WITHIN:
+        return None
+    hours = max(1, int(remaining.total_seconds() // 3600))
+    return f"{window.name} renews in {hours}h with {round(100 - window.used_pct)}% unused"
+
+
+def row_detail(row: Row, now: datetime) -> str:
+    """The row's detail with any renewal hints appended."""
+    parts = [row.detail] if row.detail else []
+    for window in row.windows:
+        hint = renewal_hint(window, now)
+        if hint is not None:
+            parts.append(hint)
+    return "; ".join(parts)
+
+
 def percent(value: Any) -> int | None:
     """Round half up to a whole percent; anything that is not a finite number is None."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -159,6 +203,14 @@ def _window_text(window: Window, now: datetime) -> str:
     return f"{window.name} {used}" + (f" {verb} {when}" if when else "")
 
 
+def _usage_cell(row: Row, now: datetime) -> str:
+    windows = "   ".join(_window_text(window, now) for window in row.windows)
+    detail = row_detail(row, now)
+    if windows and detail:
+        return f"{windows}  {detail}"
+    return windows or detail or "-"
+
+
 def render_table(rows: Sequence[Row], *, now: datetime) -> str:
     if not rows:
         return "no subscriptions found on this machine\n"
@@ -168,7 +220,7 @@ def render_table(rows: Sequence[Row], *, now: datetime) -> str:
             row.plan,
             row.account or "-",
             row.tier or "-",
-            "   ".join(_window_text(window, now) for window in row.windows) or row.detail or "-",
+            _usage_cell(row, now),
             row.status,
             ("route " + ", ".join(row.routes)) if row.routes else "(default)",
         )

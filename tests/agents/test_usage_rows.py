@@ -119,6 +119,74 @@ class FetchTests(unittest.TestCase):
         self.assertEqual("unexpected response", str(caught.exception))
 
 
+class PaceTests(unittest.TestCase):
+    def test_half_elapsed_with_sixty_used_is_ten_points_ahead(self) -> None:
+        window = rows.Window("7d", 60, "2026-10-02T00:00:00Z")  # NOW + 3.5 days
+        self.assertEqual(10.0, rows.pace(window, NOW))
+
+    def test_an_unknown_window_has_no_pace(self) -> None:
+        self.assertIsNone(rows.pace(rows.Window("1h", 50, "2026-09-28T13:00:00Z"), NOW))
+
+    def test_missing_numbers_have_no_pace(self) -> None:
+        self.assertIsNone(rows.pace(rows.Window("5h", None, "2026-09-28T13:00:00Z"), NOW))
+        self.assertIsNone(rows.pace(rows.Window("5h", 50, None), NOW))
+
+    def test_a_past_reset_clamps_elapsed_to_one_hundred(self) -> None:
+        self.assertEqual(-90.0, rows.pace(rows.Window("7d", 10, "2026-09-28T06:00:00Z"), NOW))
+
+
+class RenewalHintTests(unittest.TestCase):
+    def test_a_long_window_with_room_hints(self) -> None:
+        self.assertEqual(
+            "7d renews in 9h with 60% unused",
+            rows.renewal_hint(rows.Window("7d", 40, "2026-09-28T21:00:00Z"), NOW),
+        )
+        self.assertEqual(
+            "30d renews in 1h with 60% unused",
+            rows.renewal_hint(rows.Window("30d", 40, "2026-09-28T12:20:00Z"), NOW),
+        )
+
+    def test_a_window_with_little_room_does_not_hint(self) -> None:
+        self.assertIsNone(rows.renewal_hint(rows.Window("7d", 90, "2026-09-28T21:00:00Z"), NOW))
+
+    def test_the_short_window_never_hints(self) -> None:
+        self.assertIsNone(rows.renewal_hint(rows.Window("5h", 10, "2026-09-28T14:00:00Z"), NOW))
+
+    def test_a_reset_beyond_a_day_does_not_hint(self) -> None:
+        self.assertIsNone(rows.renewal_hint(rows.Window("7d", 40, "2026-09-30T18:00:00Z"), NOW))
+
+
+class RowDetailTests(unittest.TestCase):
+    def row(self, windows: tuple[rows.Window, ...], detail: str) -> rows.Row:
+        return rows.Row(
+            "claude",
+            "",
+            (),
+            "Claude",
+            "Max 20x",
+            windows,
+            "ok",
+            detail,
+            "2026-09-28T12:00:00Z",
+        )
+
+    def test_the_detail_carries_the_hint(self) -> None:
+        row = self.row((rows.Window("7d", 40, "2026-09-28T21:00:00Z"),), "note")
+        self.assertEqual("note; 7d renews in 9h with 60% unused", rows.row_detail(row, NOW))
+
+    def test_no_detail_and_no_hint_stay_empty(self) -> None:
+        self.assertEqual("", rows.row_detail(self.row((), ""), NOW))
+
+    def test_a_row_with_windows_and_detail_shows_both(self) -> None:
+        row = self.row(
+            (rows.Window("5h", 41, "2026-09-28T14:20:00Z"),),
+            "resting until 2026-09-28 13:00 UTC (quota)",
+        )
+        lines = rows.render_table([row], now=NOW).splitlines()
+        self.assertIn("5h 41% resets 14:20", lines[1])
+        self.assertIn("resting until 2026-09-28 13:00 UTC (quota)", lines[1])
+
+
 class TableTests(unittest.TestCase):
     def test_rows_render_with_reset_times_and_routes(self) -> None:
         table = rows.render_table(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from pitwall.agents import profiles, usage
@@ -89,6 +89,18 @@ class RestOverlayTests(unittest.TestCase):
         self.assertIn("resting until", row.detail)
         self.assertIn("(quota)", row.detail)
         self.assertEqual("resting until 2026-09-28 13:00 UTC (quota)", row.detail)
+
+    def test_rest_time_is_shown_in_utc_whatever_its_offset(self) -> None:
+        self.env["GLM_API_KEY"] = "glm-key"  # pragma: allowlist secret
+        write_rest(
+            self.env,
+            "glm",
+            kind="quota",
+            until=datetime(2026, 12, 7, 5, 30, tzinfo=timezone(timedelta(hours=2))),
+        )
+        (row,) = self.collect(FakeOpener({"quota/limit": GLM_OK}))
+        self.assertEqual("limit", row.status)
+        self.assertIn("resting until 2026-12-07 03:30 UTC", row.detail)
 
     def test_ended_rest_has_no_effect(self) -> None:
         self.env["GLM_API_KEY"] = "glm-key"  # pragma: allowlist secret
