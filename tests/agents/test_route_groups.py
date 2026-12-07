@@ -238,6 +238,71 @@ def test_stdin_prompt_refused_for_group(sandbox: ShimSandbox) -> None:
     assert sandbox.run_directories() == []
 
 
+def test_stdin_prompt_refusal_returns_64_from_dispatch_profile(
+    sandbox: ShimSandbox, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The shim must receive 64 as the function's own return value, not only as the
+    # printed sentinel the shell wrapper happens to exit with.
+    env = start(sandbox, routes())
+
+    code = profiles_resolve.dispatch_profile([GROUP, "-"], environ=env)
+
+    assert code == 64
+    assert "stdin prompts cannot be replayed; pass a prompt file" in capsys.readouterr().err
+
+
+def test_usage_error_returns_64_from_dispatch_profile(
+    sandbox: ShimSandbox, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A too-short invocation is a usage error, and dispatch_profile itself reports 64
+    # rather than leaving the wrapper to derive an exit code from the sentinel.
+    env = start(sandbox, routes())
+
+    code = profiles_resolve.dispatch_profile([GROUP], environ=env)
+
+    assert code == 64
+    assert "route-shim: usage:" in capsys.readouterr().err
+
+
+def test_resting_skip_records_the_rest_end(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes())
+    subject = write_rest(env, sandbox, "ea")
+    rest = rests.read_rest(env, subject)
+    assert rest is not None
+    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+    skipped = result_document(single_run(sandbox))["group"]["skipped"]
+    assert skipped[0]["route"] == "a"
+    assert skipped[0]["reason"] == "resting"
+    assert skipped[0]["until"] == rest.until.isoformat()
+    assert skipped[0]["kind"] == rest.kind
+
+
+def test_failover_with_only_a_resting_member_returns_the_failed_exit_code(
+    sandbox: ShimSandbox,
+) -> None:
+    # a runs out failover-safely, b is resting: nobody is left to run, so the
+    # group reports a's failure code rather than success or the all-resting 69.
+    env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
+    write_rest(env, sandbox, "eb")
+    completed = sandbox.run_route(
+        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
+    )
+
+    assert completed.returncode == 1, completed.stderr
+    runs = sandbox.run_directories()
+    assert len(runs) == 1, runs
+    document = result_document(runs[0])
+    assert document["group"]["member"] == "a"
+    assert document["failure"]["kind"] == "quota"
+    assert document["failure"]["failoverSafe"] is True
+    assert b"a ran out (quota); trying the next member" in completed.stderr
+    assert b"skip b (resting" in completed.stderr
+    assert b"try b" not in completed.stderr
+    assert b"every member is resting or unavailable" not in completed.stderr
+
+
 def test_missing_result_stops_the_group_at_that_exit_code(sandbox: ShimSandbox) -> None:
     env = start(sandbox, routes())
     with mock.patch.object(profiles_resolve, "_dispatch_resolved", return_value=7) as attempt:

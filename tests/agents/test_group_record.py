@@ -10,6 +10,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+from pitwall.agents import dispatch
 from pitwall.agents.resources import read_resource_json
 from pitwall.agents.result import ResultError, validate_group, validate_result
 from tests.agents.shim_test_support import ShimSandbox
@@ -85,6 +86,26 @@ def test_valid_group_context_reaches_the_result_and_the_created_event(
     )
     assert created["data"] == {"group": GROUP}
     assert b"ignoring a malformed group context" not in stderr
+
+
+def test_plain_dispatch_created_event_carries_no_route_or_group(sandbox: ShimSandbox) -> None:
+    sandbox.install_harness("codex")
+
+    completed = sandbox.run("codex", [str(sandbox.prompt())], env=sandbox.environment())
+
+    assert completed.returncode == 0, completed.stderr
+    created = next(
+        event for event in events(single_run(sandbox)) if event["event"] == "dispatch.created"
+    )
+    data = created.get("data")
+    assert data is None or "route" not in data
+    assert "group" not in (data or {})
+    # A plain dispatch supplies no created data at all; the feature added a dict only
+    # for route and group dispatches, so a plain run keeps the pre-feature absence.
+    plain = object.__new__(dispatch._LegacyDispatch)
+    plain.route = None
+    plain.group = None
+    assert plain._created_data() is None
 
 
 def test_harness_never_sees_group_context(sandbox: ShimSandbox) -> None:
