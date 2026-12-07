@@ -26,7 +26,12 @@ None recorded.
 
 ## Pending sources
 
-None.
+- grok-headless: changed since it was reviewed
+- grok-cli-reference: changed since it was reviewed
+- grok-permissions: changed since it was reviewed
+- grok-sandbox: changed since it was reviewed
+- grok-project-rules: changed since it was reviewed
+- grok-subagents: changed since it was reviewed
 
 ## Not published
 
