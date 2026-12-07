@@ -80,6 +80,44 @@ class CollectTests(unittest.TestCase):
         )
         self.assertEqual([92, 63], [window.used_pct for window in row.windows])
 
+    def test_opencode_go_and_deepseek_come_from_their_own_sources(self) -> None:
+        store = self.home / ".local" / "share" / "opencode"
+        store.mkdir(parents=True)
+        (store / "auth.json").write_text(
+            json.dumps({"opencode-go": {"type": "api", "key": "go-key"}}), encoding="utf-8"
+        )
+        self.env["DEEPSEEK_API_KEY"] = "ds-key"  # pragma: allowlist secret
+        rows = self.collect(
+            FakeOpener(
+                {
+                    "opencode.ai/zen/go/v1/usage": {
+                        "usage": {
+                            "rolling": {
+                                "status": "ok",
+                                "percent": 25,
+                                "resetsAt": "2026-09-28T17:00:00Z",
+                            },
+                            "weekly": {
+                                "status": "ok",
+                                "percent": 10,
+                                "resetsAt": "2026-10-05T00:00:00Z",
+                            },
+                        }
+                    },
+                    "api.deepseek.com/user/balance": {
+                        "is_available": True,
+                        "balance_infos": [{"currency": "USD", "total_balance": "12.40"}],
+                    },
+                }
+            )
+        )
+        go, deep = rows
+        self.assertEqual(("opencode-go", "OpenCode Go"), (go.plan, go.label))
+        self.assertEqual(["5h", "7d"], [window.name for window in go.windows])
+        self.assertEqual([25, 10], [window.used_pct for window in go.windows])
+        self.assertEqual(("deepseek", "DeepSeek"), (deep.plan, deep.label))
+        self.assertEqual(("ok", "balance USD 12.40", ()), (deep.status, deep.detail, deep.windows))
+
     def test_plans_without_a_reader_are_unknown(self) -> None:
         rows = self.collect(FakeOpener(), installed=("kimi", "grok"))
         self.assertEqual(

@@ -203,6 +203,11 @@ class AccountDiscoveryTests(unittest.TestCase):
             [account.plan for account in self.discover(self.config({}))],
         )
 
+    def test_deepseek_is_found_only_with_its_key(self) -> None:
+        self.assertEqual([], self.discover(self.config({})))
+        self.env["DEEPSEEK_API_KEY"] = "ds-key"  # pragma: allowlist secret
+        self.assertEqual(["deepseek"], [account.plan for account in self.discover(self.config({}))])
+
     def test_a_store_that_is_not_an_object_is_ignored(self) -> None:
         store = self.home / ".local" / "share" / "opencode"
         store.mkdir(parents=True)

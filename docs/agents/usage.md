@@ -18,7 +18,7 @@ unreadable `pitwall.toml` exits 2.
 
 | Field | Meaning |
 |---|---|
-| `plan` | `claude`, `codex`, `glm`, `minimax`, `model-studio`, `kimi`, `grok`, `muse`, `gemini`, or `opencode-go` |
+| `plan` | `claude`, `codex`, `glm`, `minimax`, `model-studio`, `kimi`, `grok`, `muse`, `gemini`, `opencode-go`, or `deepseek` |
 | `account` | Short label for the account; empty when the plan has one account |
 | `routes` | Routes that send work to this account; empty means the harness default |
 | `label`, `tier` | Display name, and the plan tier when the source reports one |
@@ -44,7 +44,8 @@ so the table and `--json` show them even for a cached row.
 | `minimax` | The MiniMax plan endpoint | `MINIMAX_API_KEY` is set, or OpenCode's auth store has `minimax-coding-plan` |
 | `model-studio` | The Token Plan statistics read and the local exhaustion lockout | a Token Plan `model-studio` endpoint (inline on a model entry or a shared endpoint) is in the `[agents.profiles]` tables of `pitwall.toml` |
 | `kimi`, `grok`, `muse`, `gemini` | Nothing; the row is `unknown` | the harness is installed |
-| `opencode-go` | Nothing; the row is `unknown` | OpenCode's auth store has `opencode-go` |
+| `opencode-go` | The Zen usage endpoint `opencode.ai/zen/go/v1/usage`, with the key in OpenCode's auth store under `opencode-go` | OpenCode's auth store has `opencode-go` |
+| `deepseek` | The balance endpoint `api.deepseek.com/user/balance`; balance only, no windows | `DEEPSEEK_API_KEY` is set, or OpenCode's auth store has `deepseek` |
 
 Every read is one GET with the credential already on the machine. Nothing refreshes a token,
 writes a credential file, or prints a credential. Model Studio shows percentages only when an

@@ -10,7 +10,18 @@ from typing import Any
 from urllib import request
 
 from ..setup import environment_with_user_bins, resolve_harness_binary
-from . import accounts, cache, claude, codex, glm, minimax, model_studio, rows
+from . import (
+    accounts,
+    cache,
+    claude,
+    codex,
+    deepseek,
+    glm,
+    minimax,
+    model_studio,
+    opencode_go,
+    rows,
+)
 from .accounts import Account
 from .rows import (
     DETAIL_MAX,
@@ -33,6 +44,8 @@ READERS: dict[str, Reader] = {
     "glm": glm.read,
     "minimax": minimax.read,
     "model-studio": model_studio.read,
+    "opencode-go": opencode_go.read,
+    "deepseek": deepseek.read,
 }
 NO_SOURCE = "no usage source"
 

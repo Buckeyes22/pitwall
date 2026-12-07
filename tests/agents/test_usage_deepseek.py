@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import unittest
-from unittest import mock
 
-from pitwall.agents.usage import accounts, deepseek
+from pitwall.agents.usage import deepseek
 from pitwall.agents.usage.accounts import Account
 from pitwall.agents.usage.rows import DETAIL_MAX, ReadError, Reading, Unmeasured
 from tests.agents.usage_test_support import NOW, FakeOpener, ReaderCase
@@ -18,9 +17,6 @@ class DeepSeekReaderTests(ReaderCase):
         super().setUp()
         self.env["DEEPSEEK_API_KEY"] = "ds-key"  # pragma: allowlist secret
         self.account = Account("deepseek", "")
-        patcher = mock.patch.dict(accounts.KEYED, {"deepseek": ("DEEPSEEK_API_KEY", "deepseek")})
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def payload(self, *infos: dict[str, object], available: bool = True) -> dict[str, object]:
         return {"is_available": available, "balance_infos": list(infos)}

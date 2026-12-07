@@ -25,6 +25,7 @@ PLAN_ORDER = (
     "muse",
     "gemini",
     "opencode-go",
+    "deepseek",
 )
 LABELS = {
     "claude": "Claude",
@@ -37,6 +38,7 @@ LABELS = {
     "muse": "Muse",
     "gemini": "Gemini",
     "opencode-go": "OpenCode Go",
+    "deepseek": "DeepSeek",
 }
 # plan -> (harness, login directory variable, default directory name, credential file)
 LOGIN = {
@@ -47,6 +49,7 @@ LOGIN = {
 KEYED = {
     "glm": ("GLM_API_KEY", "zai-coding-plan"),
     "minimax": ("MINIMAX_API_KEY", "minimax-coding-plan"),
+    "deepseek": ("DEEPSEEK_API_KEY", "deepseek"),
 }
 # plan -> harness whose installation makes the plan present
 HARNESS_ONLY = {"kimi": "kimi", "grok": "grok", "muse": "muse", "gemini": "agy"}
