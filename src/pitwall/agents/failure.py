@@ -82,6 +82,10 @@ _CLASS_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
             re.compile(r"insufficient_quota", re.I),
             re.compile(r"limit reached for \d+ ?(?:hour|day|week|month)", re.I),
             re.compile(r"1-month quota", re.I),
+            re.compile(r"limit exhausted", re.I),
+            re.compile(r"(?:weekly|monthly)\s*/\s*(?:weekly|monthly)\s+limit", re.I),
+            re.compile(r'"?code"?\s*:\s*\\?"?1310\b', re.I),
+            re.compile(r"provider\.quota", re.I),
         ),
     ),
     (

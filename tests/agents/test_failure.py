@@ -27,11 +27,13 @@ F7_DSH = (
     'RATE_LIMIT: 429: {"message":"Too many requests","type":"rate_limit_error",'
     '"code":"concurrency_limit"}'
 )
-F8_GROK = (
+F8_ZAI_WEEKLY = '{"type":"error","timestamp":1796680855965,"sessionID":"ses_TEST","error":{"type":"provider.quota","message":"Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 00:39:26","status":429,"response":{"body":"{\\"error\\":{\\"code\\":\\"1310\\",\\"message\\":\\"Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 00:39:26\\"}}"}}}'
+F9_CODEX_TURN_FAILED = '{"type":"turn.failed","error":{"message":"You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 10th, 2026 2:27 AM."}}'
+F10_GROK = (
     "Error: You\u2019ve reached your free Grok Build usage limit for now. Get SuperGrok for much "
     "higher limits, or try again later."
 )
-F9_OPENCODE_CONSOLE = "Error from provider (Console): Rate limit exceeded. Please try again later."
+F11_OPENCODE_CONSOLE = "Error from provider (Console): Rate limit exceeded. Please try again later."
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
 
@@ -78,6 +80,42 @@ def test_zai_rate_limit_is_rate() -> None:
 
     assert failure.kind == "rate"
     assert failure.resets_at is None
+
+
+def test_zai_weekly_limit_is_quota_with_utc_plus_8_reset() -> None:
+    failure = classify_text(F8_ZAI_WEEKLY, now=datetime(2026, 12, 7, 12, 0, tzinfo=UTC))
+
+    assert failure.kind == "quota"
+    assert failure.resets_at == datetime(2026, 12, 12, 16, 39, 26, tzinfo=UTC)
+
+
+def test_zai_weekly_message_without_type_or_code_is_still_quota() -> None:
+    text = "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-13 00:39:26 429"
+
+    failure = classify_text(text, now=datetime(2026, 12, 7, 12, 0, tzinfo=UTC))
+
+    assert failure.kind == "quota"
+    assert failure.resets_at == datetime(2026, 12, 12, 16, 39, 26, tzinfo=UTC)
+
+
+def test_zai_code_1310_alone_is_quota() -> None:
+    failure = classify_text('{"code":"1310","message":"Something went wrong"}', now=NOW)
+
+    assert failure.kind == "quota"
+
+
+def test_provider_quota_type_alone_is_quota() -> None:
+    failure = classify_text('{"type":"provider.quota","message":"nope"}', now=NOW)
+
+    assert failure.kind == "quota"
+
+
+def test_zai_rate_and_plain_429_stay_rate() -> None:
+    zai = classify_text(F4_ZAI, now=NOW)
+    plain = classify_text("429 Too Many Requests", now=NOW)
+
+    assert zai.kind == "rate"
+    assert plain.kind == "rate"
 
 
 def test_zcode_usage_limit_is_quota_in_utc_plus_8() -> None:
@@ -197,15 +235,26 @@ def test_classify_run_missing_files_is_other(tmp_path: Path) -> None:
     assert failure.evidence == ""
 
 
+def test_codex_turn_failed_usage_limit_is_quota_with_local_reset() -> None:
+    failure = classify_text(
+        F9_CODEX_TURN_FAILED,
+        now=datetime(2026, 12, 10, tzinfo=UTC),
+        local_tz=timezone(timedelta(hours=-5)),
+    )
+
+    assert failure.kind == "quota"
+    assert failure.resets_at == datetime(2026, 12, 10, 7, 27, tzinfo=UTC)
+
+
 def test_grok_free_limit_is_quota() -> None:
-    failure = classify_text(F8_GROK, now=NOW)
+    failure = classify_text(F10_GROK, now=NOW)
 
     assert failure.kind == "quota"
     assert failure.resets_at is None
 
 
 def test_opencode_console_rate_limit_is_rate() -> None:
-    failure = classify_text(F9_OPENCODE_CONSOLE, now=NOW)
+    failure = classify_text(F11_OPENCODE_CONSOLE, now=NOW)
 
     assert failure.kind == "rate"
     assert failure.resets_at is None
