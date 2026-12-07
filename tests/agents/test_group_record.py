@@ -11,8 +11,9 @@ import jsonschema
 import pytest
 
 from pitwall.agents.resources import read_resource_json
-from pitwall.agents.result import ResultError, validate_result
+from pitwall.agents.result import ResultError, validate_group, validate_result
 from tests.agents.shim_test_support import ShimSandbox
+from tests.agents.test_dispatch_rests import write_rest
 from tests.agents.test_result import valid_result
 
 GROUP = {
@@ -176,3 +177,79 @@ def test_group_member_schema() -> None:
 def test_group_item_shapes_are_rejected_by_validate_result(group: dict[str, object]) -> None:
     with pytest.raises(ResultError):
         validate_result({**valid_result(), "group": group})
+
+
+def test_group_position_must_be_a_plain_positive_integer() -> None:
+    for invalid in (True, 0):
+        with pytest.raises(ResultError, match="group position must be a positive integer"):
+            validate_group({**GROUP, "position": invalid})
+    validate_group({**GROUP, "position": 1})
+
+
+def test_group_name_and_member_must_both_be_strings() -> None:
+    message = "group name and member must be strings"
+    with pytest.raises(ResultError, match=message):
+        validate_group({**GROUP, "member": 5})
+    with pytest.raises(ResultError, match=message):
+        validate_group({**GROUP, "name": 5})
+
+
+def skipped_item(**changes: object) -> dict[str, object]:
+    return {"route": "glm-flash", "reason": "resting", "kind": None, "until": None, **changes}
+
+
+def attempt_item(**changes: object) -> dict[str, object]:
+    return {"route": "glm-flash", "dispatchId": "a1", "exitCode": 1, "failureKind": None, **changes}
+
+
+def test_group_skipped_and_attempts_must_be_lists() -> None:
+    with pytest.raises(ResultError, match="^group skipped must be a list$"):
+        validate_group({**GROUP, "skipped": "abc"})
+    with pytest.raises(ResultError, match="^group attempts must be a list$"):
+        validate_group({**GROUP, "attempts": "abc"})
+
+
+def test_group_skipped_reason_must_be_resting_or_unavailable() -> None:
+    with pytest.raises(ResultError, match="group skipped reason must be resting or unavailable"):
+        validate_group({**GROUP, "skipped": [skipped_item(reason="other")]})
+    validate_group({**GROUP, "skipped": [skipped_item(reason="unavailable")]})
+
+
+@pytest.mark.parametrize("field", ["kind", "until"])
+def test_group_skipped_kind_and_until_are_strings_or_null(field: str) -> None:
+    with pytest.raises(ResultError, match=f"group skipped {field} must be a string or null"):
+        validate_group({**GROUP, "skipped": [skipped_item(**{field: 5})]})
+    validate_group({**GROUP, "skipped": [skipped_item(**{field: "quota"})]})
+
+
+@pytest.mark.parametrize("field", ["route", "dispatchId"])
+def test_group_attempts_route_and_dispatch_id_are_strings(field: str) -> None:
+    with pytest.raises(ResultError, match=f"group attempts {field} must be a string"):
+        validate_group({**GROUP, "attempts": [attempt_item(**{field: 5})]})
+
+
+def test_group_attempts_exit_code_must_be_a_plain_integer() -> None:
+    with pytest.raises(ResultError, match="group attempts exitCode must be an integer"):
+        validate_group({**GROUP, "attempts": [attempt_item(exitCode=True)]})
+    validate_group({**GROUP, "attempts": [attempt_item(exitCode=1)]})
+
+
+def test_group_attempts_failure_kind_is_a_string_or_null() -> None:
+    with pytest.raises(ResultError, match="group attempts failureKind must be a string or null"):
+        validate_group({**GROUP, "attempts": [attempt_item(failureKind=5)]})
+    for accepted in (None, "quota"):
+        validate_group({**GROUP, "attempts": [attempt_item(failureKind=accepted)]})
+
+
+def test_early_finish_records_the_group(sandbox: ShimSandbox) -> None:
+    sandbox.install_harness("codex")
+    write_rest(sandbox, minutes=60)
+    env = sandbox.environment(PITWALL_AGENTS_GROUP_CONTEXT=json.dumps(GROUP))
+
+    completed = sandbox.run("codex", [str(sandbox.prompt())], env=env)
+
+    assert completed.returncode == 69, completed.stderr
+    document = result_document(single_run(sandbox))
+    assert document["status"] == "preflight_failed"
+    assert document["group"] == GROUP
+    validate_result(document)
