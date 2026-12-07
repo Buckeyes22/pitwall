@@ -336,6 +336,35 @@ class AccountDiscoveryTests(unittest.TestCase):
         self.assertEqual(before_mtime, path.stat().st_mtime_ns)
         self.assertEqual(before_files, sorted(item.name for item in path.parent.iterdir()))
 
+    def test_a_missing_database_is_not_created_by_the_lookup(self) -> None:
+        store = self.home / ".local" / "share" / "opencode"
+        store.mkdir(parents=True)
+        before = sorted(item.name for item in store.iterdir())
+        self.assertIsNone(accounts.opencode_key(self.env, self.home, "opencode-go"))
+        self.assertFalse((store / "opencode.db").exists())
+        self.assertEqual(before, sorted(item.name for item in store.iterdir()))
+
+    def test_a_null_database_value_falls_back_to_auth_json(self) -> None:
+        store = self.home / ".local" / "share" / "opencode"
+        store.mkdir(parents=True)
+        connection = sqlite3.connect(store / "opencode.db")
+        try:
+            connection.execute(
+                "CREATE TABLE credential ("
+                "id TEXT PRIMARY KEY, integration_id TEXT NOT NULL, value TEXT, "
+                "active INTEGER NOT NULL, time_updated INTEGER)"
+            )
+            connection.execute(
+                "INSERT INTO credential (id, integration_id, value, active, time_updated) "
+                "VALUES (?, ?, NULL, 1, 1)",
+                ("c0", "opencode-go"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        self.auth(self.home, {"opencode-go": {"key": "file-key"}})
+        self.assertEqual("file-key", accounts.opencode_key(self.env, self.home, "opencode-go"))
+
     def test_api_key_prefers_the_environment_and_falls_to_the_active_database_row(self) -> None:
         self.database([("deepseek", json.dumps({"type": "key", "key": "db-key"}), 1, 1)])
         env = {**self.env, "DEEPSEEK_API_KEY": "env-key"}  # pragma: allowlist secret
