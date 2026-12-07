@@ -59,7 +59,7 @@ The 90 percent band keeps the 10 percent reserve the routing skill names.
 | `codex` | The ChatGPT usage endpoint, with the login in the Codex login directory | the login directory holds `auth.json` |
 | `glm` | The Z.ai quota endpoint | `GLM_API_KEY` is set, or OpenCode's auth store has `zai-coding-plan` |
 | `minimax` | The MiniMax plan endpoint | `MINIMAX_API_KEY` is set, or OpenCode's auth store has `minimax-coding-plan` |
-| `model-studio` | The Token Plan statistics read and the local exhaustion lockout | a Token Plan `model-studio` endpoint (inline on a model entry or a shared endpoint) is in the `[agents.profiles]` tables of `pitwall.toml` |
+| `model-studio` | The Token Plan statistics read and the endpoint's rest | a Token Plan `model-studio` endpoint (inline on a model entry or a shared endpoint) is in the `[agents.profiles]` tables of `pitwall.toml` |
 | `kimi`, `grok`, `muse`, `gemini` | Nothing; the row is `unknown` | the harness is installed |
 | `opencode-go` | The Zen usage endpoint `opencode.ai/zen/go/v1/usage`, with the key in OpenCode's auth store under `opencode-go` | OpenCode's auth store has `opencode-go` |
 | `deepseek` | The balance endpoint `api.deepseek.com/user/balance`; balance only, no windows | `DEEPSEEK_API_KEY` is set, or OpenCode's auth store has `deepseek` |

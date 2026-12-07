@@ -142,6 +142,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   commands into the gate commands; documents without the keys validate and behave exactly as today,
   and no existing state changes meaning.
 
+- A dispatch that ends any way other than `succeeded` is classified from its harness output as
+  `quota`, `rate`, `credit`, `auth`, `restricted`, or `other`. A quota, rate, credit, or restricted
+  failure writes a rest under `<state root>/rests/<subject>.json` that lasts until the reported
+  reset, else a ladder of rest lengths, and every dispatch to a resting account exits
+  `69` with the reset time and the rest file named on stderr until a success clears it.
+  `result.json` carries a `failure` member. See `docs/agents/run-records.md`.
+
+- The Model Studio Token Plan lockout is now an ordinary rest for the endpoint, lasting until the
+  reported reset, else the cycle end from `renewsOn`, else one day, and exits `69` instead of `75`;
+  `75` still means a busy slot. An old `exhausted.json` file is no longer read.
+
+- `pitwall usage` shows a resting account as `limit` with `resting until <time> UTC (<kind>)`.
+  `--json` gains `pace` per window, a renewal hint in `detail` for a 7d or 30d window that renews
+  within a day with room to spare, and `rank` and `band` per plan. The OpenCode Go row now reads
+  the Zen usage endpoint, and a new DeepSeek row shows the balance. See `docs/agents/usage.md`.
+
+- Route groups combine two to eight existing routes in one `[agents.profiles.groups.<name>]` table
+  with `members = [...]`. Only `route-shim.sh` runs a group, trying members in order, skipping
+  resting ones, and handing over only when the failed attempt left nothing behind; each attempt
+  records a `group` member in `result.json`. See `docs/agents/routes.md`.
+
+- Dispatch warns on stderr, with a line number and a kind and never the value, when a prompt holds
+  a token value of 20 or more characters, a bearer credential, or URL credentials, then continues.
+
+- `pitwall agents harnesses --check-updates` reports the newest published version of each installed
+  harness and whether an update is available. It is read-only and makes no network request without
+  the flag.
+
+- `docs/sdlc/lessons.md` keeps a capped list of technical lessons, linked from `CONTRIBUTING.md`.
+  The managed-config marker written by the Hermes and dsh profile sync now says how to undo it, and
+  `tools/agents/models_dev_check.py` compares the recorded model limits against models.dev and
+  reports only.
+
 ### Changed
 
 - Unflagged shims enable ask support only while the launching Claude session has a fresh monitor
@@ -167,6 +200,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement drops a 64-slot agent-tree detail that Meta's documentation no longer states.
 - Model facts no longer cite the Antigravity models page for effort levels, since the page stopped
   listing them; the `agy` sandbox default no longer cites the Antigravity app's preset table.
+- The Model Studio Token Plan lockout is now an ordinary rest for the endpoint, lasting until the
+  reported reset, else the cycle end from `renewsOn`, else one day, and exits `69` instead of `75`;
+  `75` still means a busy slot. An old `exhausted.json` file is no longer read.
 
 ### Fixed
 
