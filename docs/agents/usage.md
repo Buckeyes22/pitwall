@@ -75,6 +75,14 @@ Each account has a file under the state directory, `usage/<plan>[-<account>].jso
 last good row. Claude is read at most once in 300 seconds and every other plan once in 60; inside
 that time the stored row is returned. A failed read is throttled the same way.
 
+## Rests
+
+A dispatch failure that reports a limit, a rate window, exhausted credit, or a restricted
+account writes a rest for the subject it ran on, under `<state root>/rests/<subject>.json`.
+While a rest is active, the usage row for every account that shares the subject shows `limit`
+with `resting until <time> UTC (<kind>)`, joined to any detail the read produced. The overlay
+is applied after the cache, so a cached `ok` row never hides a newer rest.
+
 ## Serving usage
 
 ```bash
