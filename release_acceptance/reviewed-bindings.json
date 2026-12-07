@@ -13482,6 +13482,20 @@
       "generated": "journey-rule"
     },
     {
+      "surface_id": "config:field:AgentProfilesSettings:groups",
+      "framework": "pytest",
+      "source": "tests/release/test_config_keys_journey.py:181",
+      "test_source_sha256": "4ba5f008a638a38491c2ac983b34c7c2a7f4885a5f5700889a9677cdf2b8cfc3",
+      "reviewed_oracle": "the [agents] table value parses to the pinned model, pitwall config check accepts it, and a wrong-typed value exits EX_CONFIG naming the [agents] table",
+      "proof_lane": "release",
+      "limits": "hermetic fixtures and loopback fakes; no paid provider or live RunPod call",
+      "reviewer": "root journey review (journey-coverage plan, Task 14)",
+      "review_state": "journey_bound_execution_by_harness",
+      "status": "not_run",
+      "test_node_id": "tests/release/test_config_keys_journey.py::test_agents_table_field[config:field:AgentProfilesSettings:groups]",
+      "generated": "journey-rule"
+    },
+    {
       "surface_id": "config:field:AgentProfilesSettings:harnesses",
       "framework": "pytest",
       "source": "tests/release/test_config_keys_journey.py:181",

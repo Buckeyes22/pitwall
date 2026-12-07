@@ -173,6 +173,25 @@ Effective effort follows route `effort` → `harnesses.<harness>.effort` → non
 
 Exit codes: `64` malformed spec / unknown name / invalid combo; `78` incomplete configuration; everything else exactly as the provider shim would return.
 
+## Route groups
+
+A route group names an ordered list of existing routes so one `route-shim.sh` call can try them in turn:
+
+```toml
+[agents.profiles.groups.cheap-read]
+members = ["glm-flash", "minimax-m3", "opencode-go-k3"]
+```
+
+Validation rules:
+
+- the group name follows the route name rule (`[A-Za-z][A-Za-z0-9._-]{0,63}`) and must not also be a route name in `[agents.profiles.models]`;
+- `members` is a list of 2 to 8 unique route names, in the order they are tried;
+- every member names an existing route in `[agents.profiles.models]`;
+- a member is a plain route name: no `@harness` override and no other group name;
+- a group table has no key other than `members`.
+
+Route groups run only through `route-shim.sh`; `pitwall agents` commands, managed dispatch, workflows, and the queue resolve routes and refuse a group name. A group fed its prompt on stdin (`-`) is refused with exit `64`, because the prompt cannot be replayed for a second member. See below for fail-over.
+
 ## Commands
 
 | Command | Purpose |

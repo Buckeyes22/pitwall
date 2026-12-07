@@ -487,6 +487,7 @@ class AgentProfilesSettings(_StrictBase):
     endpoints: dict[str, dict[str, Any]] = Field(default_factory=dict)
     harnesses: dict[str, dict[str, Any]] = Field(default_factory=dict)
     models: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    groups: dict[str, Any] | None = None
     pitwall: dict[str, Any] | None = None
 
 

@@ -1404,6 +1404,11 @@
     "toml": "[agents.profiles.endpoints.gpu]\nbaseUrl = \"http://gpu:8000/v1\"\n",
     "wrong_toml": "[agents.profiles]\nendpoints = 3\n"
   },
+  "config:field:AgentProfilesSettings:groups": {
+    "kind": "agents",
+    "toml": "[agents.profiles.models.a]\nmodel = \"x\"\n\n[agents.profiles.models.b]\nmodel = \"y\"\n\n[agents.profiles.groups.g]\nmembers = [\"a\", \"b\"]\n",
+    "wrong_toml": "[agents.profiles]\ngroups = 3\n"
+  },
   "config:field:AgentProfilesSettings:harnesses": {
     "kind": "agents",
     "toml": "[agents.profiles.harnesses.qwen]\nendpointAgnostic = true\n",
