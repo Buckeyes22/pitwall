@@ -1,0 +1,266 @@
+"""route-shim runs a route group member by member and records each attempt."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from pitwall.agents import profiles, profiles_resolve, rests
+from pitwall.agents.errors import ProfileConfigError
+from pitwall.agents.failure import Failure
+from pitwall.agents.registry import load_registry
+from tests.agents.shim_test_support import ShimSandbox
+from tests.agents.test_failure import F1_CODEX
+
+GROUP = "cheap-read"
+PROMPT_TEXT = "test prompt\n"
+
+
+@pytest.fixture
+def sandbox() -> Iterator[ShimSandbox]:
+    value = ShimSandbox()
+    try:
+        yield value
+    finally:
+        value.cleanup()
+
+
+def routes(*, a_env: dict[str, str] | None = None, b_env: dict[str, str] | None = None) -> dict:
+    """Two members on distinct endpoints, so each attempt has its own rest subject."""
+    return {
+        "schemaVersion": 1,
+        "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+        "endpoints": {
+            "ea": {"baseUrl": "http://gpu-1:8000/v1", "apiKeyEnv": "ROUTE_A_KEY"},
+            "eb": {"baseUrl": "http://gpu-2:8000/v1", "apiKeyEnv": "ROUTE_B_KEY"},
+        },
+        "models": {
+            "a": {
+                "model": "meta-models/Muse-Glimmer-30B",
+                "endpoint": "ea",
+                "env": a_env or {},
+            },
+            "b": {
+                "model": "meta-models/Muse-Glimmer-30B",
+                "endpoint": "eb",
+                "env": b_env or {},
+            },
+        },
+        "groups": {GROUP: {"members": ["a", "b"]}},
+    }
+
+
+def environment(sandbox: ShimSandbox) -> dict[str, str]:
+    return sandbox.environment(ROUTE_A_KEY="sk-a", ROUTE_B_KEY="sk-b")
+
+
+def start(sandbox: ShimSandbox, data: dict) -> dict[str, str]:
+    sandbox.write_routes(data)
+    sandbox.install_harness("qwen")
+    return environment(sandbox)
+
+
+def single_run(sandbox: ShimSandbox) -> Path:
+    runs = sandbox.run_directories()
+    assert len(runs) == 1, runs
+    return runs[0]
+
+
+def result_document(run: Path) -> dict:
+    return json.loads((run / "result.json").read_text(encoding="utf-8"))
+
+
+def rest_subject(env: dict[str, str], sandbox: ShimSandbox, endpoint: str) -> str:
+    return rests.subject_for(
+        harness="qwen",
+        model="meta-models/Muse-Glimmer-30B",
+        endpoint=endpoint,
+        env=env,
+        home=sandbox.home,
+    )
+
+
+def write_rest(env: dict[str, str], sandbox: ShimSandbox, endpoint: str) -> str:
+    subject = rest_subject(env, sandbox, endpoint)
+    now = datetime.now(UTC)
+    rests.record_failure(
+        env,
+        subject,
+        Failure("quota", now + timedelta(minutes=60), "usage limit"),
+        now=now,
+        dispatch_id=str(uuid.uuid4()),
+        harness="qwen",
+        route=None,
+    )
+    return subject
+
+
+def test_first_member_success_stops(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes())
+    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+    document = result_document(single_run(sandbox))
+    assert document["group"]["member"] == "a"
+    assert document["group"]["position"] == 1
+    assert document["group"]["attempts"] == []
+    assert completed.stdout.count(b"SHIM-DONE") == 1
+
+
+def test_quota_on_read_task_fails_over(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
+    completed = sandbox.run_route(
+        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    runs = sandbox.run_directories()
+    assert len(runs) == 2, runs
+    second = next(run for run in runs if result_document(run)["group"]["member"] == "b")
+    group = result_document(second)["group"]
+    assert group["attempts"] == [
+        {
+            "route": "a",
+            "dispatchId": group["attempts"][0]["dispatchId"],
+            "exitCode": 1,
+            "failureKind": "quota",
+        }
+    ]
+    assert group["attempts"][0]["dispatchId"] != result_document(second)["dispatchId"]
+    lines = [line for line in completed.stdout.decode().splitlines() if "SHIM-DONE" in line]
+    assert lines == ["SHIM-DONE exit=1", "SHIM-DONE exit=0"]
+    assert b"route-shim: group cheap-read: try b (2/2)" in completed.stderr
+
+
+def test_shared_write_failure_does_not_fail_over(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
+    completed = sandbox.run_route(
+        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-workspace=shared"],
+        env=env,
+    )
+
+    assert completed.returncode == 1, completed.stderr
+    document = result_document(single_run(sandbox))
+    assert document["group"]["member"] == "a"
+    assert b"try b" not in completed.stderr
+
+
+def test_auth_failure_does_not_fail_over(sandbox: ShimSandbox) -> None:
+    env = start(
+        sandbox,
+        routes(a_env={"FAKE_STDERR": "401 Unauthorized\n", "FAKE_EXIT": "1"}),
+    )
+    completed = sandbox.run_route(
+        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
+    )
+
+    assert completed.returncode == 1, completed.stderr
+    document = result_document(single_run(sandbox))
+    assert document["failure"]["kind"] == "auth"
+    assert b"try b" not in completed.stderr
+
+
+def test_unresolvable_member_is_skipped(sandbox: ShimSandbox) -> None:
+    data = routes()
+    data["models"]["a"]["endpoint"] = "missing"
+    data["endpoints"]["missing"] = {"baseUrl": "http://gpu-3:8000/v1", "apiKeyEnv": "ABSENT_KEY"}
+    env = start(sandbox, data)
+    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+    document = result_document(single_run(sandbox))
+    assert document["group"]["member"] == "b"
+    assert document["group"]["skipped"][0]["route"] == "a"
+    assert document["group"]["skipped"][0]["reason"] == "unavailable"
+    assert b"skip a (unavailable" in completed.stderr
+
+
+def test_resting_member_is_skipped(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes())
+    subject = write_rest(env, sandbox, "ea")
+    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+    assert rests.rest_path(env, subject).is_file()
+    document = result_document(single_run(sandbox))
+    assert document["group"]["member"] == "b"
+    skipped = document["group"]["skipped"]
+    assert skipped[0]["route"] == "a"
+    assert skipped[0]["reason"] == "resting"
+    assert skipped[0]["kind"] == "quota"
+    assert b"skip a (resting until" in completed.stderr
+
+
+def test_all_resting_exits_69(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes())
+    write_rest(env, sandbox, "ea")
+    write_rest(env, sandbox, "eb")
+    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+
+    assert completed.returncode == 69, completed.stderr
+    assert sandbox.run_directories() == []
+    assert completed.stdout == b"SHIM-DONE exit=69\n"
+    assert b"every member is resting or unavailable" in completed.stderr
+
+
+def test_last_member_failing_over_safely_returns_its_exit_code(sandbox: ShimSandbox) -> None:
+    # Both members run out in a read task; the last one's code is the group's.
+    env = start(
+        sandbox,
+        routes(
+            a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"},
+            b_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "3"},
+        ),
+    )
+    completed = sandbox.run_route(
+        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
+    )
+
+    assert completed.returncode == 3, completed.stderr
+    lines = [line for line in completed.stdout.decode().splitlines() if "SHIM-DONE" in line]
+    assert lines == ["SHIM-DONE exit=1", "SHIM-DONE exit=3"]
+    assert b"b ran out" not in completed.stderr
+
+
+def test_stdin_prompt_refused_for_group(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes())
+    completed = sandbox.run_route([GROUP, "-"], env=env, input_bytes=b"piped prompt\n")
+
+    assert completed.returncode == 64, completed.stderr
+    assert completed.stdout == b"SHIM-DONE exit=64\n"
+    assert b"stdin prompts cannot be replayed; pass a prompt file" in completed.stderr
+    assert sandbox.run_directories() == []
+
+
+def test_missing_result_stops_the_group_at_that_exit_code(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes())
+    with mock.patch.object(profiles_resolve, "_dispatch_resolved", return_value=7) as attempt:
+        code = profiles_resolve.dispatch_profile(
+            [GROUP, str(sandbox.prompt(PROMPT_TEXT))], environ=env
+        )
+
+    assert code == 7
+    assert attempt.call_count == 1
+
+
+def test_group_name_refused_by_resolve_profile(sandbox: ShimSandbox) -> None:
+    start(sandbox, routes())
+    registry = load_registry()
+    config = profiles.load_profiles(environment(sandbox), registry=registry)
+    with pytest.raises(ProfileConfigError) as refusal:
+        profiles_resolve.resolve_profile(
+            GROUP,
+            registry=registry,
+            routes=config,
+            env=environment(sandbox),
+            home=sandbox.home,
+            prompt_source=str(sandbox.prompt(PROMPT_TEXT)),
+            caller_args=(),
+        )
+    assert "route group" in str(refusal.value)

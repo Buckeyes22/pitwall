@@ -192,6 +192,18 @@ Validation rules:
 
 Route groups run only through `route-shim.sh`; `pitwall agents` commands, managed dispatch, workflows, and the queue resolve routes and refuse a group name. A group fed its prompt on stdin (`-`) is refused with exit `64`, because the prompt cannot be replayed for a second member. See below for fail-over.
 
+### Fail-over
+
+Members are tried in the order `members` lists them. Before each attempt the shim resolves the member and checks its rest state:
+
+- a member whose subject is resting is skipped, with `reason: "resting"` and the rest's kind and end;
+- a member that no longer resolves (expired, missing key, unknown route) is skipped with `reason: "unavailable"`;
+- skipping never consumes the prompt, and a run in which every member is skipped or unavailable exits `69`.
+
+Every attempt is a full dispatch with a fresh dispatch id, so each writes its own run record. The shim prints `route-shim: group <name>: try <member> (<position>/<total>)` before it and the child prints its own `SHIM-DONE exit=<n>` line, so one group invocation can show several `SHIM-DONE` lines; the last one is the group's result.
+
+After an attempt the shim reads the run's `result.json` and hands over to the next member only when the attempt failed and its `failure.failoverSafe` is `true` (quota, rate, and credit failures in a read task, or with an unchanged isolated worktree). A failure that is not failover-safe — auth, timeout, cancellation, or a shared-workspace write that may have edited files — ends the group with that attempt's exit code, because a second model must not start from a half-edited worktree it did not write. The group's exit code is always the last attempt's code; the last member never hands over, even when its failure is failover-safe. A missing or unreadable `result.json` also ends the group at that attempt's exit code.
+
 ## Commands
 
 | Command | Purpose |
