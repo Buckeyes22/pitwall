@@ -7,7 +7,7 @@ from unittest import mock
 
 from pitwall.agents.usage import accounts, deepseek
 from pitwall.agents.usage.accounts import Account
-from pitwall.agents.usage.rows import ReadError, Reading, Unmeasured
+from pitwall.agents.usage.rows import DETAIL_MAX, ReadError, Reading, Unmeasured
 from tests.agents.usage_test_support import NOW, FakeOpener, ReaderCase
 
 URL = deepseek.URL
@@ -49,6 +49,14 @@ class DeepSeekReaderTests(ReaderCase):
             {"currency": "CNY", "total_balance": "5.00"},
         )
         self.assertEqual("balance USD 12.40, CNY 5.00", self.read(payload).detail)
+
+    def test_a_long_detail_is_capped(self) -> None:
+        payload = self.payload(
+            *({"currency": f"C{index:02d}", "total_balance": "1.00"} for index in range(40))
+        )
+        detail = self.read(payload).detail
+        self.assertEqual(DETAIL_MAX, len(detail))
+        self.assertTrue(detail.startswith("balance C00 1.00"))
 
     def test_an_unavailable_balance_is_a_reached_limit(self) -> None:
         payload = self.payload(available=False)

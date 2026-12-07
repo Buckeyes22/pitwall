@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from urllib import request
 
 from ..endpoints import ENDPOINT_USER_AGENT
@@ -29,7 +29,13 @@ WINDOWS = (("rolling", "5h"), ("weekly", "7d"), ("monthly", "30d"))
 def _window(name: str, entry: Mapping[str, Any]) -> Window:
     used = percent(entry.get("percent"))
     # An unused window reports a reset time that means nothing; only keep it when used.
-    resets = None if used == 0 else iso_utc(parse_instant(cast(str, entry.get("resetsAt"))))
+    raw = entry.get("resetsAt")
+    resets = None
+    if used != 0 and isinstance(raw, str):
+        try:
+            resets = iso_utc(parse_instant(raw))
+        except ValueError:
+            resets = None
     return Window(name, used, resets)
 
 

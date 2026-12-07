@@ -69,6 +69,30 @@ class OpenCodeGoReaderTests(ReaderCase):
         )
         self.assertFalse(reading.limit_reached)
 
+    def test_a_bad_reset_time_is_dropped_without_losing_the_window(self) -> None:
+        cases: list[tuple[int, dict[str, object]]] = [
+            (42, {"status": "ok", "percent": 42}),
+            (42, {"status": "ok", "percent": 42, "resetsAt": "not a date"}),
+            (42, {"status": "ok", "percent": 42, "resetsAt": 123}),
+            (0, {"status": "ok", "percent": 0, "resetsAt": "not a date"}),
+        ]
+        for used, rolling in cases:
+            with self.subTest(rolling=rolling):
+                payload = self.usage(
+                    rolling=rolling,
+                    weekly={"status": "ok", "percent": 40, "resetsAt": "2026-12-10T00:00:00Z"},
+                )
+                reading = opencode_go.read(
+                    self.account, self.env, self.home, NOW, FakeOpener({URL: payload})
+                )
+                self.assertEqual(
+                    (
+                        Window("5h", used, None),
+                        Window("7d", 40, "2026-12-10T00:00:00Z"),
+                    ),
+                    reading.windows,
+                )
+
     def test_the_key_is_sent(self) -> None:
         opener = FakeOpener(
             {URL: self.usage(rolling={"percent": 1, "resetsAt": "2026-12-07T03:00:00Z"})}
