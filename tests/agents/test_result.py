@@ -194,6 +194,23 @@ class ResultTests(unittest.TestCase):
                 with self.assertRaises(jsonschema.ValidationError):
                     validator.validate(value)
 
+    def test_failure_rest_until_source_must_be_a_string(self) -> None:
+        member = {
+            "kind": "quota",
+            "source": "output",
+            "resetsAt": "2026-11-11T04:43:00+00:00",
+            "evidence": "You've hit your usage limit.",
+            "failoverSafe": True,
+            "rest": {
+                "subject": "codex-3f2a9c1d0b7e",
+                "until": "2026-11-11T04:43:00+00:00",
+                "rung": 0,
+                "untilSource": 5,
+            },
+        }
+        with self.assertRaisesRegex(ResultError, "untilSource"):
+            validate_result({**valid_result(), "failure": member})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 import contextlib
 
+from . import rests
 from .caller import SESSION_ENV, Caller, resolve_caller
 from .channel import (
     CHANNEL_ATTEMPT_ENV,
@@ -39,6 +40,7 @@ from .channel import (
 )
 from .errors import EX_NOPERM, UsageError
 from .events import EventEmitter
+from .failure import classify_run
 from .harnesses import get_adapter
 from .harnesses.base import ParsedRequest, parse_duration_seconds
 from .hooks import HookRunner
@@ -58,6 +60,7 @@ from .run_store import (
 )
 from .token_usage import TokenUsage
 from .workspace import (
+    Changeset,
     OwnershipError,
     UsageConfigurationError,
     WorkspaceError,
@@ -466,6 +469,7 @@ def _base_result(
     caller: Caller | None = None,
     usage: TokenUsage | None = None,
     usage_error: str | None = None,
+    failure: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     finished_at = utc_now()
     stdout_path = store.artifact("stdout.log")
@@ -518,6 +522,8 @@ def _base_result(
         result["route"] = route.to_public_dict()
     if caller is not None:
         result["caller"] = caller.to_public_dict()
+    if failure is not None:
+        result["failure"] = failure
     return result
 
 
@@ -538,6 +544,7 @@ def _finish_early(
     receipt: dict[str, Any] | None = None,
     route: ResolvedProfile | None = None,
     caller: Caller | None = None,
+    failure: dict[str, Any] | None = None,
 ) -> int:
     try:
         lifecycle.transition(state)
@@ -555,6 +562,7 @@ def _finish_early(
             workspace=workspace,
             route=route,
             caller=caller,
+            failure=failure,
         )
         validate_result(result)
         store.write_json("result.json", result)
@@ -568,6 +576,27 @@ def _finish_early(
     finally:
         _emit_sentinel(exit_code, leading_newline=leading_newline, receipt=receipt)
     return exit_code
+
+
+def _rest_member(rest: rests.Rest) -> dict[str, Any]:
+    return {
+        "subject": rest.subject,
+        "until": rest.until.isoformat(),
+        "rung": rest.rung,
+        "untilSource": rest.until_source,
+    }
+
+
+def _rest_failure(rest: rests.Rest) -> dict[str, Any]:
+    """The ``failure`` member for a dispatch an active rest refused."""
+    return {
+        "kind": rest.kind,
+        "source": "rest",
+        "resetsAt": rest.until.isoformat(),
+        "evidence": rest.evidence,
+        "failoverSafe": True,
+        "rest": _rest_member(rest),
+    }
 
 
 def _finish_paused(
@@ -831,6 +860,7 @@ def _dispatch_legacy(
     for step in (
         run.parse_request,
         run.open_run,
+        run.check_rest,
         run.check_binary,
         run.load_prompt,
         run.deliver_prompt,
@@ -881,6 +911,10 @@ class _LegacyDispatch:
         self.worktree_metadata: Any = None
         self.workspace_result: dict[str, Any] = {}
         self._terminal_record: dict[str, Any] | None = None
+        # The subject this dispatch's account rests on, computed once by check_rest.
+        self.rest_subject: str | None = None
+        # The isolated worktree's changeset, captured at the terminal step.
+        self.changeset: Changeset | None = None
         # Why apply_soft_denial rewrote a zero exit to 77; None when it did not.
         self.soft_denial_reason: str | None = None
 
@@ -1014,6 +1048,39 @@ class _LegacyDispatch:
             route=self.route,
             caller=self.caller,
             **fields,
+        )
+
+    def check_rest(self) -> int | None:
+        env = self.env
+        subject = rests.subject_for(
+            harness=self.harness_id,
+            model=self.request.model,
+            endpoint=rests.endpoint_name(self.route) if self.route is not None else None,
+            env=env,
+            home=self.home,
+        )
+        self.rest_subject = subject
+        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        if rest is None:
+            return None
+        print(
+            f"{self.harness_id}-shim: resting: {subject} ran out ({rest.kind}) "
+            f"and rests until {rest.until.isoformat()}; source: {rest.until_source}. "
+            f"To dispatch anyway, delete {rests.rest_path(env, subject)}.",
+            file=sys.stderr,
+        )
+        return self._finish_early(
+            state="preflight_failed",
+            event="dispatch.preflight_failed",
+            exit_code=rests.REST_EXIT,
+            outcome="error",
+            workspace={
+                "mode": self.routing.workspace,
+                "path": str(Path.cwd()),
+                "baseSha": None,
+                "finalSha": None,
+            },
+            failure=_rest_failure(rest),
         )
 
     def check_binary(self) -> int | None:
@@ -1518,6 +1585,56 @@ class _LegacyDispatch:
             )
         return result.exit_code
 
+    def _failure_member(self, state: str) -> dict[str, Any] | None:
+        """Clear the subject's rest on success, or record this attempt's failure class."""
+        subject = self.rest_subject
+        if subject is None:
+            return None
+        env = self.env
+        now = datetime.now(UTC)
+        try:
+            if state == "succeeded":
+                rests.clear(env, subject)
+                return None
+            failure = classify_run(self.store.path, now=now)
+            rest = rests.record_failure(
+                env,
+                subject,
+                failure,
+                now=now,
+                dispatch_id=self.dispatch_id,
+                harness=self.harness_id,
+                route=self.route.name if self.route is not None else None,
+            )
+        except (OSError, ValueError) as exc:
+            print(
+                f"{self.harness_id}-shim: note: could not record the failure class: {exc}",
+                file=sys.stderr,
+            )
+            return None
+        return {
+            "kind": failure.kind,
+            "source": "output",
+            "resetsAt": failure.resets_at.isoformat() if failure.resets_at is not None else None,
+            "evidence": failure.evidence,
+            "failoverSafe": self._failover_safe(failure.kind),
+            "rest": _rest_member(rest) if rest is not None else None,
+        }
+
+    def _failover_safe(self, kind: str) -> bool:
+        """Whether another account can take this attempt over without losing any work."""
+        if kind not in {"quota", "rate", "credit"}:
+            return False
+        if self.routing.task_mode == "read":
+            return True
+        changeset = self.changeset
+        return (
+            self.workspace_result.get("mode") != "shared"
+            and changeset is not None
+            and changeset.changedFileCount == 0
+            and not changeset.commits
+        )
+
     def _write_terminal(
         self, state: str, outcome: str, terminal_event: str, wall_seconds: int
     ) -> None:
@@ -1574,6 +1691,7 @@ class _LegacyDispatch:
                     changes = capture_changes(
                         env, self.dispatch_id, metadata=self.worktree_metadata
                     )
+                    self.changeset = changes
                     self.workspace_result["finalSha"] = changes.finalSha
                 except WorkspaceError as exc:
                     print(
@@ -1598,6 +1716,9 @@ class _LegacyDispatch:
                 usage_error=self.usage_error,
             )
             document["timeout"] = {"seconds": self.timeout_seconds, "expired": result.timed_out}
+            failure = self._failure_member(state)
+            if failure is not None:
+                document["failure"] = failure
             validate_result(document)
             store.write_json("result.json", document)
             unacked = self.watcher.report_unacked_at_exit()
@@ -1606,6 +1727,8 @@ class _LegacyDispatch:
                 terminal_data["unackedSteerIds"] = unacked
             if self.soft_denial_reason is not None:
                 terminal_data["softDenialReason"] = self.soft_denial_reason
+            if failure is not None:
+                terminal_data["failureKind"] = failure["kind"]
             self.emitter.emit(terminal_event, terminal_data)
         finally:
             if not self.routing.retain_prompt:
