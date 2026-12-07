@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 import contextlib
 
 from pitwall.providers.model_studio import catalog as model_studio
+from pitwall.security.redaction import secret_findings
 
 from . import rests
 from .caller import SESSION_ENV, Caller, resolve_caller
@@ -1137,6 +1138,18 @@ class _LegacyDispatch:
                 request.source, None, retain_prompt=False, error="unreadable prompt source"
             )
             return self._fail_before_start(66)
+        findings = secret_findings(self.prompt.decode("utf-8", errors="replace"))
+        for line, kind in findings[:5]:
+            print(
+                f"{harness_id}-shim: warning: the prompt looks like it holds a secret "
+                f"({kind} on line {line}); the harness and its provider will see it.",
+                file=sys.stderr,
+            )
+        if len(findings) > 5:
+            print(
+                f"{harness_id}-shim: warning: ... and {len(findings) - 5} more",
+                file=sys.stderr,
+            )
         self.ask_support = resolve_ask_support(self.routing, self.env)
         self.previous_channel = load_channel_config(self.store.path)
         self.max_asks = self.routing.max_asks or (

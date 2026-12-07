@@ -11,6 +11,7 @@ from pitwall.security.redaction import (
     configure_logging_redaction,
     redact_text,
     safe_url_label,
+    secret_findings,
 )
 
 
@@ -73,3 +74,25 @@ def test_configured_endpoint_key_is_redacted_from_logs(
         logging.getLogger("pitwall.test").info("endpoint credential=%s", canary)
     assert canary not in caplog.text
     assert REDACTED in caplog.text
+
+
+def test_secret_findings_reports_a_long_token_with_its_line() -> None:
+    text = "x\nkey sk-" + "a" * 30  # pragma: allowlist secret
+    assert secret_findings(text) == [(2, "token")]
+
+
+def test_secret_findings_ignores_a_short_token() -> None:
+    assert secret_findings("sk-short") == []  # pragma: allowlist secret
+
+
+def test_secret_findings_ignores_an_env_assignment() -> None:
+    assert secret_findings("API_KEY=$FOO") == []
+
+
+def test_secret_findings_reports_a_bearer_credential() -> None:
+    findings = secret_findings("Authorization: Bearer " + "b" * 20)
+    assert findings == [(1, "bearer")]
+
+
+def test_secret_findings_reports_url_userinfo() -> None:
+    assert secret_findings("https://u:p@host/x") == [(1, "url-credentials")]
