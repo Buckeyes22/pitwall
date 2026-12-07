@@ -148,3 +148,158 @@ def test_cli_check_updates_json_reports_latest(
     assert codex["latest"] == "0.174.0"
     assert codex["updateAvailable"] is True
     assert [call for call in opener.urls if "@openai%2Fcodex" in call]
+
+
+@pytest.mark.parametrize(
+    ("installed", "latest", "expected"),
+    [
+        ("2.1.337", "2.1.337", False),
+        ("2.2.0", "2.1.9", False),
+        ("2.1.8", "2.1.9", True),
+        ("1.9.9", "2.0.0", True),
+        ("0.2.2-rc.5", "0.2.2-rc.9", False),
+        ("0.2.2", "0.2.2-rc.1", False),
+    ],
+)
+def test_update_available_orders_releases_by_numbers_and_prerelease(
+    installed: str, latest: str, expected: bool
+) -> None:
+    assert inventory.update_available(installed, latest) is expected
+
+
+class _ReleaseProbe:
+    """Ordering double whose ``>=`` claims equality while ``>`` does not."""
+
+    def __eq__(self, other: object) -> bool:
+        return False
+
+    def __gt__(self, other: object) -> bool:
+        return False
+
+    def __ge__(self, other: object) -> bool:
+        return True
+
+
+def test_update_available_requires_a_strictly_greater_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def parsed(_text: str | None) -> tuple[tuple[_ReleaseProbe], bool]:
+        return ((_ReleaseProbe(),), False)
+
+    monkeypatch.setattr(inventory, "_numeric_version", parsed)
+    assert inventory.update_available("1.0.0", "1.0.0") is False
+
+
+def test_latest_version_returns_only_the_version_text() -> None:
+    opener = FakeOpener({"x.ai/cli/stable": b"stable 1.0.104 (build 77)\n"})
+    assert inventory.latest_version({"url": "https://x.ai/cli/stable"}, opener=opener) == "1.0.104"
+
+
+def test_latest_version_answers_none_when_the_body_has_no_version() -> None:
+    opener = FakeOpener({"x.ai/cli/stable": b"no version here\n"})
+    assert inventory.latest_version({"url": "https://x.ai/cli/stable"}, opener=opener) is None
+
+
+def test_table_update_column_shows_a_version_only_when_it_is_newer() -> None:
+    rows = [
+        inventory.HarnessRow(
+            id="codex",
+            display_name="Codex",
+            installed="/bin/codex",
+            version="2.1.9",
+            kind="model-bound",
+            endpoint_delivery="native",
+            effort="-",
+            default_model_source="positional",
+            routes=(),
+            latest="2.1.9",
+            update_available=False,
+        ),
+        inventory.HarnessRow(
+            id="grok",
+            display_name="Grok",
+            installed="/bin/grok",
+            version="1.0.0",
+            kind="model-bound",
+            endpoint_delivery="native",
+            effort="-",
+            default_model_source="positional",
+            routes=(),
+            latest="1.0.104",
+            update_available=True,
+        ),
+        inventory.HarnessRow(
+            id="kimi",
+            display_name="Kimi",
+            installed="/bin/kimi",
+            version="0.9.0",
+            kind="model-bound",
+            endpoint_delivery="native",
+            effort="-",
+            default_model_source="positional",
+            routes=(),
+        ),
+        inventory.HarnessRow(
+            id="pi",
+            display_name="Pi",
+            installed=None,
+            version=None,
+            kind="model-bound",
+            endpoint_delivery="native",
+            effort="-",
+            default_model_source="positional",
+            routes=(),
+            latest="9.9.9",
+            update_available=True,
+        ),
+    ]
+    header, *lines = inventory.render_table(rows, check_updates=True).splitlines()
+    assert "update" in header.split()
+    assert lines[0].split()[-1] == "-"
+    assert lines[1].split()[-1] == "1.0.104"
+    assert lines[2].split()[-1] == "?"
+    assert lines[3].split()[-1] == "-"
+
+
+def test_to_dict_only_includes_update_fields_when_asked() -> None:
+    row = inventory.HarnessRow(
+        id="codex",
+        display_name="Codex",
+        installed="/bin/codex",
+        version="codex-cli 0.173.0",
+        kind="model-bound",
+        endpoint_delivery="native",
+        effort="-",
+        default_model_source="positional",
+        routes=(),
+        latest="0.174.0",
+        update_available=True,
+    )
+    plain = row.to_dict()
+    assert "latest" not in plain
+    assert "updateAvailable" not in plain
+    detailed = row.to_dict(include_updates=True)
+    assert detailed["latest"] == "0.174.0"
+    assert detailed["updateAvailable"] is True
+
+
+def test_inspect_harnesses_queries_only_installed_harnesses(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    installed_binary(home, "codex", "codex-cli 0.173.0")
+    registry = load_registry()
+    installers = read_resource_json("config/harness-installers.json")
+    opener = FakeOpener({"registry.npmjs.org/@openai%2Fcodex/latest": {"version": "0.174.0"}})
+    rows = inventory.inspect_harnesses(
+        registry,
+        installers,
+        None,
+        {"HOME": str(home), "PATH": str(home / "bin")},
+        home,
+        check_updates=True,
+        opener=opener,
+    )
+    assert "https://x.ai/cli/stable" not in opener.urls
+    assert len([url for url in opener.urls if "@openai%2Fcodex" in url]) == 1
+    codex = next(row for row in rows if row.id == "codex")
+    assert codex.latest == "0.174.0"
+    assert codex.update_available is True
