@@ -89,6 +89,26 @@ def test_render_rejects_an_unknown_shell() -> None:
         completion.render("tcsh", build_parser())
 
 
+def test_render_drops_words_a_shell_would_reinterpret() -> None:
+    parser = argparse.ArgumentParser(prog="x")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run")
+    run.add_argument(
+        "--mode",
+        choices=["$(touch pwned-q84)", "odd a b word", ";rm-q84", "`id-q84`", "safe-value"],
+    )
+    run.add_argument("--weird $(touch pwned-q84) ;rm-q84", action="store_true")
+    unsafe = ("$(touch pwned-q84)", "odd a b word", ";rm-q84", "`id-q84`")
+
+    for shell in SHELLS:
+        text = completion.render(shell, parser, groups=["$(touch pwned-q84)", "agents"])
+
+        for word in unsafe:
+            assert word not in text, (shell, word)
+        for word in ("run", "--mode", "safe-value", "agents"):
+            assert word in text, (shell, word)
+
+
 def run_cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(PITWALL), "agents", "completion", *args],
