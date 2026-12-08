@@ -259,6 +259,33 @@ def _validate_config(document: Any) -> dict[str, Any]:
     return document
 
 
+def _configured_route_groups(env: Mapping[str, str]) -> Mapping[str, Any]:
+    """The configured ``[agents.profiles.groups]`` table, or an empty mapping."""
+
+    from .profiles import load_profiles
+    from .registry import load_registry
+
+    groups = load_profiles(env, registry=load_registry()).get("groups")
+    return groups if isinstance(groups, Mapping) else {}
+
+
+def _validate_route(route: Any, *, env: Mapping[str, str]) -> None:
+    """Reject a malformed or unknown route-group form; leave ordinary routes alone."""
+
+    if not isinstance(route, Mapping) or "group" not in route:
+        return
+    name = route.get("group")
+    if not isinstance(name, str) or not name.strip():
+        raise QueueError("a route group needs a non-empty group name")
+    unknown = sorted(str(key) for key in route if key != "group")
+    if unknown:
+        raise QueueError(f"route group {name!r} takes only a group name, not {', '.join(unknown)}")
+    groups = _configured_route_groups(env)
+    if name not in groups:
+        configured = ", ".join(sorted(str(key) for key in groups)) or "none"
+        raise QueueError(f"unknown route group {name!r}; configured groups: {configured}")
+
+
 def _normalize_task(item: Mapping[str, Any], task_id: str) -> dict[str, Any]:
     if not isinstance(item, Mapping):
         raise QueueError("each task must be an object")
@@ -413,6 +440,7 @@ class QueueStore:
             for offset, item in enumerate(tasks):
                 if not isinstance(item, Mapping):
                     raise QueueError(f"tasks[{offset}] must be an object")
+                _validate_route(item.get("route"), env=self.env)
                 records.append(_normalize_task(item, f"T-{next_number + offset:03d}"))
             combined = [*existing, *records]
             _validate_graph(combined)

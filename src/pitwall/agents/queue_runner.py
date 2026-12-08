@@ -21,17 +21,23 @@ import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import rests
+from .broker import PitwallError
 from .decisions import park, record_inspection_guard
+from .errors import ProfileConfigError, UsageError
 from .evidence import GateRunLog
 from .gates import NoGatesConfigured
 from .landing import BaseHealth, upstream_position
 from .merge import ensure_integration, integration_branch_name
+from .profiles import ProfilesError, load_profiles
+from .profiles_resolve import resolve_profile
 from .queue_events import emit_queue_event
 from .queue_store import QUEUE_STATES, QueueError, QueueStore, queue_directory
-from .registry import load_registry
+from .registry import RegistryError, load_registry
 from .run_store import (
     atomic_write_bytes,
     atomic_write_json,
@@ -388,6 +394,114 @@ def _prepare_prompt_snapshots(
     return snapshots
 
 
+_GROUP_MEMBER_ERRORS: tuple[type[Exception], ...] = (
+    UsageError,
+    PitwallError,
+    ProfileConfigError,
+    ProfilesError,
+    RegistryError,
+)
+
+
+def _group_route_name(record: Mapping[str, Any]) -> str | None:
+    """The route group a task's stored route names, or ``None`` for an ordinary route."""
+
+    route = record.get("route")
+    if not isinstance(route, Mapping):
+        return None
+    name = route.get("group")
+    if isinstance(name, str) and name:
+        return name
+    return None
+
+
+def _group_members(name: str, routes: Mapping[str, Any]) -> list[str] | None:
+    """The configured members of a route group, or ``None`` when it is not configured."""
+
+    groups = routes.get("groups")
+    group = groups.get(name) if isinstance(groups, Mapping) else None
+    members = group.get("members") if isinstance(group, Mapping) else None
+    if not isinstance(members, list):
+        return None
+    return [str(member) for member in members]
+
+
+def _member_subject(resolved: Any, *, env: Mapping[str, str], home: Path) -> str:
+    return rests.subject_for(
+        harness=resolved.harness,
+        model=resolved.model,
+        endpoint=rests.endpoint_name(resolved),
+        env=env,
+        home=home,
+    )
+
+
+def _first_free_member(
+    members: list[str],
+    *,
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    now: datetime,
+    exclude_subjects: frozenset[str] = frozenset(),
+) -> dict[str, Any] | None:
+    """The first member, in listed order, that resolves and is not resting."""
+
+    home = Path(env.get("HOME", "~")).expanduser()
+    for member in members:
+        try:
+            resolved = resolve_profile(
+                member,
+                registry=registry,
+                routes=routes,
+                env=env,
+                home=home,
+                prompt_source="<queue>",
+                caller_args=(),
+                now=now,
+            )
+        except _GROUP_MEMBER_ERRORS:
+            continue
+        subject = _member_subject(resolved, env=env, home=home)
+        if subject in exclude_subjects:
+            continue
+        if rests.active_rest(env, subject, now=now) is not None:
+            continue
+        concrete: dict[str, Any] = {
+            "name": member,
+            "provider": resolved.harness,
+            "model": resolved.model,
+        }
+        if resolved.effort is not None:
+            concrete["effort"] = resolved.effort
+        return concrete
+    return None
+
+
+def _group_definition_route(
+    task_id: str,
+    record: Mapping[str, Any],
+    *,
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    now: datetime,
+) -> dict[str, Any]:
+    """The named route a group task's definition carries, or a park reason."""
+
+    name = _group_route_name(record)
+    assert name is not None
+    members = _group_members(name, routes)
+    if members is None:
+        raise WorkflowRunError(
+            f"queue task {task_id} names route group {name!r}, which is not configured"
+        )
+    concrete = _first_free_member(members, routes=routes, registry=registry, env=env, now=now)
+    if concrete is None:
+        raise WorkflowRunError(f"every member of route group {name!r} is resting or unavailable")
+    return concrete
+
+
 def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
     definition: dict[str, Any] = {
         "route": record.get("route"),
@@ -432,12 +546,44 @@ def _normalize_queue(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     snapshots = _prepare_prompt_snapshots(store, repo_root, document)
     definitions: dict[str, dict[str, Any]] = {}
+    routes: Mapping[str, Any] | None = None
+    now = datetime.now(UTC)
     for record in document["tasks"]:
         task_id = str(record["id"])
-        if record.get("state") in _RUNNABLE_STATES:
-            definitions[task_id] = _task_definition(task_id, record)
-        else:
+        if record.get("state") not in _RUNNABLE_STATES:
             definitions[task_id] = _stub_definition(record)
+            continue
+        if _group_route_name(record) is None:
+            definitions[task_id] = _task_definition(task_id, record)
+            continue
+        if record.get("state") not in {"pending", "ready"}:
+            # A live or recovering attempt already has its dispatch; only a fresh
+            # scheduling pass chooses a member.
+            definitions[task_id] = _stub_definition(record)
+            continue
+        if routes is None:
+            routes = load_profiles(store.env, registry=registry)
+        try:
+            concrete = _group_definition_route(
+                task_id,
+                record,
+                routes=routes,
+                registry=registry,
+                env=store.env,
+                now=now,
+            )
+        except WorkflowRunError as exc:
+            _park_task(
+                store,
+                task_id,
+                "route_down",
+                str(exc),
+                verification_path=None,
+                error=None,
+            )
+            definitions[task_id] = _stub_definition(record)
+            continue
+        definitions[task_id] = _task_definition(task_id, {**record, "route": concrete})
     raw = {
         "schemaVersion": 1,
         "name": f"queue-{store.directory.name[:12]}",
@@ -899,6 +1045,97 @@ def _failure_rest_until(failure: Mapping[str, Any]) -> str | None:
     return until if isinstance(until, str) and until else None
 
 
+def _failure_rest_subject(failure: Mapping[str, Any]) -> str | None:
+    rest = failure.get("rest")
+    if not isinstance(rest, Mapping):
+        return None
+    subject = rest.get("subject")
+    return subject if isinstance(subject, str) and subject else None
+
+
+def _route_failover_available(
+    record: Mapping[str, Any],
+    *,
+    env: Mapping[str, str],
+    registry: Mapping[str, Any],
+    now: datetime,
+) -> bool:
+    """True when a group task has another member a safe limit failure can hand to."""
+
+    name = _group_route_name(record)
+    if name is None:
+        return False
+    failure = _attempt_failure(record)
+    if failure is None or failure.get("failoverSafe") is not True:
+        return False
+    kind = failure.get("kind")
+    if not isinstance(kind, str) or kind not in _PARK_FAILURE_KINDS:
+        return False
+    try:
+        routes = load_profiles(env, registry=registry)
+    except ProfilesError:
+        return False
+    members = _group_members(name, routes)
+    if not members:
+        return False
+    subject = _failure_rest_subject(failure)
+    exclude = frozenset({subject}) if subject is not None else frozenset()
+    return (
+        _first_free_member(
+            members,
+            routes=routes,
+            registry=registry,
+            env=env,
+            now=now,
+            exclude_subjects=exclude,
+        )
+        is not None
+    )
+
+
+def _fail_over(store: QueueStore, task_id: str, record: Mapping[str, Any]) -> None:
+    """Return a group task to ready so the next pass picks another member."""
+
+    name = _group_route_name(record) or ""
+    failure = _attempt_failure(record) or {}
+    pending: list[_PendingEvent] = []
+
+    def apply(document: dict[str, Any]) -> None:
+        before = _event_snapshot(document)
+        task = _document_record(document, task_id)
+        attempts = task.get("attempts")
+        if isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
+            attempts[-1]["status"] = "superseded"
+        for field in (
+            "parkReason",
+            "parkDetail",
+            "parkedAt",
+            "error",
+            "gateRounds",
+            "mergeState",
+            "deliverySha",
+            "pausedDispatchId",
+            "waitingOn",
+        ):
+            task.pop(field, None)
+        task["state"] = "ready"
+        pending.extend(_transition_events(before, _event_snapshot(document)))
+
+    store.edit(apply)
+    _emit_pending(store.env, store.repo_root, pending)
+    emit_queue_event(
+        store.env,
+        store.repo_root,
+        "task.failed_over",
+        task_id=task_id,
+        data={
+            "group": name,
+            "kind": failure.get("kind"),
+            "restUntil": _failure_rest_until(failure),
+        },
+    )
+
+
 def _park_reason(
     record: Mapping[str, Any], task_state: str, failure: BaseException | None
 ) -> str | None:
@@ -1181,6 +1418,12 @@ def run_queue(
 
                     record = _document_record(store.read(), task_id)
                     reason = _park_reason(record, task_state, failure)
+                    if reason == "route_down" and _route_failover_available(
+                        record, env=env, registry=registry, now=datetime.now(UTC)
+                    ):
+                        _fail_over(store, task_id, record)
+                        controller.refresh()
+                        continue
                     if reason is not None:
                         detail = _park_detail(
                             reason,
