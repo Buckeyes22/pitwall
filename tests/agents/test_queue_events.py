@@ -39,7 +39,14 @@ LONG_DETAIL_MARKER = "abcdefghij" * 50
 LONG_DETAIL_GATE = (
     "import sys; sys.stderr.write('Error: ' + 'abcdefghij' * 50 + '\\n'); raise SystemExit(1)"
 )
-EVENT_NAMES = ("task.delivered", "task.gated", "task.merged", "task.parked", "queue.base_red")
+EVENT_NAMES = (
+    "task.delivered",
+    "task.gated",
+    "task.merged",
+    "task.parked",
+    "task.failed_over",
+    "queue.base_red",
+)
 
 
 @dataclass

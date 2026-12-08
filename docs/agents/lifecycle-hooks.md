@@ -86,6 +86,7 @@ for each event name:
 | `task.gated` | A gate round finished and the task reached `gated`. | `green` (boolean), `gates` (the failing gate commands) |
 | `task.merged` | The task's delivery was merged onto the integration branch. | `mergedSha` |
 | `task.parked` | The task parked and needs an operator decision. | `reason`, `detail` (cut to 200 characters) |
+| `task.failed_over` | A route-group task failed a failover-safe limit failure and returned to `ready` for the next member. | `group`, `kind`, `restUntil` (the failed member's rest end, or `null`) |
 | `queue.base_red` | A task parked because the base is red; emitted beside `task.parked`. | `detail` (cut to 200 characters) |
 | `land.completed` | `runs land` finished with status `landed` or `up_to_date`. | `status`, `baseSha`, `detail` (cut to 300 characters), `baseBranch`, `hint` when present |
 | `land.refused` | `runs land` finished with any other status. | `status`, `baseSha`, `detail` (cut to 300 characters), `baseBranch`, `hint` when present |

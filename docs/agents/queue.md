@@ -87,7 +87,7 @@ acyclic.
 | `dependsOn` | Task ids that must be `merged` or `succeeded` before this task can start. |
 | `priority` | Integer used for ordering; higher runs first. Default `0`. |
 | `mode` | `read` or `write`. Default `write`. |
-| `route` | The scheduler route object, or a named route; validated when the runner normalizes the task. |
+| `route` | The scheduler route object, a named route, or `{"group": "<name>"}`, which names a configured route group; validated when the runner normalizes the task, and a group also at add time. |
 | `gates` | Extra `quick` gate argv arrays appended to the configured gates. |
 | `merge` | Boolean; a write task with `merge` uses the integration branch. |
 | `fixRoute` | Optional stronger route used by `retry_stronger_route`. |
@@ -106,6 +106,35 @@ A task has no `title` requirement, but a runnable task needs a non-empty `brief`
 `prompt` or `title`. The runner snapshots the resolved prompt under the queue
 directory, so editing the source file later does not change a task already being
 prepared.
+
+## Route groups in the queue
+
+A task's `route` may name a configured route group instead of a provider and model:
+
+```json
+{"group": "cheap-read"}
+```
+
+The group must already be defined under `[agents.profiles.groups]` in
+`pitwall.toml` with two to eight member routes. `queue add` rejects an unknown
+group, an empty name, and any key besides `group`. The stored task record keeps
+the group form; only the workflow definition is rewritten.
+
+Each scheduling pass replaces the group with the first member, in listed order,
+that resolves and is not resting, and writes that member's named route
+(`name`, `provider`, `model`, and `effort` when the member sets one) into the
+definition. The resting check uses the same member subjects that dispatch
+records, so a member that just failed a quota, rate or credit attempt is skipped
+for its rest.
+
+When an attempt fails with a quota, rate or credit failure whose
+`failoverSafe` flag is true and another member is free, the task goes back to
+`ready` instead of parking; the failed attempt stays in `attempts` and the next
+pass carries on with the next member. The queue emits a `task.failed_over`
+lifecycle event carrying the group, the failure kind and the failed member's
+rest end. When every member rests, cannot be resolved, or the failure is not
+safe to hand over, the task parks as `route_down`, like an ordinary route. A
+task that already has a live dispatch keeps it.
 
 ## Queue states
 
@@ -239,7 +268,8 @@ only the empty table.
 `null` where a value is unknown.
 
 The queue records each task transition as a lifecycle event (`task.delivered`,
-`task.gated`, `task.merged`, `task.parked`, `queue.base_red`) and offers it to
+`task.gated`, `task.merged`, `task.parked`, `task.failed_over`,
+`queue.base_red`) and offers it to
 the hooks in `hooks.json`; see
 [Queue and land events](lifecycle-hooks.md#queue-and-land-events). `queue approve` moves only a
 `proposed` task to `pending`. `queue cancel` accepts any task that has not
@@ -414,7 +444,7 @@ keep running. The runner stops only when nothing else is runnable.
 | `merge_conflict` | The merge hit a conflict that was not fixed. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
 | `ask_unanswered` | A dispatch ask has no auto-answer, or the ask bound was reached. | One of the option ids the ask offered, as listed by `queue decide` |
 | `base_red` | Base health was red at the integration tip. `retry` keeps the delivered work and retries only the merge; the other three retry reasons start a fresh attempt. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
-| `route_down` | Preflight failed, the executor exited 78, or the attempt's failure was quota, rate or credit. | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
+| `route_down` | Preflight failed, the executor exited 78, or the attempt's failure was quota, rate or credit; for a route group, also when no member is free (see [Route groups in the queue](#route-groups-in-the-queue)). | `retry`, `retry_stronger_route`, `edit_brief:<text>`, `cancel` |
 | `gate_command_needed` | A task needs gates and none are configured; the proposed gates are the detail. | `yes` or `no` |
 
 `queue explain` names the failure kind and rest end for a failed task, such as

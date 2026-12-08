@@ -65,6 +65,7 @@ _RUNNABLE_STATES = frozenset(
 )
 _FAILURE_STATES = frozenset({"failed", "timed_out", "verification_failed", "blocked", "skipped"})
 _ACTIVE_STATES = frozenset({"pending", "ready", "running", "waiting_for_answer"})
+_LIVE_ATTEMPT_STATES = frozenset({"running", "waiting_for_answer"})
 _DECISION_STATES = frozenset({"parked", "waiting_for_answer"})
 _DEFAULT_MAX_CONCURRENCY = 5
 _DEFAULT_TIMEOUT_SECONDS = 1140
@@ -444,6 +445,7 @@ def _first_free_member(
     env: Mapping[str, str],
     now: datetime,
     exclude_subjects: frozenset[str] = frozenset(),
+    ignore_rests: bool = False,
 ) -> dict[str, Any] | None:
     """The first member, in listed order, that resolves and is not resting."""
 
@@ -465,7 +467,7 @@ def _first_free_member(
         subject = _member_subject(resolved, env=env, home=home)
         if subject in exclude_subjects:
             continue
-        if rests.active_rest(env, subject, now=now) is not None:
+        if not ignore_rests and rests.active_rest(env, subject, now=now) is not None:
             continue
         concrete: dict[str, Any] = {
             "name": member,
@@ -486,6 +488,7 @@ def _group_definition_route(
     registry: Mapping[str, Any],
     env: Mapping[str, str],
     now: datetime,
+    allow_resting: bool = False,
 ) -> dict[str, Any]:
     """The named route a group task's definition carries, or a park reason."""
 
@@ -497,6 +500,12 @@ def _group_definition_route(
             f"queue task {task_id} names route group {name!r}, which is not configured"
         )
     concrete = _first_free_member(members, routes=routes, registry=registry, env=env, now=now)
+    if concrete is None and allow_resting:
+        # A task whose executor already succeeded is only choosing a member for a
+        # possible fix round; never park its delivered work because every member rests.
+        concrete = _first_free_member(
+            members, routes=routes, registry=registry, env=env, now=now, ignore_rests=True
+        )
     if concrete is None:
         raise WorkflowRunError(f"every member of route group {name!r} is resting or unavailable")
     return concrete
@@ -556,7 +565,7 @@ def _normalize_queue(
         if _group_route_name(record) is None:
             definitions[task_id] = _task_definition(task_id, record)
             continue
-        if record.get("state") not in {"pending", "ready"}:
+        if record.get("state") in _LIVE_ATTEMPT_STATES:
             # A live or recovering attempt already has its dispatch; only a fresh
             # scheduling pass chooses a member.
             definitions[task_id] = _stub_definition(record)
@@ -571,6 +580,7 @@ def _normalize_queue(
                 registry=registry,
                 env=store.env,
                 now=now,
+                allow_resting=record.get("state") in {"delivered", "gated"},
             )
         except WorkflowRunError as exc:
             _park_task(
@@ -1106,7 +1116,7 @@ def _fail_over(store: QueueStore, task_id: str, record: Mapping[str, Any]) -> No
         attempts = task.get("attempts")
         if isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
             attempts[-1]["status"] = "superseded"
-        for field in (
+        for key in (
             "parkReason",
             "parkDetail",
             "parkedAt",
@@ -1117,7 +1127,7 @@ def _fail_over(store: QueueStore, task_id: str, record: Mapping[str, Any]) -> No
             "pausedDispatchId",
             "waitingOn",
         ):
-            task.pop(field, None)
+            task.pop(key, None)
         task["state"] = "ready"
         pending.extend(_transition_events(before, _event_snapshot(document)))
 
