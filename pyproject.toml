@@ -110,6 +110,7 @@ include = [
     "/seed/gateway-providers.yaml",
     "/seed/gateway-capabilities.yaml",
     "/plugins",
+    "/src/pitwall/agents/resources/board",
     "/docs/models",
     "/README.md",
     "/CHANGELOG.md",

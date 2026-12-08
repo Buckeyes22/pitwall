@@ -74,7 +74,8 @@ class ProviderAdapterTests(unittest.TestCase):
             self.assertEqual(
                 "llm-pi-ai:\n"
                 "  providers:\n"
-                "    # managed by pitwall\n"
+                "    # managed by pitwall; undo: pitwall agents profiles remove route, "
+                "then pitwall agents profiles sync --harness dsh\n"
                 "    route:\n"
                 "      api: openai-completions\n"
                 "      baseURL: http://localhost:9292/v1\n"
@@ -129,7 +130,8 @@ class ProviderAdapterTests(unittest.TestCase):
             self.assertEqual(config_path, plans[0][0])
             self.assertEqual(
                 "providers:\n"
-                "  # managed by pitwall\n"
+                "  # managed by pitwall; undo: pitwall agents profiles remove route, "
+                "then pitwall agents profiles sync --harness hermes\n"
                 "  route:\n"
                 '    base_url: "http://localhost:9292/v1"\n'
                 "    api_mode: chat_completions\n"
@@ -1484,13 +1486,21 @@ class OldMarkerIsNotRecognisedTests(unittest.TestCase):
 
     OLD = "managed by " + "subagent-model-routing"
 
-    def test_dsh_and_hermes_use_only_the_new_marker(self) -> None:
+    def test_dsh_and_hermes_use_the_undo_marker(self) -> None:
         from pitwall.agents.harnesses import dsh, hermes
 
-        self.assertEqual("    # managed by pitwall\n", dsh._MANAGED)
-        self.assertEqual("  # managed by pitwall\n", hermes._MANAGED)
+        self.assertEqual(
+            "    # managed by pitwall; undo: pitwall agents profiles remove route, "
+            "then pitwall agents profiles sync --harness dsh\n",
+            dsh._marker("route"),
+        )
+        self.assertEqual(
+            "  # managed by pitwall; undo: pitwall agents profiles remove route, "
+            "then pitwall agents profiles sync --harness hermes\n",
+            hermes._marker("route"),
+        )
         for module in (dsh, hermes):
-            self.assertNotIn(self.OLD, module._MANAGED)
+            self.assertNotIn(self.OLD, module._marker("route"))
 
     def test_opencode_prefix_is_the_new_identity(self) -> None:
         from pitwall.agents.harnesses import opencode

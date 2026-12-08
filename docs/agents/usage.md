@@ -18,17 +18,38 @@ unreadable `pitwall.toml` exits 2.
 
 | Field | Meaning |
 |---|---|
-| `plan` | `claude`, `codex`, `glm`, `minimax`, `model-studio`, `kimi`, `grok`, `muse`, `gemini`, or `opencode-go` |
+| `plan` | `claude`, `codex`, `glm`, `minimax`, `model-studio`, `kimi`, `grok`, `muse`, `gemini`, `opencode-go`, or `deepseek` |
 | `account` | Short label for the account; empty when the plan has one account |
 | `routes` | Routes that send work to this account; empty means the harness default |
 | `label`, `tier` | Display name, and the plan tier when the source reports one |
-| `windows` | `{name, used_pct, resets_at}` for `5h`, `7d`, or `30d`; times are UTC |
+| `windows` | `{name, used_pct, resets_at, pace}` for `5h`, `7d`, or `30d`; times are UTC. `pace` is percentage points ahead of an even burn through the window, and appears only in `--json` |
 | `status` | `ok`, `warn` (80 percent or more), `limit` (100 percent or a reported limit), `error`, `stale`, or `unknown` |
 | `detail` | The reason for `error`, `stale`, or `unknown`, or an extra figure |
 | `observed_at` | When the row was read |
+| `rank`, `band` | Position and band for routing; only in `--json`, see [Rank and band](#rank-and-band) |
 
 `error`, `stale`, and `unknown` mean there is no information. They never mean the plan is used up.
 `stale` keeps the last good numbers.
+
+A `7d` or `30d` window that resets within 24 hours with more than 15 percent unused adds
+`<name> renews in <N>h with <M>% unused` to the row's detail. Hints are computed at render time,
+so the table and `--json` show them even for a cached row.
+
+## Rank and band
+
+`--json` adds a 1-based `rank` and a `band` to every plan. The array keeps the table's order; the
+routing skill picks the account with the lowest `rank` among those that can take the work. Ranks
+are computed after the rest overlay, so a resting account is ranked as `limit`.
+
+| Band | Rows | Order inside the band |
+|---|---|---|
+| 0 | `ok` or `warn`, every window below 90 percent | soonest reset of the longest window first, truncated to the hour, then plan order |
+| 1 | `unknown`, `error`, `stale`, or no window with a number | plan order |
+| 2 | highest window at 90 to below 98 percent | fullest window ascending |
+| 3 | highest window at 98 percent or more, or status `limit` | fullest window ascending, `limit` last |
+
+An account that renews sooner loses its unused allowance sooner, so spending it first wastes less.
+The 90 percent band keeps the 10 percent reserve the routing skill names.
 
 ## Where each plan is read from
 
@@ -38,9 +59,10 @@ unreadable `pitwall.toml` exits 2.
 | `codex` | The ChatGPT usage endpoint, with the login in the Codex login directory | the login directory holds `auth.json` |
 | `glm` | The Z.ai quota endpoint | `GLM_API_KEY` is set, or OpenCode's auth store has `zai-coding-plan` |
 | `minimax` | The MiniMax plan endpoint | `MINIMAX_API_KEY` is set, or OpenCode's auth store has `minimax-coding-plan` |
-| `model-studio` | The Token Plan statistics read and the local exhaustion lockout | a Token Plan `model-studio` endpoint (inline on a model entry or a shared endpoint) is in the `[agents.profiles]` tables of `pitwall.toml` |
+| `model-studio` | The Token Plan statistics read and the endpoint's rest | a Token Plan `model-studio` endpoint (inline on a model entry or a shared endpoint) is in the `[agents.profiles]` tables of `pitwall.toml` |
 | `kimi`, `grok`, `muse`, `gemini` | Nothing; the row is `unknown` | the harness is installed |
-| `opencode-go` | Nothing; the row is `unknown` | OpenCode's auth store has `opencode-go` |
+| `opencode-go` | The usage endpoint `opencode.ai/inference/go/v1/usage`, with the key from OpenCode's credential store (its active `opencode-go` entry), falling back to `auth.json` | OpenCode's credential store has an active `opencode-go` entry, or `auth.json` has `opencode-go` |
+| `deepseek` | The balance endpoint `api.deepseek.com/user/balance`; balance only, no windows | `DEEPSEEK_API_KEY` is set, or OpenCode's auth store has `deepseek` |
 
 Every read is one GET with the credential already on the machine. Nothing refreshes a token,
 writes a credential file, or prints a credential. Model Studio shows percentages only when an
@@ -74,6 +96,14 @@ secrets, so a second key cannot be declared in a route.
 Each account has a file under the state directory, `usage/<plan>[-<account>].json`, holding the
 last good row. Claude is read at most once in 300 seconds and every other plan once in 60; inside
 that time the stored row is returned. A failed read is throttled the same way.
+
+## Rests
+
+A dispatch failure that reports a limit, a rate window, exhausted credit, or a restricted
+account writes a rest for the subject it ran on, under `<state root>/rests/<subject>.json`.
+While a rest is active, the usage row for every account that shares the subject shows `limit`
+with `resting until <time> UTC (<kind>)`, joined to any detail the read produced. The overlay
+is applied after the cache, so a cached `ok` row never hides a newer rest.
 
 ## Serving usage
 

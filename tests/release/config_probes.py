@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
+import io
 import json
+import pathlib
 
 m = importlib.import_module
 
@@ -248,3 +250,11 @@ def gateway_supervisor_start():
         Store(), port_holder=lambda bind, port: "another process"
     )
     supervisor.start()
+
+
+def git_echo_prints_command():
+    """``_run_git`` echoes the command to stderr when PITWALL_AGENTS_GIT_ECHO is 1."""
+    captured = io.StringIO()
+    with contextlib.redirect_stderr(captured):
+        m("pitwall.agents.workspace")._run_git(["--version"], cwd=pathlib.Path("."), capture=True)
+    return captured.getvalue().startswith("+ git ")

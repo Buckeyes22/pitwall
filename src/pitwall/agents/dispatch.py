@@ -12,15 +12,19 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
 
 import contextlib
 
+from pitwall.providers.model_studio import catalog as model_studio
+from pitwall.security.redaction import secret_findings
+
+from . import rests
 from .caller import SESSION_ENV, Caller, resolve_caller
 from .channel import (
     CHANNEL_ATTEMPT_ENV,
@@ -39,13 +43,15 @@ from .channel import (
 )
 from .errors import EX_NOPERM, UsageError
 from .events import EventEmitter
+from .failure import classify_run
 from .harnesses import get_adapter
 from .harnesses.base import ParsedRequest, parse_duration_seconds
 from .hooks import HookRunner
 from .mailbox import DEFAULT_MAX_ASKS, MAX_DEADLINE_S, derive_deadline_s
 from .pids import process_identity
 from .process import ProcessResult, run_process
-from .result import validate_result
+from .profiles import resolved_endpoint
+from .result import validate_group, validate_result
 from .run_store import (
     MANAGED_LAUNCH_ENV,
     TERMINAL_STATES,
@@ -58,10 +64,14 @@ from .run_store import (
 )
 from .token_usage import TokenUsage
 from .workspace import (
+    Changeset,
+    OwnershipError,
     UsageConfigurationError,
     WorkspaceError,
     WorkspaceRequest,
+    adopt_worktree,
     capture_changes,
+    load_worktree_metadata,
     prepare_isolated_worktree,
     resolve_workspace,
 )
@@ -89,8 +99,27 @@ _DISPATCHER_IDENTITY = (
     "PITWALL_AGENTS_ATTEMPT",
     "PITWALL_AGENTS_WORKFLOW_ID",
     "PITWALL_AGENTS_TASK_ID",
+    "PITWALL_AGENTS_GROUP_CONTEXT",
     MANAGED_LAUNCH_ENV,
 )
+
+
+def _group_context(raw: str | None, harness_id: str) -> dict[str, Any] | None:
+    """The route-group attempt record route-shim hands a member dispatch.
+
+    The value is internal routing state, not something the harness may read, so
+    the caller pops it from the environment first. A malformed value is ignored
+    with one stderr note: it must never fail the dispatch.
+    """
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+        validate_group(value)
+    except json.JSONDecodeError, ValueError:
+        print(f"{harness_id}-shim: note: ignoring a malformed group context", file=sys.stderr)
+        return None
+    return cast(dict[str, Any], value)
 
 
 def _legacy_timestamp() -> str:
@@ -212,6 +241,7 @@ class RoutingOptions:
     workspace: str = "shared"
     task_mode: str | None = None
     base: str | None = None
+    adopt: str | None = None
     ask_support: bool | None = None
     max_asks: int | None = None
 
@@ -272,6 +302,7 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             ("--routing-workspace", "workspace", {"shared", "isolated", "auto"}),
             ("--routing-task-mode", "task_mode", {"read", "write"}),
             ("--routing-base", "base", None),
+            ("--routing-adopt", "adopt", None),
             ("--routing-max-asks", "max_asks", None),
         ):
             if argument == flag:
@@ -289,6 +320,10 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             if field == "max_asks":
                 setattr(options, field, parse_max_asks(value, source=flag))
                 break
+            if flag == "--routing-base" and value.startswith("-"):
+                raise UsageError(
+                    f"--routing-base must be a commit or ref, not an option (got {value!r})"
+                )
             if not value or (choices is not None and value not in choices):
                 expected = "|".join(sorted(choices)) if choices else "COMMIT"
                 raise UsageError(f"{flag} expects {expected}")
@@ -303,7 +338,7 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
         index += 1
     try:
         options.workspace = resolve_workspace(
-            WorkspaceRequest(options.workspace, options.task_mode)
+            WorkspaceRequest(options.workspace, options.task_mode, options.adopt)
         )
     except UsageConfigurationError as exc:
         raise UsageError(str(exc)) from exc
@@ -457,6 +492,8 @@ def _base_result(
     caller: Caller | None = None,
     usage: TokenUsage | None = None,
     usage_error: str | None = None,
+    failure: dict[str, Any] | None = None,
+    group: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     finished_at = utc_now()
     stdout_path = store.artifact("stdout.log")
@@ -509,6 +546,10 @@ def _base_result(
         result["route"] = route.to_public_dict()
     if caller is not None:
         result["caller"] = caller.to_public_dict()
+    if failure is not None:
+        result["failure"] = failure
+    if group is not None:
+        result["group"] = group
     return result
 
 
@@ -529,6 +570,8 @@ def _finish_early(
     receipt: dict[str, Any] | None = None,
     route: ResolvedProfile | None = None,
     caller: Caller | None = None,
+    failure: dict[str, Any] | None = None,
+    group: dict[str, Any] | None = None,
 ) -> int:
     try:
         lifecycle.transition(state)
@@ -546,6 +589,8 @@ def _finish_early(
             workspace=workspace,
             route=route,
             caller=caller,
+            failure=failure,
+            group=group,
         )
         validate_result(result)
         store.write_json("result.json", result)
@@ -559,6 +604,27 @@ def _finish_early(
     finally:
         _emit_sentinel(exit_code, leading_newline=leading_newline, receipt=receipt)
     return exit_code
+
+
+def _rest_member(rest: rests.Rest) -> dict[str, Any]:
+    return {
+        "subject": rest.subject,
+        "until": rest.until.isoformat(),
+        "rung": rest.rung,
+        "untilSource": rest.until_source,
+    }
+
+
+def _rest_failure(rest: rests.Rest) -> dict[str, Any]:
+    """The ``failure`` member for a dispatch an active rest refused."""
+    return {
+        "kind": rest.kind,
+        "source": "rest",
+        "resetsAt": rest.until.isoformat(),
+        "evidence": rest.evidence,
+        "failoverSafe": True,
+        "rest": _rest_member(rest),
+    }
 
 
 def _finish_paused(
@@ -822,6 +888,7 @@ def _dispatch_legacy(
     for step in (
         run.parse_request,
         run.open_run,
+        run.check_rest,
         run.check_binary,
         run.load_prompt,
         run.deliver_prompt,
@@ -862,6 +929,10 @@ class _LegacyDispatch:
         # run with the same dispatch id and attempt+1. Popped here so child
         # harnesses never inherit it.
         self.resume_mode = self.env.pop("PITWALL_AGENTS_RESUME", "0") == "1"
+        # Route-group attempt record (set by route-shim for a group member). Popped
+        # here like the resume handoff so the harness environment never carries it;
+        # the run record and the dispatch.created event report it instead.
+        self.group = _group_context(self.env.pop("PITWALL_AGENTS_GROUP_CONTEXT", None), harness_id)
         self.route_spec = route.spec if route is not None else None
         self.route_revived = route.revived if route is not None else False
         self.adapter = get_adapter(harness_id)
@@ -872,6 +943,10 @@ class _LegacyDispatch:
         self.worktree_metadata: Any = None
         self.workspace_result: dict[str, Any] = {}
         self._terminal_record: dict[str, Any] | None = None
+        # The subject this dispatch's account rests on, computed once by check_rest.
+        self.rest_subject: str | None = None
+        # The isolated worktree's changeset, captured at the terminal step.
+        self.changeset: Changeset | None = None
         # Why apply_soft_denial rewrote a zero exit to 77; None when it did not.
         self.soft_denial_reason: str | None = None
 
@@ -965,9 +1040,7 @@ class _LegacyDispatch:
                     self.request.model,
                     self.emitter,
                     self.context,
-                    created_data={"route": self.route.to_public_dict()}
-                    if self.route is not None
-                    else None,
+                    created_data=self._created_data(),
                 )
             )
         except RuntimeError as exc:
@@ -977,6 +1050,14 @@ class _LegacyDispatch:
         self.lifecycle.transition("preflighting")
         self.emitter.emit("dispatch.preflight_started")
         return None
+
+    def _created_data(self) -> dict[str, Any] | None:
+        data: dict[str, Any] = {}
+        if self.route is not None:
+            data["route"] = self.route.to_public_dict()
+        if self.group is not None:
+            data["group"] = self.group
+        return data or None
 
     def _ledger(self, event: str, **fields: Any) -> dict[str, Any]:
         return _ledger_record(
@@ -1004,7 +1085,41 @@ class _LegacyDispatch:
             leading_newline=False,
             route=self.route,
             caller=self.caller,
+            group=self.group,
             **fields,
+        )
+
+    def check_rest(self) -> int | None:
+        env = self.env
+        subject = rests.subject_for(
+            harness=self.harness_id,
+            model=self.request.model,
+            endpoint=rests.endpoint_name(self.route) if self.route is not None else None,
+            env=env,
+            home=self.home,
+        )
+        self.rest_subject = subject
+        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        if rest is None:
+            return None
+        print(
+            f"{self.harness_id}-shim: resting: {subject} ran out ({rest.kind}) "
+            f"and rests until {rest.until.isoformat()}; source: {rest.until_source}. "
+            f"To dispatch anyway, delete {rests.rest_path(env, subject)}.",
+            file=sys.stderr,
+        )
+        return self._finish_early(
+            state="preflight_failed",
+            event="dispatch.preflight_failed",
+            exit_code=rests.REST_EXIT,
+            outcome="error",
+            workspace={
+                "mode": self.routing.workspace,
+                "path": str(Path.cwd()),
+                "baseSha": None,
+                "finalSha": None,
+            },
+            failure=_rest_failure(rest),
         )
 
     def check_binary(self) -> int | None:
@@ -1058,6 +1173,18 @@ class _LegacyDispatch:
                 request.source, None, retain_prompt=False, error="unreadable prompt source"
             )
             return self._fail_before_start(66)
+        findings = secret_findings(self.prompt.decode("utf-8", errors="replace"))
+        for line, kind in findings[:5]:
+            print(
+                f"{harness_id}-shim: warning: the prompt looks like it holds a secret "
+                f"({kind} on line {line}); the harness and its provider will see it.",
+                file=sys.stderr,
+            )
+        if len(findings) > 5:
+            print(
+                f"{harness_id}-shim: warning: ... and {len(findings) - 5} more",
+                file=sys.stderr,
+            )
         self.ask_support = resolve_ask_support(self.routing, self.env)
         self.previous_channel = load_channel_config(self.store.path)
         self.max_asks = self.routing.max_asks or (
@@ -1198,12 +1325,34 @@ class _LegacyDispatch:
         }
         try:
             if routing.workspace == "isolated":
-                self.worktree_metadata = prepare_isolated_worktree(
-                    env,
-                    self.dispatch_id,
-                    Path.cwd(),
-                    base_ref=routing.base,
-                )
+                if routing.adopt:
+                    # A fix round continues the task's worktree instead of
+                    # creating one, so the branch name stays the first
+                    # dispatch's.
+                    self.worktree_metadata = adopt_worktree(
+                        env,
+                        from_dispatch_id=routing.adopt,
+                        to_dispatch_id=self.dispatch_id,
+                    )
+                elif self.resume_mode:
+                    # A resumed run keeps the workspace its earlier attempt
+                    # prepared, including one it adopted.
+                    try:
+                        self.worktree_metadata = load_worktree_metadata(env, self.dispatch_id)
+                    except OwnershipError:
+                        self.worktree_metadata = prepare_isolated_worktree(
+                            env,
+                            self.dispatch_id,
+                            Path.cwd(),
+                            base_ref=routing.base,
+                        )
+                else:
+                    self.worktree_metadata = prepare_isolated_worktree(
+                        env,
+                        self.dispatch_id,
+                        Path.cwd(),
+                        base_ref=routing.base,
+                    )
                 self.workspace_path = Path(self.worktree_metadata.path)
                 self.workspace_result = {
                     "mode": "isolated",
@@ -1487,6 +1636,71 @@ class _LegacyDispatch:
             )
         return result.exit_code
 
+    def _failure_member(self, state: str) -> dict[str, Any] | None:
+        """Clear the subject's rest on success, or record this attempt's failure class."""
+        subject = self.rest_subject
+        if subject is None:
+            return None
+        env = self.env
+        now = datetime.now(UTC)
+        try:
+            if state == "succeeded":
+                rests.clear(env, subject)
+                return None
+            failure = classify_run(self.store.path, now=now)
+            rest = rests.record_failure(
+                env,
+                subject,
+                failure,
+                now=now,
+                dispatch_id=self.dispatch_id,
+                harness=self.harness_id,
+                route=self.route.name if self.route is not None else None,
+                quota_default=self._quota_default(now) if failure.kind == "quota" else None,
+            )
+        except (OSError, ValueError) as exc:
+            print(
+                f"{self.harness_id}-shim: note: could not record the failure class: {exc}",
+                file=sys.stderr,
+            )
+            return None
+        return {
+            "kind": failure.kind,
+            "source": "output",
+            "resetsAt": failure.resets_at.isoformat() if failure.resets_at is not None else None,
+            "evidence": failure.evidence,
+            "failoverSafe": self._failover_safe(failure.kind),
+            "rest": _rest_member(rest) if rest is not None else None,
+        }
+
+    def _quota_default(self, now: datetime) -> datetime | None:
+        """The default rest end for a Token Plan quota failure: the cycle end, else one day."""
+        if self.route is None:
+            return None
+        endpoint = resolved_endpoint(self.route.entry)
+        if endpoint is None or endpoint.get("kind") != model_studio.KIND:
+            return None
+        if not model_studio.is_token_plan(str(endpoint["plan"])):
+            return None
+        renews_on = endpoint.get("renewsOn")
+        if renews_on:
+            return model_studio.credits_window(str(renews_on), now)[1]
+        return now + timedelta(days=1)
+
+    def _failover_safe(self, kind: str) -> bool:
+        """Whether another account can take this attempt over without losing any work."""
+        if kind not in {"quota", "rate", "credit"}:
+            return False
+        if self.routing.task_mode == "read":
+            return True
+        changeset = self.changeset
+        return (
+            self.workspace_result.get("mode") != "shared"
+            and changeset is not None
+            and changeset.changedFileCount == 0
+            and not changeset.commits
+        )
+
     def _write_terminal(
         self, state: str, outcome: str, terminal_event: str, wall_seconds: int
     ) -> None:
@@ -1543,6 +1757,7 @@ class _LegacyDispatch:
                     changes = capture_changes(
                         env, self.dispatch_id, metadata=self.worktree_metadata
                     )
+                    self.changeset = changes
                     self.workspace_result["finalSha"] = changes.finalSha
                 except WorkspaceError as exc:
                     print(
@@ -1565,8 +1780,12 @@ class _LegacyDispatch:
                 caller=self.caller,
                 usage=self.usage,
                 usage_error=self.usage_error,
+                group=self.group,
             )
             document["timeout"] = {"seconds": self.timeout_seconds, "expired": result.timed_out}
+            failure = self._failure_member(state)
+            if failure is not None:
+                document["failure"] = failure
             validate_result(document)
             store.write_json("result.json", document)
             unacked = self.watcher.report_unacked_at_exit()
@@ -1575,6 +1794,8 @@ class _LegacyDispatch:
                 terminal_data["unackedSteerIds"] = unacked
             if self.soft_denial_reason is not None:
                 terminal_data["softDenialReason"] = self.soft_denial_reason
+            if failure is not None:
+                terminal_data["failureKind"] = failure["kind"]
             self.emitter.emit(terminal_event, terminal_data)
         finally:
             if not self.routing.retain_prompt:

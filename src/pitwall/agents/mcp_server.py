@@ -40,6 +40,7 @@ ORCHESTRATOR_TOOLS = (
     "answer_and_wait",
     "wait_dispatch",
     "steer_and_wait",
+    "queue",
 )
 MAX_LINE_BYTES = 1024 * 1024
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602

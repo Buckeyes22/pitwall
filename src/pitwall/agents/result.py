@@ -8,6 +8,8 @@ import re
 import uuid
 from typing import Any
 
+from .failure import KINDS as FAILURE_KINDS
+
 
 class ResultError(ValueError):
     pass
@@ -45,7 +47,18 @@ def validate_result(value: Any) -> None:
     if not isinstance(value, dict):
         raise ResultError("result must be an object")
     missing = REQUIRED_FIELDS - set(value)
-    extra = set(value) - REQUIRED_FIELDS - {"route", "caller", "usage", "usageError"}
+    extra = (
+        set(value)
+        - REQUIRED_FIELDS
+        - {
+            "route",
+            "caller",
+            "usage",
+            "usageError",
+            "failure",
+            "group",
+        }
+    )
     if missing or extra:
         raise ResultError(f"result field mismatch: missing={sorted(missing)} extra={sorted(extra)}")
     usage = value.get("usage")
@@ -88,6 +101,10 @@ def validate_result(value: Any) -> None:
         for field in ("host", "parentDispatchId"):
             if caller.get(field) is not None and not isinstance(caller[field], str):
                 raise ResultError(f"caller {field} must be a string or null")
+    if "failure" in value:
+        _validate_failure(value["failure"])
+    if "group" in value:
+        validate_group(value["group"])
     if value["schemaVersion"] != 1:
         raise ResultError("unsupported result schema version")
     try:
@@ -205,6 +222,82 @@ def validate_result(value: Any) -> None:
             "caller",
         }:
             raise ResultError("route effortSource must be route, harness, caller, or null")
+
+
+GROUP_KEYS = {"name", "member", "position", "skipped", "attempts"}
+
+
+def validate_group(group: Any) -> None:
+    if not isinstance(group, dict) or set(group) != GROUP_KEYS:
+        raise ResultError("group must contain exactly name, member, position, skipped, attempts")
+    if not isinstance(group["name"], str) or not isinstance(group["member"], str):
+        raise ResultError("group name and member must be strings")
+    if type(group["position"]) is not int or group["position"] < 1:
+        raise ResultError("group position must be a positive integer")
+    skipped = group["skipped"]
+    if not isinstance(skipped, list):
+        raise ResultError("group skipped must be a list")
+    for item in skipped:
+        if not isinstance(item, dict) or set(item) != {"route", "reason", "kind", "until"}:
+            raise ResultError("group skipped items must contain exactly route, reason, kind, until")
+        if not isinstance(item["route"], str):
+            raise ResultError("group skipped route must be a string")
+        if item["reason"] not in {"resting", "unavailable"}:
+            raise ResultError("group skipped reason must be resting or unavailable")
+        for field in ("kind", "until"):
+            if item[field] is not None and not isinstance(item[field], str):
+                raise ResultError(f"group skipped {field} must be a string or null")
+    attempts = group["attempts"]
+    if not isinstance(attempts, list):
+        raise ResultError("group attempts must be a list")
+    for item in attempts:
+        if not isinstance(item, dict) or set(item) != {
+            "route",
+            "dispatchId",
+            "exitCode",
+            "failureKind",
+        }:
+            raise ResultError(
+                "group attempts items must contain exactly route, dispatchId, exitCode, failureKind"
+            )
+        for field in ("route", "dispatchId"):
+            if not isinstance(item[field], str):
+                raise ResultError(f"group attempts {field} must be a string")
+        if type(item["exitCode"]) is not int:
+            raise ResultError("group attempts exitCode must be an integer")
+        if item["failureKind"] is not None and not isinstance(item["failureKind"], str):
+            raise ResultError("group attempts failureKind must be a string or null")
+
+
+def _validate_failure(failure: Any) -> None:
+    keys = {"kind", "source", "resetsAt", "evidence", "failoverSafe", "rest"}
+    if not isinstance(failure, dict) or set(failure) != keys:
+        raise ResultError(
+            "failure must contain exactly kind, source, resetsAt, evidence, failoverSafe, rest"
+        )
+    if not isinstance(failure["kind"], str) or failure["kind"] not in FAILURE_KINDS:
+        raise ResultError("failure kind is not a known failure class")
+    if failure["source"] not in {"output", "rest"}:
+        raise ResultError("failure source must be output or rest")
+    if failure["resetsAt"] is not None and not isinstance(failure["resetsAt"], str):
+        raise ResultError("failure resetsAt must be a string or null")
+    if not isinstance(failure["evidence"], str):
+        raise ResultError("failure evidence must be a string")
+    if type(failure["failoverSafe"]) is not bool:
+        raise ResultError("failure failoverSafe must be a boolean")
+    rest = failure["rest"]
+    if rest is None:
+        return
+    rest_keys = {"subject", "until", "rung", "untilSource"}
+    if not isinstance(rest, dict) or set(rest) != rest_keys:
+        raise ResultError(
+            "failure rest must be null or contain exactly subject, until, rung, untilSource"
+        )
+    for field in ("subject", "until", "untilSource"):
+        if not isinstance(rest[field], str):
+            raise ResultError(f"failure rest {field} must be a string")
+    if type(rest["rung"]) is not int:
+        raise ResultError("failure rest rung must be an integer")
 
 
 SHIM_DONE = re.compile(r"SHIM-DONE exit=([0-9]+)")

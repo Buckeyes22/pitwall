@@ -89,21 +89,74 @@ from .workflow import WorkflowError
 from .workspace import WorkspaceError, apply_run, discard_run, inspect_run, load_worktree_metadata
 
 
-def _runs_list() -> int:
+def _run_summary(path: Path, *, merged: bool) -> dict[str, Any]:
+    """One ``runs list`` row: the text fields plus what ``--json`` adds."""
+
+    from .worktree_report import _workspace_for
+
+    result_path = path / "result.json"
+    run_path = path / "run.json"
+    display_path = result_path if result_path.is_file() else run_path
+    try:
+        value: Any = json.loads(display_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        value = None
+    corrupt = not isinstance(value, dict)
+    provider = model = status = None
+    if not corrupt:
+        provider = value.get("provider", "-")
+        model = value.get("model", "-")
+        status = value.get("status", value.get("state", "-"))
+    state: Any = None
+    try:
+        run_document: Any = json.loads(run_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        run_document = None
+    if isinstance(run_document, dict):
+        state = run_document.get("state")
+    metadata = _workspace_for(os.environ, path.name)
+    workspace = metadata.get("path") if metadata is not None else None
+    branch = metadata.get("branch") if metadata is not None else None
+    return {
+        "id": path.name,
+        "provider": provider,
+        "model": model,
+        "status": status,
+        "state": state if isinstance(state, str) else None,
+        "workspace": workspace if isinstance(workspace, str) else None,
+        "branch": branch if isinstance(branch, str) else None,
+        "merged": merged,
+        "corrupt": corrupt,
+    }
+
+
+def _merged_runs() -> dict[str, bool]:
+    """Which runs' recorded delivery commits the current HEAD already contains."""
+
+    from .worktree_report import WorktreeReportError, collect
+
+    try:
+        rows = collect(os.environ, Path.cwd())
+    except OSError, WorkspaceError, WorktreeReportError:
+        return {}
+    return {row.id: row.merged for row in rows}
+
+
+def _runs_list(json_output: bool = False) -> int:
+    merged = _merged_runs() if json_output else {}
+    rows = []
     for path in list_runs(os.environ):
         with contextlib.suppress(OSError, ValueError):
             reconcile_run(os.environ, path)
-        result_path = path / "result.json"
-        run_path = path / "run.json"
-        try:
-            value = json.loads(
-                (result_path if result_path.is_file() else run_path).read_text(encoding="utf-8")
-            )
-            print(
-                f"{path.name}\t{value.get('provider', '-')}\t{value.get('model', '-')}\t{value.get('status', value.get('state', '-'))}"
-            )
-        except OSError, json.JSONDecodeError:
-            print(f"{path.name}\t-\t-\tcorrupt")
+        rows.append(_run_summary(path, merged=merged.get(path.name, False)))
+    if json_output:
+        print(json.dumps(rows))
+        return 0
+    for row in rows:
+        if row["corrupt"]:
+            print(f"{row['id']}\t-\t-\tcorrupt")
+        else:
+            print(f"{row['id']}\t{row['provider']}\t{row['model']}\t{row['status']}")
     return 0
 
 
@@ -124,7 +177,49 @@ def _runs_usage(args: argparse.Namespace) -> int:
     return 0
 
 
-def _runs_show(dispatch_id: str) -> int:
+def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
+    """Resolve an omitted id from the current checkout's ``pitwall-agents/`` branch.
+
+    Returns the given id unchanged when one is provided. When it is omitted, a
+    ``pitwall-agents/<id>`` branch names the dispatch and is echoed to stderr;
+    any other branch (or a detached HEAD) prints the command's usage line and
+    returns ``None`` so the caller can exit 2.
+    """
+
+    if dispatch_id is not None:
+        return dispatch_id
+    from .workspace import _run_git
+
+    branch = ""
+    result: subprocess.CompletedProcess[bytes] | None
+    try:
+        result = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=Path.cwd(), check=False)
+    except WorkspaceError:
+        result = None
+    if result is not None and result.returncode == 0:
+        branch = result.stdout.decode("utf-8", errors="replace").strip()
+    prefix = "pitwall-agents/"
+    if branch.startswith(prefix) and branch != prefix:
+        dispatch_id = branch[len(prefix) :]
+        print(f"using dispatch {dispatch_id} (from branch {branch})", file=sys.stderr)
+        return dispatch_id
+    extras = {"apply": " [--target TARGET] [--commits]", "discard": " [--yes]"}
+    print(
+        f"usage: {_program_name()} runs {command} [-h]{extras.get(command, '')} [dispatch_id]",
+        file=sys.stderr,
+    )
+    print(
+        "pitwall agents: no dispatch id given and the current branch is not a "
+        "pitwall-agents/ branch",
+        file=sys.stderr,
+    )
+    return None
+
+
+def _runs_show(dispatch_id: str | None) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "show")
+    if dispatch_id is None:
+        return 2
     try:
         path = find_run(os.environ, dispatch_id)
     except FileNotFoundError as exc:
@@ -194,7 +289,10 @@ def _runs_cleanup(days: float | None, remove_all: bool) -> int:
     return 0
 
 
-def _runs_diff(dispatch_id: str) -> int:
+def _runs_diff(dispatch_id: str | None) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "diff")
+    if dispatch_id is None:
+        return 2
     try:
         path = find_run(os.environ, dispatch_id)
     except FileNotFoundError as exc:
@@ -227,7 +325,10 @@ def _runs_diff(dispatch_id: str) -> int:
     return 0
 
 
-def _runs_apply(dispatch_id: str, target: Path, commits: bool) -> int:
+def _runs_apply(dispatch_id: str | None, target: Path, commits: bool) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "apply")
+    if dispatch_id is None:
+        return 2
     try:
         outcome = apply_run(os.environ, dispatch_id, target, apply_commits=commits)
     except WorkspaceError as exc:
@@ -254,7 +355,10 @@ def _runs_apply(dispatch_id: str, target: Path, commits: bool) -> int:
     return 1 if outcome.status == "conflicted" else 0
 
 
-def _runs_discard(dispatch_id: str, yes: bool) -> int:
+def _runs_discard(dispatch_id: str | None, yes: bool) -> int:
+    dispatch_id = _infer_dispatch_id(dispatch_id, "discard")
+    if dispatch_id is None:
+        return 2
     try:
         metadata = load_worktree_metadata(os.environ, dispatch_id)
         if not yes:
@@ -275,6 +379,350 @@ def _runs_discard(dispatch_id: str, yes: bool) -> int:
     except WorkspaceError as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
+
+
+def _runs_queue_directory(repo_root: Path) -> Path:
+    from .queue_store import queue_directory
+
+    return queue_directory(os.environ, repo_root)
+
+
+def _runs_gate_config(repo_root: Path) -> Any:
+    from .gate_config import parse_gate_config
+    from .queue_store import QueueStore
+
+    stored = QueueStore(os.environ, repo_root).config().get("gates")
+    return parse_gate_config(stored)
+
+
+def _runs_integration_queue_ids(repo_root: Path) -> list[str]:
+    from .workspace import _run_git
+
+    result = _run_git(
+        ["for-each-ref", "--format=%(refname:short)", "refs/heads/pitwall-queue"],
+        cwd=repo_root,
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    text = result.stdout.decode("utf-8", errors="replace")
+    prefix = "pitwall-queue/"
+    return [
+        line.strip().removeprefix(prefix)
+        for line in text.splitlines()
+        if line.strip().startswith(prefix)
+    ]
+
+
+def _runs_queue_id(queue_id: str | None, repo_root: Path) -> str | None:
+    if queue_id:
+        return queue_id
+    candidates = _runs_integration_queue_ids(repo_root)
+    if len(candidates) == 1:
+        return candidates[0]
+    if not candidates:
+        print(
+            "pitwall agents: no integration branch pitwall-queue/*; pass --queue-id",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            "pitwall agents: several integration branches; pass --queue-id: "
+            + ", ".join(sorted(candidates)),
+            file=sys.stderr,
+        )
+    return None
+
+
+def _runs_no_gates() -> int:
+    print("no gates configured; set them with the queue config", file=sys.stderr)
+    return 1
+
+
+def _runs_deliver(dispatch_id: str) -> int:
+    from .delivery import deliver
+    from .evidence import EvidenceStore, GateRunLog
+    from .gates import NoGatesConfigured, run_gates
+
+    repo_root = Path.cwd()
+    try:
+        config = _runs_gate_config(repo_root)
+    except (OSError, ValueError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if not config.quick:
+        return _runs_no_gates()
+    try:
+        delivery = deliver(os.environ, dispatch_id)
+        if delivery.sha is None:
+            print("sha=none nothing delivered")
+            return 0
+        metadata = load_worktree_metadata(os.environ, dispatch_id)
+        directory = _runs_queue_directory(repo_root)
+        result = run_gates(
+            os.environ,
+            worktree=Path(metadata.path),
+            config=config,
+            kind="quick",
+            store=EvidenceStore(directory),
+            log=GateRunLog(directory),
+            task_id=dispatch_id,
+            dispatch_id=dispatch_id,
+            round=0,
+            changed_paths=delivery.changed_paths,
+            slot_dir=directory / "gate-slots",
+        )
+    except (NoGatesConfigured, OSError, ValueError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    print(f"sha={delivery.sha} gates={'green' if result.green else 'red'}")
+    return 0 if result.green else 1
+
+
+def _runs_outcome(
+    status: str,
+    label: str,
+    key: str,
+    sha: str | None,
+    detail: str,
+    *,
+    json_output: bool,
+    ok: bool,
+    hint: str | None = None,
+) -> None:
+    """Print a merge/land outcome: the unchanged status line, then its detail."""
+
+    if json_output:
+        document: dict[str, object] = {"status": status, key: sha, "detail": detail}
+        if hint is not None:
+            document["hint"] = hint
+        print(json.dumps(document))
+        return
+    stream = sys.stdout if ok else sys.stderr
+    print(f"status={status} {label}={sha or 'none'}")
+    if detail:
+        print(detail, file=stream)
+    if hint:
+        print("To resolve:", file=stream)
+        print(f"  {hint}", file=stream)
+
+
+def _runs_merge_abort(
+    dispatch_id: str, queue_id: str | None, repo_root: Path, json_output: bool
+) -> int:
+    from .merge import MergeStateError, abort_merge
+
+    selected = _runs_queue_id(queue_id, repo_root)
+    if selected is None:
+        return 2
+    try:
+        outcome = abort_merge(os.environ, repo_root, queue_id=selected, task_id=dispatch_id)
+    except (MergeStateError, OSError, ValueError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps({"status": outcome.status, "detail": outcome.detail}))
+    else:
+        print(f"status={outcome.status}")
+        if outcome.detail:
+            print(outcome.detail, file=sys.stdout if outcome.status != "refused" else sys.stderr)
+    return 0 if outcome.status in ("removed", "none") else 1
+
+
+def _runs_merge(
+    dispatch_id: str,
+    resume: bool,
+    queue_id: str | None,
+    json_output: bool = False,
+    abort: bool = False,
+    verbose: bool = False,
+) -> int:
+    from .evidence import EvidenceStore, GateRunLog
+    from .merge import MergeStateError, merge_task
+    from .workspace import _run_git
+
+    echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
+    if verbose:
+        os.environ["PITWALL_AGENTS_GIT_ECHO"] = "1"
+    try:
+        repo_root = Path.cwd()
+        if abort:
+            return _runs_merge_abort(dispatch_id, queue_id, repo_root, json_output)
+        try:
+            config = _runs_gate_config(repo_root)
+        except (OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        if not config.quick:
+            return _runs_no_gates()
+        selected = _runs_queue_id(queue_id, repo_root)
+        if selected is None:
+            return 2
+        try:
+            metadata = load_worktree_metadata(os.environ, dispatch_id)
+            head = _run_git(["rev-parse", "HEAD"], cwd=Path(metadata.path))
+            delivery_sha = head.stdout.decode("utf-8", errors="replace").strip()
+            if not delivery_sha:
+                raise WorkspaceError(f"cannot read HEAD in {metadata.path}")
+            directory = _runs_queue_directory(repo_root)
+            outcome = merge_task(
+                os.environ,
+                repo_root,
+                queue_id=selected,
+                task_id=dispatch_id,
+                branch=metadata.branch,
+                delivery_sha=delivery_sha,
+                config=config,
+                store=EvidenceStore(directory),
+                log=GateRunLog(directory),
+                dispatch_id=dispatch_id,
+                resume=resume,
+            )
+        except (MergeStateError, OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        _runs_outcome(
+            outcome.status,
+            "tip",
+            "tipSha",
+            outcome.tip_sha,
+            outcome.detail,
+            json_output=json_output,
+            ok=outcome.status == "merged",
+            hint=outcome.hint,
+        )
+        return 0 if outcome.status == "merged" else 1
+    finally:
+        if verbose:
+            if echo_previous is None:
+                os.environ.pop("PITWALL_AGENTS_GIT_ECHO", None)
+            else:
+                os.environ["PITWALL_AGENTS_GIT_ECHO"] = echo_previous
+
+
+def _runs_land(queue_id: str | None, json_output: bool = False, verbose: bool = False) -> int:
+    from .base_pin import pinned_base_branch
+    from .evidence import EvidenceStore, GateRunLog
+    from .landing import BaseHealthError, land
+    from .workspace import _run_git
+
+    echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
+    if verbose:
+        os.environ["PITWALL_AGENTS_GIT_ECHO"] = "1"
+    try:
+        repo_root = Path.cwd()
+        try:
+            config = _runs_gate_config(repo_root)
+        except (OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        if not config.quick:
+            return _runs_no_gates()
+        selected = _runs_queue_id(queue_id, repo_root)
+        if selected is None:
+            return 2
+        try:
+            directory = _runs_queue_directory(repo_root)
+            pinned = pinned_base_branch(directory)
+        except (OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        if pinned is not None:
+            base_branch = pinned
+        else:
+            head = _run_git(["symbolic-ref", "--short", "HEAD"], cwd=repo_root, check=False)
+            base_branch = head.stdout.decode("utf-8", errors="replace").strip()
+            if head.returncode != 0 or not base_branch:
+                print(
+                    "pitwall agents: the checkout is on a detached HEAD; land needs a base branch",
+                    file=sys.stderr,
+                )
+                return 2
+        try:
+            outcome = land(
+                os.environ,
+                repo_root,
+                queue_id=selected,
+                base_branch=base_branch,
+                config=config,
+                store=EvidenceStore(directory),
+                log=GateRunLog(directory),
+            )
+        except (BaseHealthError, OSError, ValueError, WorkspaceError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        ok = outcome.status in {"landed", "up_to_date"}
+        data: dict[str, Any] = {
+            "status": outcome.status,
+            "baseSha": outcome.base_sha,
+            "detail": outcome.detail[:300],
+            "baseBranch": base_branch,
+        }
+        if outcome.hint is not None:
+            data["hint"] = outcome.hint
+        try:
+            from .queue_events import emit_queue_event
+
+            emit_queue_event(
+                os.environ,
+                repo_root,
+                "land.completed" if ok else "land.refused",
+                data=data,
+            )
+        except Exception:  # reason: a land event must never change the land result
+            pass
+        _runs_outcome(
+            outcome.status,
+            "base",
+            "baseSha",
+            outcome.base_sha,
+            outcome.detail,
+            json_output=json_output,
+            ok=ok,
+            hint=outcome.hint,
+        )
+        return 0 if ok else 1
+    finally:
+        if verbose:
+            if echo_previous is None:
+                os.environ.pop("PITWALL_AGENTS_GIT_ECHO", None)
+            else:
+                os.environ["PITWALL_AGENTS_GIT_ECHO"] = echo_previous
+
+
+def _runs_evidence(sha: str) -> int:
+    from .evidence import EvidenceEntry, EvidenceStore
+
+    repo_root = Path.cwd()
+    try:
+        store = EvidenceStore(_runs_queue_directory(repo_root))
+        snapshot = store.snapshot()
+        if not snapshot.valid:
+            print(f"pitwall agents: corrupt evidence store {store.path}", file=sys.stderr)
+            return 1
+        entries = [
+            EvidenceEntry.from_dict(raw) for raw in snapshot.entries if raw.get("sha") == sha
+        ]
+    except (OSError, ValueError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if not entries:
+        print(f"no evidence for {sha}")
+        return 1
+    for entry in entries:
+        print(
+            f"sha={entry.sha} kind={entry.kind} "
+            f"green={'true' if entry.green else 'false'} "
+            f"tampered={'true' if entry.tampered else 'false'} "
+            f"setup={entry.setup_hash} round={entry.round} at={entry.at}"
+        )
+        if not entry.green:
+            for command in entry.commands:
+                if command.get("exitCode") != 0:
+                    argv = json.dumps(list(command.get("argv", ())))
+                    print(f"  command={argv} exit={command.get('exitCode')}")
+                    break
+    return 0
 
 
 def _format_remaining(seconds: int) -> str:
@@ -611,7 +1059,7 @@ def _workflow_registry() -> dict[str, object]:
     return load_registry()
 
 
-def _harnesses(json_output: bool) -> int:
+def _harnesses(json_output: bool, check_updates: bool) -> int:
     try:
         registry = _workflow_registry()
         installers = read_resource_json("config/harness-installers.json")
@@ -627,11 +1075,19 @@ def _harnesses(json_output: bool) -> int:
             file=sys.stderr,
         )
         config = None
-    rows = inspect_harnesses(registry, installers, config, os.environ, home)
+    rows = inspect_harnesses(
+        registry, installers, config, os.environ, home, check_updates=check_updates
+    )
     if json_output:
-        print(json.dumps([row.to_dict() for row in rows], indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                [row.to_dict(include_updates=check_updates) for row in rows],
+                indent=2,
+                sort_keys=True,
+            )
+        )
     else:
-        sys.stdout.write(render_table(rows))
+        sys.stdout.write(render_table(rows, check_updates=check_updates))
     return 0
 
 
@@ -1650,12 +2106,207 @@ def _add_dispatch_commands(subparsers: Any) -> None:
     )
 
 
+def _worktrees_list(json_output: bool) -> int:
+    from .worktree_report import WorktreeReportError, collect, render
+
+    try:
+        rows = collect(os.environ, Path.cwd())
+    except WorktreeReportError as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps({"worktrees": [row.to_dict() for row in rows]}))
+    else:
+        print(render(rows))
+    return 0
+
+
+_CD_FILE_VARIABLE = "PITWALL_AGENTS_CD_FILE"
+
+
+def _cd_file_target() -> str | None:
+    """Return the directory-change file the caller asked for, if any."""
+    target = os.environ.get(_CD_FILE_VARIABLE, "")
+    return target or None
+
+
+def _write_cd_file(target: str, value: str) -> bool:
+    """Write ``value`` and a newline to ``target``; warn instead of failing."""
+    try:
+        Path(target).write_text(f"{value}\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"pitwall agents: warning: cannot write {target}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _runs_path(dispatch_id: str | None, cd: bool) -> int:
+    from .worktree_report import _workspace_for
+
+    dispatch_id = _infer_dispatch_id(dispatch_id, "path")
+    if dispatch_id is None:
+        return 2
+    try:
+        path = find_run(os.environ, dispatch_id)
+    except FileNotFoundError as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    workspace = _workspace_for(os.environ, path.name)
+    worktree = workspace.get("path") if workspace is not None else None
+    if not isinstance(worktree, str) or not worktree:
+        print(
+            f"pitwall agents: run {path.name} uses the shared workspace; "
+            "inspect the files named by its asks in place",
+            file=sys.stderr,
+        )
+        return 1
+    if not cd:
+        print(worktree)
+        return 0
+    target = _cd_file_target()
+    if target is None:
+        print(worktree)
+        print(
+            'tip: run  eval "$(pitwall agents shell-init bash)"  '
+            "and use  pwcd <id>  to change directory",
+            file=sys.stderr,
+        )
+        return 0
+    if not _write_cd_file(target, worktree):
+        print(worktree)
+    return 0
+
+
+def _worktrees_prune(dry_run: bool, force: bool) -> int:
+    from .base_pin import pinned_base_branch
+    from .queue_store import queue_directory
+    from .workspace import WorkspaceError, _repository_common_dir, _run_git
+    from .worktree_cleanup import apply_cleanup, plan_cleanup
+    from .worktree_report import WorktreeReportError, _worktree_entries
+
+    cwd = Path.cwd()
+    try:
+        cwd_real = cwd.resolve()
+        common_dir, _ = _repository_common_dir(cwd)
+        entries = _worktree_entries(common_dir)
+    except (OSError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    roots = [Path(entry["worktree"]) for entry in entries if entry.get("worktree")]
+    if not roots:
+        print(f"pitwall agents: no worktrees registered in {cwd}", file=sys.stderr)
+        return 1
+    repo_root = roots[0].resolve()
+
+    try:
+        directory = queue_directory(os.environ, repo_root)
+        base_ref = "HEAD"
+        if directory.is_dir():
+            base_ref = pinned_base_branch(directory) or "HEAD"
+    except (OSError, ValueError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+
+    if not dry_run:
+        _run_git(["worktree", "prune"], cwd=repo_root, check=False)
+    try:
+        items = plan_cleanup(os.environ, repo_root, base_ref=base_ref, force=force)
+    except (OSError, WorktreeReportError, WorkspaceError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+
+    if dry_run:
+        for item in items:
+            if item.action == "remove":
+                print(f"would remove {item.path}")
+            else:
+                print(f"kept {item.path}: {item.reason}")
+        return 0
+
+    try:
+        results = apply_cleanup(os.environ, repo_root, items)
+    except Exception as exc:
+        # reason: prune reports cleanup failures and still exits 0
+        results = []
+        print(f"pitwall agents: cleanup failed: {exc}", file=sys.stderr)
+    by_id = {result.dispatch_id: result for result in results}
+    reasons = {item.dispatch_id: item.reason for item in items}
+    removed: list[Path] = []
+    for item in items:
+        result = by_id.get(item.dispatch_id)
+        if item.action == "keep":
+            print(f"kept {item.path}: {item.reason}")
+        elif result is not None and result.removed:
+            print(f"remove {result.path}")
+            removed.append(Path(result.path))
+        elif result is not None:
+            print(f"kept {result.path}: {result.error or reasons.get(item.dispatch_id, 'failed')}")
+        else:
+            print(f"kept {item.path}: not attempted")
+    if any(cwd_real == path or path in cwd_real.parents for path in removed):
+        print(f"now in a removed worktree; cd {repo_root}")
+        target = _cd_file_target()
+        if target is not None:
+            _write_cd_file(target, str(repo_root))
+    return 0
+
+
+def _add_worktree_commands(subparsers: Any) -> None:
+    worktrees = subparsers.add_parser(
+        "worktrees", help="List or prune the worktrees Pitwall created."
+    )
+    worktree_commands = worktrees.add_subparsers(dest="worktrees_command", required=True)
+    listing = worktree_commands.add_parser(
+        "list", help="List dispatch, integration and foreign worktrees."
+    )
+    listing.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print one JSON object."
+    )
+    pruning = worktree_commands.add_parser(
+        "prune",
+        help=(
+            "Remove owned, terminal, merged, clean worktrees; foreign worktrees are never removed."
+        ),
+    )
+    pruning.add_argument(
+        "--dry-run",
+        action="store_true",
+        dest="dry_run",
+        help="Print what would be removed without changing anything.",
+    )
+    pruning.add_argument(
+        "--force",
+        action="store_true",
+        help="Also remove dirty owned worktrees; never foreign or in-progress ones.",
+    )
+
+
+def _add_shell_init_command(subparsers: Any) -> None:
+    shell_init = subparsers.add_parser(
+        "shell-init",
+        help="Print a shell wrapper (pwcd) that changes into a run's worktree.",
+    )
+    shell_init.add_argument("shell", choices=("bash", "zsh", "fish"))
+    shell_init.add_argument("--quiet", action="store_true", help="Omit the leading comment lines.")
+
+
+def _add_completion_command(subparsers: Any) -> None:
+    completion = subparsers.add_parser(
+        "completion",
+        help="Print a shell completion script for the pitwall command.",
+    )
+    completion.add_argument("shell", choices=("bash", "zsh", "fish"))
+
+
 def _add_run_commands(subparsers: Any) -> None:
     runs = subparsers.add_parser(
         "runs", help="List, inspect, resume, stop, apply, and clean up dispatch runs."
     )
     run_commands = runs.add_subparsers(dest="runs_command", required=True)
-    run_commands.add_parser("list", help="List recorded runs.")
+    listing = run_commands.add_parser("list", help="List recorded runs.")
+    listing.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print one JSON array."
+    )
     usage = run_commands.add_parser(
         "usage", help="Report token usage grouped by launching session."
     )
@@ -1673,21 +2324,67 @@ def _add_run_commands(subparsers: Any) -> None:
         "--json", action="store_true", dest="json_output", help="Print the report as JSON."
     )
     show = run_commands.add_parser("show", help="Show one run record.")
-    show.add_argument("dispatch_id")
+    show.add_argument("dispatch_id", nargs="?", default=None)
     logs = run_commands.add_parser("logs", help="Print a run's stdout and/or stderr.")
     logs.add_argument("dispatch_id")
     logs.add_argument("--channel", choices=("stdout", "stderr", "both"), default="stdout")
+    path_command = run_commands.add_parser(
+        "path", help="Print the isolated worktree path of one run."
+    )
+    path_command.add_argument("dispatch_id", nargs="?", default=None)
+    path_command.add_argument(
+        "--cd",
+        action="store_true",
+        help="Write the path to $PITWALL_AGENTS_CD_FILE instead of printing it.",
+    )
     cleanup = run_commands.add_parser(
-        "cleanup", help="Remove old finished runs and their worktrees."
+        "cleanup",
+        help=(
+            "Remove old finished runs; a run whose worktree still exists is kept "
+            "(use `runs discard` for it)."
+        ),
+        description=(
+            "Remove old finished runs; a run whose worktree still exists is kept "
+            "(use `runs discard` for it)."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     cleanup.add_argument("--older-than", type=_parse_age, metavar="DAYS")
     cleanup.add_argument("--all", action="store_true")
     diff = run_commands.add_parser("diff", help="Show the changes a worktree run made.")
-    diff.add_argument("dispatch_id")
+    diff.add_argument("dispatch_id", nargs="?", default=None)
+    deliver = run_commands.add_parser(
+        "deliver", help="Commit a dispatch worktree and run its quick gates."
+    )
+    deliver.add_argument("dispatch_id")
+    merge = run_commands.add_parser(
+        "merge", help="Merge a delivered dispatch into the queue's integration branch."
+    )
+    merge.add_argument("dispatch_id")
+    merge_mode = merge.add_mutually_exclusive_group()
+    merge_mode.add_argument("--resume", action="store_true")
+    merge_mode.add_argument(
+        "--abort",
+        action="store_true",
+        help="Discard a stale merge state for this task instead of merging.",
+    )
+    merge.add_argument("--queue-id", dest="queue_id")
+    merge.add_argument("--json", action="store_true", dest="json_output")
+    merge.add_argument("--verbose", action="store_true")
+    land = run_commands.add_parser(
+        "land", help="Fast-forward the base branch to the queue's integration tip."
+    )
+    land.add_argument("--queue-id", dest="queue_id")
+    land.add_argument("--json", action="store_true", dest="json_output")
+    land.add_argument("--verbose", action="store_true")
+    evidence = run_commands.add_parser(
+        "evidence", help="Print the gate evidence recorded for one commit."
+    )
+    evidence.add_argument("sha")
     apply = run_commands.add_parser(
         "apply", help="Apply a worktree run's changes to a target checkout."
     )
-    apply.add_argument("dispatch_id")
+    apply.add_argument("dispatch_id", nargs="?", default=None)
     apply.add_argument("--target", type=Path, default=Path.cwd())
     apply.add_argument(
         "--commits",
@@ -1697,7 +2394,7 @@ def _add_run_commands(subparsers: Any) -> None:
     discard = run_commands.add_parser(
         "discard", help="Discard a worktree run's branch and worktree."
     )
-    discard.add_argument("dispatch_id")
+    discard.add_argument("dispatch_id", nargs="?", default=None)
     discard.add_argument("--yes", action="store_true")
     resume = run_commands.add_parser(
         "resume", help="Resume a run paused for answers to its questions."
@@ -1753,6 +2450,14 @@ def _add_doctor_commands(subparsers: Any) -> None:
         "harnesses", help="Show which harness CLIs are installed and usable."
     )
     harnesses_parser.add_argument("--json", action="store_true", dest="json_output")
+    harnesses_parser.add_argument(
+        "--check-updates",
+        action="store_true",
+        help=(
+            "also look up the newest published version of each installed harness "
+            "(network; read-only)"
+        ),
+    )
     inbox_parser = subparsers.add_parser(
         "inbox", help="List the questions running dispatches are waiting on."
     )
@@ -1933,12 +2638,23 @@ def _add_pitwall_and_workflow_commands(subparsers: Any) -> None:
     )
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _add_queue_commands(subparsers: Any) -> None:
+    from .queue_cli import add_queue_commands
+
+    add_queue_commands(subparsers)
+
+
+def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=_program_name())
     parser.add_argument("--version", action=_VersionAction, nargs=0)
     subparsers = parser.add_subparsers(dest="command", required=True)
     _add_dispatch_commands(subparsers)
     _add_run_commands(subparsers)
+    _add_worktree_commands(subparsers)
+    _add_shell_init_command(subparsers)
+    _add_completion_command(subparsers)
+    if queue_commands:
+        _add_queue_commands(subparsers)
     _add_doctor_commands(subparsers)
     _add_setup_commands(subparsers)
     _add_routes_commands(subparsers)
@@ -1970,7 +2686,10 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(signal.SIGINT, signal.default_int_handler)
     except ValueError:
         pass  # not the main thread; this entry point cannot own signals
-    args = build_parser().parse_args(argv)
+    # The queue commands are imported only when one is requested: shim and
+    # steer-gate invocations must not pay for the queue modules.
+    include_queue = requested[:1] in ([], ["-h"], ["--help"], ["queue"], ["completion"])
+    args = build_parser(queue_commands=include_queue).parse_args(argv)
     if args.command == "_steer-gate":
         return _steer_gate()
     if args.command == "install":
@@ -1997,7 +2716,7 @@ def main(argv: list[str] | None = None) -> int:
             args.json_output,
         )
     if args.command == "harnesses":
-        return _harnesses(args.json_output)
+        return _harnesses(args.json_output, args.check_updates)
     if args.command == "inbox":
         return _inbox(args.json_output, args.watch, args.all_sessions)
     if args.command == "answer":
@@ -2063,8 +2782,31 @@ def main(argv: list[str] | None = None) -> int:
         if args.pitwall_command == "subscribe":
             return _pitwall_subscribe(args.receiver_url)
         return _pitwall_watch(args.interval)
+    if args.command == "queue":
+        from .queue_cli import handle_queue
+
+        return handle_queue(args, os.environ)
+    if args.command == "worktrees":
+        if args.worktrees_command == "list":
+            return _worktrees_list(args.json_output)
+        return _worktrees_prune(args.dry_run, args.force)
+    if args.command == "shell-init":
+        from . import shell_init
+
+        sys.stdout.write(shell_init.render(args.shell, quiet=args.quiet))
+        return 0
+    if args.command == "completion":
+        from pitwall.cli import GROUPS
+
+        from . import completion
+
+        groups = [name for name, _module, _function in GROUPS]
+        sys.stdout.write(completion.render(args.shell, build_parser(), groups=groups))
+        return 0
     if args.runs_command == "list":
-        return _runs_list()
+        return _runs_list(args.json_output)
+    if args.runs_command == "path":
+        return _runs_path(args.dispatch_id, args.cd)
     if args.runs_command == "usage":
         return _runs_usage(args)
     if args.runs_command == "show":
@@ -2083,6 +2825,21 @@ def main(argv: list[str] | None = None) -> int:
         return resume_legacy(args.dispatch_id, environ=os.environ)
     if args.runs_command == "stop":
         return _runs_stop(args.dispatch_id, args.message, args.grace)
+    if args.runs_command == "deliver":
+        return _runs_deliver(args.dispatch_id)
+    if args.runs_command == "merge":
+        return _runs_merge(
+            args.dispatch_id,
+            args.resume,
+            args.queue_id,
+            args.json_output,
+            args.abort,
+            args.verbose,
+        )
+    if args.runs_command == "land":
+        return _runs_land(args.queue_id, args.json_output, args.verbose)
+    if args.runs_command == "evidence":
+        return _runs_evidence(args.sha)
     return _runs_cleanup(args.older_than, args.all)
 
 

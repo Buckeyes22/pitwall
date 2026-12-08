@@ -49,6 +49,13 @@ _SECRET_ENV_NAMES = (
 )
 _LOG_SECRETS: set[str] = set()
 _LOG_FACTORY_INSTALLED = False
+# (kind, pattern, minimum matched length) for the prompt secret warning.  The
+# order fixes the order of same-line findings.
+_SECRET_FINDING_PATTERNS: tuple[tuple[str, re.Pattern[str], int], ...] = (
+    ("token", _TOKEN_VALUE, 20),
+    ("bearer", _BEARER, 1),
+    ("url-credentials", _URL_CREDENTIALS, 1),
+)
 
 
 def redact_text(value: object, *, secrets: Iterable[str] = ()) -> str:
@@ -63,6 +70,25 @@ def redact_text(value: object, *, secrets: Iterable[str] = ()) -> str:
     text = _LABELED_SECRET.sub(rf"\1\2{REDACTED}", text)
     text = _TOKEN_VALUE.sub(REDACTED, text)
     return _ENV_ASSIGNMENT.sub(rf"\1\2{REDACTED}", text)
+
+
+def secret_findings(text: str) -> list[tuple[int, str]]:
+    """Return ``(1-based line, kind)`` for high-confidence secret shapes in ``text``.
+
+    Only shapes that a prose prompt is unlikely to mention by accident are
+    reported: token values of at least 20 characters, bearer credentials, and
+    URL userinfo.  The broad assignment and labelled-secret patterns are left
+    out because prompts routinely name variables.  The value itself is never
+    returned.
+    """
+    findings: list[tuple[int, str]] = []
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        for kind, pattern, minimum in _SECRET_FINDING_PATTERNS:
+            for match in pattern.finditer(line):
+                if len(match.group(0)) >= minimum:
+                    findings.append((line_number, kind))
+                    break
+    return findings
 
 
 def contains_redactable_secret(value: str) -> bool:
@@ -123,4 +149,5 @@ __all__ = [
     "contains_redactable_secret",
     "redact_text",
     "safe_url_label",
+    "secret_findings",
 ]

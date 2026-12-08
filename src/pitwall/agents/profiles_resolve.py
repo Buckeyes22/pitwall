@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import re
 import sys
@@ -10,14 +11,14 @@ import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from pitwall.providers.model_studio import catalog as model_studio
 
-from . import endpoints
+from . import endpoints, rests
 from .broker import (
     PITWALL_TOKEN_ENV,
     PitwallError,
@@ -215,6 +216,12 @@ def resolve_profile(
     now: datetime | None = None,
 ) -> ResolvedProfile:
     name, override = parse_spec(spec)
+    if name in (routes.get("groups") or {}):
+        # Only route-shim and the queue run the member loop: managed dispatch and
+        # workflows resolve one route and would silently drop the rest of the group.
+        raise ProfileConfigError(
+            f"{name} is a route group; only route-shim.sh and the queue run a group"
+        )
     harnesses = registry["harnesses"]
     if override is not None and override not in harnesses:
         raise UsageError(f"route-shim: unknown harness {override!r}")
@@ -528,9 +535,20 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         registry = load_registry()
         config = load_profiles(env, registry=registry)
         name, _override = parse_spec(spec)
+        home = Path(env.get("HOME", "~")).expanduser()
+        if name in (config.get("groups") or {}):
+            return _dispatch_group(
+                name,
+                config["groups"][name]["members"],
+                registry=registry,
+                config=config,
+                env=env,
+                home=home,
+                prompt_source=prompt_source,
+                caller_args=caller,
+            )
         entry = config["models"].get(name)
         revived = False
-        home = Path(env.get("HOME", "~")).expanduser()
         if isinstance(entry, Mapping) and _needs_self_heal(entry):
             config, revived = _self_heal(name, entry, config, registry, env, home)
         resolved = resolve_profile(
@@ -571,20 +589,26 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         print(notice, file=sys.stderr)
     child_env = dict(env)
     child_env.update(resolved.env_updates)
+    return _dispatch_resolved(resolved, model_studio_target, env, child_env)
+
+
+def _dispatch_resolved(
+    resolved: ResolvedProfile,
+    model_studio_target: tuple[str, Mapping[str, Any]] | None,
+    env: Mapping[str, str],
+    child_env: dict[str, str],
+) -> int:
+    """Hand one resolved route to its harness and return the attempt's exit code.
+
+    The caller has already printed the header and built the child environment,
+    so this is the single-route and group-member share of ``dispatch_profile``.
+    """
     if model_studio_target is None:
         return dispatch_legacy(
             resolved.harness, list(resolved.argv), environ=child_env, route=resolved
         )
     endpoint_name, ms_endpoint = model_studio_target
-    locked_until = endpoints.read_lockout(env, endpoint_name, now=datetime.now(UTC))
-    if locked_until is not None:
-        print(
-            f"route-shim: credits_exhausted: endpoint {endpoint_name!r} is locked until {locked_until}",
-            file=sys.stderr,
-        )
-        _emit_sentinel(endpoints.EX_TEMPFAIL, leading_newline=False)
-        return endpoints.EX_TEMPFAIL
-    dispatch_id = child_env.setdefault("PITWALL_AGENTS_DISPATCH_ID", str(uuid.uuid4()))
+    child_env.setdefault("PITWALL_AGENTS_DISPATCH_ID", str(uuid.uuid4()))
     capacity = int(ms_endpoint.get("concurrency") or 1_000_000)
     try:
         wait_seconds = float(env.get("PITWALL_AGENTS_TIMEOUT_SECS", "1140"))
@@ -599,22 +623,129 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         print(f"route-shim: {exc}", file=sys.stderr)
         _emit_sentinel(endpoints.EX_TEMPFAIL, leading_newline=False)
         return endpoints.EX_TEMPFAIL
-    if code != 0 and model_studio.is_token_plan(str(ms_endpoint["plan"])):
+    return code
+
+
+def _attempt_result(env: Mapping[str, str], dispatch_id: str) -> dict[str, Any] | None:
+    """The attempt's ``result.json``, or None when the attempt left none to read."""
+    try:
+        path = find_run(env, dispatch_id) / "result.json"
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _dispatch_group(
+    name: str,
+    members: list[str],
+    *,
+    registry: Mapping[str, Any],
+    config: Mapping[str, Any],
+    env: Mapping[str, str],
+    home: Path,
+    prompt_source: str,
+    caller_args: tuple[str, ...] | list[str],
+) -> int:
+    """Run a route group: the first member that can take the task, in listed order.
+
+    A member whose subject is resting or that no longer resolves is skipped. An
+    attempt hands over only when its failure is failoverSafe: a second model must
+    not start from a half-edited worktree it did not write.
+    """
+    if prompt_source == "-":
+        print(
+            f"route-shim: group {name}: stdin prompts cannot be replayed; pass a prompt file",
+            file=sys.stderr,
+        )
+        _emit_sentinel(64, leading_newline=False)
+        return 64
+    skipped: list[dict[str, Any]] = []
+    attempts: list[dict[str, Any]] = []
+    code = rests.REST_EXIT
+    for position, member in enumerate(members, 1):
         try:
-            exhausted = endpoints.output_reports_exhaustion(find_run(env, dispatch_id))
-        except FileNotFoundError:
-            exhausted = False
-        if exhausted:
-            now = datetime.now(UTC)
-            renews_on = ms_endpoint.get("renewsOn")
-            until = (
-                model_studio.credits_window(str(renews_on), now)[1]
-                if renews_on
-                else now + timedelta(days=1)
+            resolved = resolve_profile(
+                member,
+                registry=registry,
+                routes=config,
+                env=env,
+                home=home,
+                prompt_source=prompt_source,
+                caller_args=caller_args,
             )
-            endpoints.write_lockout(env, endpoint_name, until)
+            model_studio_target = _model_studio_preflight(resolved, env)
+        except (UsageError, PitwallError, ProfileConfigError, ProfilesError, RegistryError) as exc:
+            skipped.append({"route": member, "reason": "unavailable", "kind": None, "until": None})
+            print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
+            continue
+        subject = rests.subject_for(
+            harness=resolved.harness,
+            model=resolved.model,
+            endpoint=rests.endpoint_name(resolved),
+            env=env,
+            home=home,
+        )
+        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        if rest is not None:
+            skipped.append(
+                {
+                    "route": member,
+                    "reason": "resting",
+                    "kind": rest.kind,
+                    "until": rest.until.isoformat(),
+                }
+            )
             print(
-                f"route-shim: credits_exhausted: endpoint {endpoint_name!r} locked until {until.isoformat()}",
+                f"route-shim: group {name}: skip {member} (resting until {rest.until.isoformat()})",
                 file=sys.stderr,
             )
-    return code
+            continue
+        dispatch_id = str(uuid.uuid4())
+        child_env = dict(env)
+        child_env.update(resolved.env_updates)
+        child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
+        child_env["PITWALL_AGENTS_GROUP_CONTEXT"] = json.dumps(
+            {
+                "name": name,
+                "member": member,
+                "position": position,
+                "skipped": skipped,
+                "attempts": attempts,
+            }
+        )
+        print(
+            f"route-shim: group {name}: try {member} ({position}/{len(members)})",
+            file=sys.stderr,
+        )
+        code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
+        result = _attempt_result(env, dispatch_id)
+        if result is None:
+            return code
+        failure = result.get("failure")
+        failure_kind = failure.get("kind") if isinstance(failure, Mapping) else None
+        attempts.append(
+            {
+                "route": member,
+                "dispatchId": dispatch_id,
+                "exitCode": code,
+                "failureKind": failure_kind,
+            }
+        )
+        if (
+            isinstance(failure, Mapping)
+            and failure.get("failoverSafe") is True
+            and position < len(members)
+        ):
+            print(
+                f"route-shim: group {name}: {member} ran out ({failure_kind}); "
+                f"trying the next member",
+                file=sys.stderr,
+            )
+            continue
+        return code
+    if attempts:
+        return code
+    print(f"route-shim: group {name}: every member is resting or unavailable", file=sys.stderr)
+    _emit_sentinel(rests.REST_EXIT, leading_newline=False)
+    return rests.REST_EXIT

@@ -36,7 +36,13 @@ After the provider exits—successfully or not—the run retains:
 - `working.patch`: uncommitted changes after the worktree's final commit, used when commits are explicitly replayed.
 - `changeset.json`: porcelain status, base/final HEAD, child commits, staged/tracked/untracked/binary paths, manifest, diffstat, and changed-file count.
 
-No child changes are auto-committed, auto-applied, or auto-deleted.
+No child changes are auto-committed, auto-applied, or auto-deleted by a plain dispatch.
+
+## Verified delivery and fix rounds
+
+A workflow task with `gates` or `merge` adds a runtime step after the executor exits. The runtime commits the worktree itself (tracked, untracked, renamed, deleted, and binary files, with ignored files kept out) on the same `pitwall-agents/<dispatch-id>` branch, then runs the configured gates on that exact commit. Plain dispatches keep the rule above; only the delivery path adds a commit, and the executor never makes the delivery commit.
+
+A red gate starts a fix round: a new dispatch with its own dispatch ID adopts the existing worktree and branch under the repository lock instead of creating new ones, and its prompt carries the failing command's output. The branch keeps the first dispatch's name, and the worktree owner moves to the new dispatch for the duration of the round. Workflow delivery also injects a push guard into the executor environment; it is a guard, not a boundary. See [verified delivery](delivery.md).
 
 ## Review and integration
 

@@ -12,7 +12,7 @@ from urllib import error, request
 from pitwall.providers.model_studio import catalog as model_studio
 from pitwall.providers.model_studio import openapi as model_studio_openapi
 
-from . import endpoints
+from . import rests
 from .broker import resolve_pitwall_api_token
 from .endpoints import ENDPOINT_USER_AGENT, running_states
 from .http_urls import open_http_url
@@ -269,8 +269,8 @@ def _probe_model_studio(
             None,
             f"{model} is not listed for this key",
         )
-    locked_until = endpoints.read_lockout(env, endpoint_name, now=now)
-    if locked_until is not None:
+    locked_rest = rests.active_rest(env, rests.sanitize("endpoint-" + endpoint_name), now=now)
+    if locked_rest is not None:
         return ProbeResult(
             name,
             "quota-exhausted",
@@ -278,7 +278,7 @@ def _probe_model_studio(
             listed,
             expires_at,
             None,
-            f"Credits exhausted; locked until {locked_until}",
+            f"Credits exhausted; locked until {locked_rest.until.isoformat()}",
         )
     detail = "reachable"
     if model_studio.is_token_plan(plan):

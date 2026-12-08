@@ -12,9 +12,22 @@ from pitwall.agents.errors import ProfileSyncError, UsageError
 from .base import HarnessAdapter, ParsedRequest, PreparedCommand
 
 _RESERVED_FLAGS = ("--patch", "--dump-config", "--dump-default-config", "web")
-_MANAGED = "    # managed by pitwall\n"
+_MANAGED_PREFIX = "    # managed by pitwall"
+_UNDO_PREFIX = f"{_MANAGED_PREFIX}; undo:"
 _TOP_LEVEL = re.compile(r"^([A-Za-z0-9_-]+):(?:\s*#.*)?\n$")
 _PROVIDER = re.compile(r"^    ([A-Za-z0-9_.-]+):(?:\s*#.*)?\n$")
+
+
+def _is_managed(line: str) -> bool:
+    stripped = line.rstrip("\n")
+    return stripped == _MANAGED_PREFIX or stripped.startswith(_UNDO_PREFIX)
+
+
+def _marker(name: str) -> str:
+    return (
+        f"{_UNDO_PREFIX} pitwall agents profiles remove {name}, "
+        "then pitwall agents profiles sync --harness dsh\n"
+    )
 
 
 class DshAdapter(HarnessAdapter):
@@ -122,7 +135,7 @@ class DshAdapter(HarnessAdapter):
     def _render_provider(name: str, entry: Mapping[str, Any]) -> list[str]:
         endpoint = entry["endpoint"]
         lines = [
-            _MANAGED,
+            _marker(name),
             f"    {name}:\n",
             "      api: openai-completions\n",
             f"      baseURL: {endpoint['baseUrl']}\n",
@@ -181,7 +194,7 @@ class DshAdapter(HarnessAdapter):
 
         index = provider_start + 1
         while index < provider_end:
-            if lines[index] != _MANAGED:
+            if not _is_managed(lines[index]):
                 index += 1
                 continue
             if index + 1 >= provider_end or _PROVIDER.match(lines[index + 1]) is None:
@@ -273,7 +286,7 @@ class DshAdapter(HarnessAdapter):
         previously_managed = {
             match.group(1)
             for index, line in enumerate(lines[:-1])
-            if line == _MANAGED and (match := _PROVIDER.match(lines[index + 1])) is not None
+            if _is_managed(line) and (match := _PROVIDER.match(lines[index + 1])) is not None
         }
         lines = cls._merge_providers(lines, targets, entries)
         lines = cls._merge_default(lines, targets, entries, previously_managed)
@@ -287,14 +300,18 @@ class DshAdapter(HarnessAdapter):
             before = path.read_text(encoding="utf-8")
         except OSError:
             return "missing"
-        marker = _MANAGED + f"    {name}:\n"
-        if marker not in before:
+        lines = before.splitlines(keepends=True)
+        marker_index = next(
+            (
+                index
+                for index, line in enumerate(lines[:-1])
+                if _is_managed(line) and lines[index + 1] == f"    {name}:\n"
+            ),
+            None,
+        )
+        if marker_index is None:
             return "missing"
         try:
-            lines = before.splitlines(keepends=True)
-            marker_index = lines.index(_MANAGED)
-            if marker_index + 1 >= len(lines) or lines[marker_index + 1] != f"    {name}:\n":
-                marker_index = lines.index(_MANAGED, marker_index + 1)
             finish = marker_index + 2
             while (
                 finish < len(lines)

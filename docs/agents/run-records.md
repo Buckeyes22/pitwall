@@ -16,7 +16,7 @@ Directories use mode `0700` and files use mode `0600`.
 | `request.json` | Prompt source type/path, delivery kind, SHA-256, byte length, and retention status |
 | `events.jsonl` | Versioned lifecycle envelopes for this dispatch |
 | `stdout.log` / `stderr.log` | Raw provider streams. A direct shim call also forwards them live to the terminal. A managed launch (`dispatch_and_wait`) keeps them only here: nothing goes live to the terminal or to the launcher's logs |
-| `result.json` | Terminal status, timing, exit/signal, sanitized arguments, output hashes, artifact paths, the launching `caller`, and parsed `usage` (a managed `terminal` or `orphan` event reports the run directory's current paths instead, which matters after a migration moved the run) |
+| `result.json` | Terminal status, timing, exit/signal, sanitized arguments, output hashes, artifact paths, the launching `caller`, parsed `usage`, the classified `failure` of a failed run, and the route-group `group` record of a member dispatch (a managed `terminal` or `orphan` event reports the run directory's current paths instead, which matters after a migration moved the run) |
 | `harness-output.jsonl` | The raw stdout from JSON-mode harnesses, retained separately from the plain answer written to `stdout.log` |
 | `harness-usage.json` | The usage report written by Hermes when dispatched with its `--usage-file` option |
 | `prompt.md` | Present only when `--routing-retain-prompt` was explicitly passed |
@@ -39,6 +39,28 @@ output limit. Provider-side buffering still requires the provider to flush outpu
 Prompt contents are absent by default, but provider output can contain source or secrets. There is no automatic deletion.
 
 The `request.json` `promptSource.delivery` field records whether the prompt was delivered inline or through a harness-specific transport such as `file`.
+
+A failed run's `result.json` may carry a `failure` member. It is absent on success and has exactly
+these keys:
+
+- `kind`: one of `quota`, `rate`, `credit`, `auth`, `restricted`, `other`.
+- `source`: `output` for a class read from the run's own logs, or `rest` when dispatch refused to start because the subject was resting.
+- `resetsAt`: the provider reset time as an ISO 8601 string, or `null`.
+- `evidence`: the scrubbed line that named the failure.
+- `failoverSafe`: `true` only for `quota`, `rate`, or `credit` when nothing was left behind: a `read` task, or an isolated workspace with no changed files and no commits.
+- `rest`: `null`, or an object with `subject`, `until`, `rung`, and `untilSource` describing the rest the failure wrote.
+
+A dispatch that `route-shim.sh` started for a route group also carries a `group` member in `result.json`, and the same object in the `dispatch.created` event data. It has exactly these keys:
+
+- `name`: the group name.
+- `member`: the route this attempt runs.
+- `position`: the member's 1-based position in the group.
+- `skipped`: members skipped before this attempt, each with `route`, a `reason` of `resting` or `unavailable`, `kind` (a failure class or `null`), and `until` (an ISO 8601 rest end or `null`).
+- `attempts`: earlier attempts of this group run, each with `route`, `dispatchId`, `exitCode`, and `failureKind` (`null` when the attempt did not fail).
+
+The context reaches dispatch only through `PITWALL_AGENTS_GROUP_CONTEXT`, which dispatch removes from the environment before starting the harness. A malformed value is ignored with a one-line stderr note; it never fails the dispatch.
+
+Rests live at `<state root>/rests/<subject>.json`, where `<state root>` is the agents state home above. A dispatch whose subject is resting exits `69` before the harness starts; its `failure` has `source` `rest`, and the stderr line names the reset time and the file to delete if the user wants to dispatch anyway.
 
 ## Inspecting and cleaning runs
 
@@ -63,6 +85,8 @@ Cleanup is explicit and skips a run while its owned isolated worktree still exis
 
 `prompt.deliver.md` is mode `0600`. A paused run keeps it, because `runs resume` replays it with the answers appended. Every other terminal path removes it unless `--routing-retain-prompt` was passed: a normal finish, a timeout, a stop-steer or signal abort, a failure while the workspace was being prepared, a run recorded as abandoned, and a failure in a later finalization step (the removal runs in a `finally` once the terminal transition has happened). `resume.json` records `retainPrompt`, so a retained run keeps its prompt across a resume. When `request.json` cannot show whether retention was requested (missing, unreadable, corrupt, or the wrong shape), reconciling an abandoned run keeps the prompt rather than guess. `runs cleanup` also removes the staged copy of a managed dispatch's prompt (`launches/<dispatch-id>/prompt.md`) once the run's own `request.json` exists, unless the dispatch asked to retain the prompt.
 
+Before the prompt is delivered, the dispatch scans it for high-confidence credential shapes — token values of at least 20 characters, bearer credentials, and URL userinfo — and warns on stderr, one line per finding naming the line number and kind but never the value, with at most five lines and a count of the rest. The warning is advisory: the prompt is still delivered, and the harness and its provider still see it.
+
 ## Abandoned runs
 
 A dispatch records its own process in `run.json` as `supervisor` (`pid` and `pidStartIdentity`, the process start time that tells a live process from a reused pid). A resumed attempt records its own. If that process is killed before it writes a terminal state, the run would stay `running` forever, so the run store reconciles it. `runs list`, `runs show`, `runs stop`, `runs cleanup`, and a wait on a standalone run (or on a running managed run whose `run.json` records a supervisor pid) each check the run first. A run that is neither terminal nor `paused` is abandoned when:
@@ -82,7 +106,7 @@ A supervised dispatch never leaves its harness running when the operator presses
 - If the supervisor cannot start an output thread, it terminates and reaps the harness's group before the error propagates.
 - Hooks stop at a pending Ctrl+C; see [lifecycle hooks](lifecycle-hooks.md#hooks-and-ctrlc).
 
-The shims' other supervisor exit codes are `124` for the timeout, `143` (128 + SIGTERM) for an abort whose harness exited `0` when told to stop (Codex does), `137` when the abort had to SIGKILL (ledger outcome `killed`), `128 + n` for a harness killed by signal `n`, `75` for a pause, and `77` for a harness that exited `0` without doing the work. These apply when the supervisor owns the signal handler: on the main thread of a process that has not installed its own SIGINT handler. The bounded-output runner behind hooks, model discovery, the inventory scan, and OpenCode's model listing likewise terminates and reaps its child's process group on Ctrl+C, then lets the interrupt continue.
+The shims' other supervisor exit codes are `69` when the subject is resting after running out (the stderr line names the reset time and the rest file; dispatch another account or wait, and delete the rest file only when the user asks), `124` for the timeout, `143` (128 + SIGTERM) for an abort whose harness exited `0` when told to stop (Codex does), `137` when the abort had to SIGKILL (ledger outcome `killed`), `128 + n` for a harness killed by signal `n`, `75` for a pause, and `77` for a harness that exited `0` without doing the work. These apply when the supervisor owns the signal handler: on the main thread of a process that has not installed its own SIGINT handler. The bounded-output runner behind hooks, model discovery, the inventory scan, and OpenCode's model listing likewise terminates and reaps its child's process group on Ctrl+C, then lets the interrupt continue.
 
 ## State and ledger relationship
 

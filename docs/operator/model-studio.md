@@ -90,7 +90,7 @@ Endpoint fields (stored under `[agents.profiles.endpoints.<name>]` in `pitwall.t
 | `workspace` | workspace id for a dedicated pay-as-you-go host |
 | `protocol` | `openai` (default) or `anthropic` — selects the derived base URL path |
 | `concurrency` | explicit slot count; else derived from the tier |
-| `renewsOn` | `YYYY-MM-DD` cycle start; lockouts lift here |
+| `renewsOn` | `YYYY-MM-DD` cycle start; the default rest end when no reset time is reported |
 | `tokenPlanAutomation` | `accept` — records the automation-risk acceptance |
 | `apiKeyEnv` | environment variable holding the key (required; never the value) |
 
@@ -106,11 +106,11 @@ and takes no `effort` (the Anthropic protocol path has no effort parameter; use 
 with `endpoint_busy` and exit code `75`; slots are freed by the kernel if a dispatch process
 dies.
 
-**Local exhaustion lockout.** A Token Plan 429 whose body says the quota is exhausted writes a
-lockout and refuses dispatch until the renewal date. The lockout lives at
-`$XDG_STATE_HOME/pitwall/agents/endpoint-slots/<endpoint>/exhausted.json`
-(`~/.local/state/...` when `XDG_STATE_HOME` is unset); delete the file after the plan renews to
-lift it early. `pitwall agents profiles probe` reports the endpoint `quota-exhausted` with the renewal date.
+**Exhaustion rests the endpoint.** A Token Plan 429 whose body says the quota is exhausted writes
+a rest for `endpoint-<name>`: until the reset the harness reported, else until the cycle end from
+`renewsOn`, else one day. While it rests, dispatch exits `69`. Delete
+`$XDG_STATE_HOME/pitwall/agents/rests/endpoint-<endpoint>.json` after the plan renews to lift it
+early. `pitwall agents profiles probe` reports the endpoint `quota-exhausted` with the rest end.
 
 ## Broker setup
 
@@ -185,7 +185,7 @@ are configuration problems, not transience.
 | --- | --- | --- | --- |
 | 429 `Throttling.RateQuota` / `Throttling.BurstRate` / `Throttling.AllocationQuota`, or message "allocated quota exceeded" | `rate_limit` | 60-second backoff; provider stays healthy | Nothing; traffic resumes automatically |
 | 429 `BudgetLimitExceeded` / `PrepaidBillOverdue` / `PostpaidBillOverdue`, 400 `Arrearage`, 403 `AllocationQuota.FreeTierOnly` | `billing_state` | Provider unavailable for one hour with reason `billing_state` | Fix the account budget or bill, then wait out or clear the lockout |
-| 429 message "token-plan quota has been exhausted" | `credits_exhausted` | Locked until the renewal date (Agent Routing writes the local lockout file) | Wait for renewal, or delete the lockout file after topping up |
+| 429 message "token-plan quota has been exhausted" | `credits_exhausted` | The endpoint rests until the reported reset, else the renewal date (exit code 69 while it rests) | Wait for renewal, or delete the rest file named in the stderr line after topping up |
 | 401 `InvalidApiKey`, or message "invalid access token or token expired" | `invalid_endpoint_pairing` | Refused; readiness fails | The key/plan/URL pairing is wrong — a `sk-sp-` key on a non-Token Plan URL, or a `sk-` key where a Token Plan key is required; fix the endpoint or key |
 | 403 `AccessDenied.Unpurchased` / `Endpoint.AccessDenied` / `AccessDenied` | `model_not_eligible` | Refused before dispatch | The model is not in the configured plan; pick an eligible model or change plan |
 | 404 `model_not_found` / `model_not_supported` | `model_not_found` | Refused | The model id is not served on this endpoint; check the catalog spelling |

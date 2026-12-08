@@ -55,7 +55,8 @@
   "argv": [
    "agents",
    "harnesses",
-   "--json"
+   "--json",
+   "--check-updates"
   ],
   "database": false,
   "exit": 0
@@ -363,6 +364,295 @@
   "database": false,
   "exit": 0
  },
+ "pitwall|agents queue": {
+  "argv": [
+   "agents",
+   "queue"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue add": {
+  "argv": [
+   "agents",
+   "queue",
+   "add",
+   "--file",
+   "tasks.json"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "cannot read tasks.json"
+ },
+ "pitwall|agents queue answer": {
+  "argv": [
+   "agents",
+   "queue",
+   "answer",
+   "T-001"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue approve": {
+  "argv": [
+   "agents",
+   "queue",
+   "approve",
+   "T-001"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue board": {
+  "argv": [
+   "agents",
+   "queue",
+   "board"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue cancel": {
+  "argv": [
+   "agents",
+   "queue",
+   "cancel",
+   "T-001"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks dismiss": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "dismiss",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks gates": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "gates"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks off": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "off"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks on": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "on"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks plan": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "plan",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks restore": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "restore",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue checks show": {
+  "argv": [
+   "agents",
+   "queue",
+   "checks",
+   "show",
+   "no-test-runner"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue decide": {
+  "argv": [
+   "agents",
+   "queue",
+   "decide",
+   "extra"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue doctor": {
+  "argv": [
+   "agents",
+   "queue",
+   "doctor"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue explain": {
+  "argv": [
+   "agents",
+   "queue",
+   "explain",
+   "T-001"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue guards": {
+  "argv": [
+   "agents",
+   "queue",
+   "guards"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue guards retire": {
+  "argv": [
+   "agents",
+   "queue",
+   "guards",
+   "retire",
+   "guard-x"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue inspection": {
+  "argv": [
+   "agents",
+   "queue",
+   "inspection"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue inspection snooze": {
+  "argv": [
+   "agents",
+   "queue",
+   "inspection",
+   "snooze",
+   "T-1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue push-check": {
+  "argv": [
+   "agents",
+   "queue",
+   "push-check"
+  ],
+  "database": false,
+  "exit": 0,
+  "stderr_contains": "push-check"
+ },
+ "pitwall|agents queue run": {
+  "argv": [
+   "agents",
+   "queue",
+   "run"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue set": {
+  "argv": [
+   "agents",
+   "queue",
+   "set"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue show": {
+  "argv": [
+   "agents",
+   "queue",
+   "show"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue since": {
+  "argv": [
+   "agents",
+   "queue",
+   "since"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue wait": {
+  "argv": [
+   "agents",
+   "queue",
+   "wait",
+   "--timeout",
+   "1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
  "pitwall|agents runs": {
   "argv": [
    "agents",
@@ -392,6 +682,17 @@
   "database": false,
   "exit": 0
  },
+ "pitwall|agents runs deliver": {
+  "argv": [
+   "agents",
+   "runs",
+   "deliver",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
  "pitwall|agents runs diff": {
   "argv": [
    "agents",
@@ -412,6 +713,27 @@
   "database": false,
   "exit": 1
  },
+ "pitwall|agents runs evidence": {
+  "argv": [
+   "agents",
+   "runs",
+   "evidence",
+   "0123456789abcdef0123456789abcdef01234567"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents runs land": {
+  "argv": [
+   "agents",
+   "runs",
+   "land"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
  "pitwall|agents runs list": {
   "argv": [
    "agents",
@@ -430,6 +752,17 @@
   ],
   "database": false,
   "exit": 1
+ },
+ "pitwall|agents runs merge": {
+  "argv": [
+   "agents",
+   "runs",
+   "merge",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
  },
  "pitwall|agents runs resume": {
   "argv": [
@@ -560,6 +893,36 @@
   "database": false,
   "exit": 0,
   "stdout_contains": "removed"
+ },
+ "pitwall|agents worktrees": {
+  "argv": [
+   "agents",
+   "worktrees"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents worktrees list": {
+  "argv": [
+   "agents",
+   "worktrees",
+   "list",
+   "--json"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not inside a Git repository"
+ },
+ "pitwall|agents worktrees prune": {
+  "argv": [
+   "agents",
+   "worktrees",
+   "prune",
+   "--dry-run"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not inside a Git repository"
  },
  "pitwall|agents workflow": {
   "argv": [
@@ -2515,5 +2878,67 @@
   ],
   "database": false,
   "exit": 2
+ },
+ "pitwall|agents completion": {
+  "argv": [
+   "agents",
+   "completion",
+   "bash"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "_pitwall_complete"
+ },
+ "pitwall|agents queue config": {
+  "argv": [
+   "agents",
+   "queue",
+   "config"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents queue config status": {
+  "argv": [
+   "agents",
+   "queue",
+   "config",
+   "status"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents queue config sync": {
+  "argv": [
+   "agents",
+   "queue",
+   "config",
+   "sync"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not a git repository"
+ },
+ "pitwall|agents runs path": {
+  "argv": [
+   "agents",
+   "runs",
+   "path",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "not found"
+ },
+ "pitwall|agents shell-init": {
+  "argv": [
+   "agents",
+   "shell-init",
+   "bash"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "pwcd()"
  }
 }

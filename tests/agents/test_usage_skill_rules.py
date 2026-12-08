@@ -21,7 +21,7 @@ USAGE_RULE_PHRASES = (
     "Do not choose an account whose status is `limit`.",
     "at or above 90 percent",
     "10 percent reserve",
-    "use the route of the account with the most room",
+    "use the route of the account with the lowest `rank`",
     "Treat `error`, `stale`, and `unknown` as no information.",
     "say so to the user and continue",
 )
@@ -62,7 +62,7 @@ class UsageSkillRuleTests(unittest.TestCase):
 
     def test_every_host_teaches_the_selection_rules_in_these_words(self) -> None:
         # Guards the account-selection promises: skip `limit`, keep a 10 percent reserve below 90,
-        # prefer the most room, and never treat missing data as a reason to avoid an account.
+        # prefer the lowest rank, and never treat missing data as a reason to avoid an account.
         for host, path in SKILLS.items():
             body = _usage_section(path.read_text(encoding="utf-8"))
             for rule in USAGE_RULE_PHRASES:

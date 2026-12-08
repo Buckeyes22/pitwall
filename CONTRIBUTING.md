@@ -122,6 +122,9 @@ in the **same PR** as the code:
 A code change with no corresponding doc update is **incomplete** and should not
 be approved.
 
+Technical lessons that apply across subsystems are kept in
+[docs/sdlc/lessons.md](docs/sdlc/lessons.md); read it before starting work.
+
 ### 2. Testing parity (the comprehensive program)
 
 `docs/sdlc/17-testing-strategy.md` defines the authoritative verification program;

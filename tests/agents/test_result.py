@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+from pitwall.agents.failure import KINDS as FAILURE_KINDS
 from pitwall.agents.resources import read_resource_json
 from pitwall.agents.result import (
     ResultError,
@@ -134,6 +135,81 @@ class ResultTests(unittest.TestCase):
                 value[field] = invalid
                 with self.assertRaisesRegex(ResultError, field):
                     validate_result(value)
+
+    def test_failure_member_is_optional_and_shape_checked(self) -> None:
+        import jsonschema
+
+        schema = read_resource_json("schemas/dispatch-result.schema.json")
+        validator = jsonschema.Draft202012Validator(schema)
+        rest = {
+            "subject": "codex-3f2a9c1d0b7e",
+            "until": "2026-11-11T04:43:00+00:00",
+            "rung": 0,
+            "untilSource": "reported",
+        }
+        validate_result(valid_result())
+        for kind in FAILURE_KINDS:
+            for source in ("output", "rest"):
+                for rest_value in (None, rest):
+                    member = {
+                        "kind": kind,
+                        "source": source,
+                        "resetsAt": "2026-11-11T04:43:00+00:00",
+                        "evidence": "You've hit your usage limit.",
+                        "failoverSafe": True,
+                        "rest": rest_value,
+                    }
+                    with self.subTest(kind=kind, source=source, rest=rest_value):
+                        value = {**valid_result(), "failure": member}
+                        validate_result(value)
+                        validator.validate(value)
+
+        good = {
+            "kind": "quota",
+            "source": "output",
+            "resetsAt": None,
+            "evidence": "You've hit your usage limit.",
+            "failoverSafe": True,
+            "rest": dict(rest),
+        }
+        rejected = [
+            {**good, "extra": True},
+            {key: item for key, item in good.items() if key != "evidence"},
+            {**good, "kind": "not-a-kind"},
+            {**good, "source": "log"},
+            {**good, "resetsAt": 5},
+            {**good, "evidence": None},
+            {**good, "failoverSafe": 1},
+            {**good, "failoverSafe": "true"},
+            {**good, "rest": {**rest, "rung": True}},
+            {**good, "rest": {**rest, "subject": 5}},
+            {**good, "rest": {"subject": rest["subject"]}},
+            {**good, "rest": {**rest, "extra": 1}},
+        ]
+        for member in rejected:
+            with self.subTest(member=member):
+                value = {**valid_result(), "failure": member}
+                with self.assertRaises(ResultError):
+                    validate_result(value)
+                with self.assertRaises(jsonschema.ValidationError):
+                    validator.validate(value)
+
+    def test_failure_rest_until_source_must_be_a_string(self) -> None:
+        member = {
+            "kind": "quota",
+            "source": "output",
+            "resetsAt": "2026-11-11T04:43:00+00:00",
+            "evidence": "You've hit your usage limit.",
+            "failoverSafe": True,
+            "rest": {
+                "subject": "codex-3f2a9c1d0b7e",
+                "until": "2026-11-11T04:43:00+00:00",
+                "rung": 0,
+                "untilSource": 5,
+            },
+        }
+        with self.assertRaisesRegex(ResultError, "untilSource"):
+            validate_result({**valid_result(), "failure": member})
 
 
 if __name__ == "__main__":

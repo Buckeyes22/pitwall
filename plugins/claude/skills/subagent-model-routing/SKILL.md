@@ -36,7 +36,7 @@ Run `pitwall agents harnesses` (or `--json`) to see which harnesses are installe
 1. Before choosing a subscription-backed route, run `pitwall usage --json`. Each row is one plan and account: `windows` holds percent used and the reset time, `status` is `ok`, `warn`, `limit`, `error`, `stale`, or `unknown`, and `routes` names the routes that reach that account (empty means the harness default).
 2. Do not choose an account whose status is `limit`.
 3. Avoid an account with any window at or above 90 percent when another suitable one is below it. This keeps a 10 percent reserve.
-4. When a plan has more than one account, use the route of the account with the most room.
+4. When more than one account can take the work, use the route of the account with the lowest `rank` in `pitwall usage --json`. Rank puts accounts below 90 percent first, the soonest renewal first among them, and accounts at or above 98 percent or at `limit` last.
 5. Treat `error`, `stale`, and `unknown` as no information. They are not a reason to avoid an account.
 6. When this host's own account is at `warn` or `limit` and no other account of that plan is configured, say so to the user and continue.
 
@@ -896,6 +896,17 @@ Dispatched CLIs may expose MCP tools the user configured.
 Treat those tools as additive grounding, not a guaranteed dependency.
 Keep pong probes tool-free.
 
+## Project queue
+
+For repository work with several dependent tasks, use the persistent queue instead of one-off dispatches.
+
+- Add tasks from a JSON file: `pitwall agents queue add --file tasks.json`.
+- Start the queue runner as a background job: `pitwall agents queue run`.
+- Block until the queue needs a decision or is idle: `pitwall agents queue wait`.
+- Inspect why a task is waiting with `pitwall agents queue explain <id>`.
+- Answer open decisions with `pitwall agents queue decide` when present (a later task adds it).
+- Keep the queue directory on one machine; a queue shared across machines is unsupported.
+
 ## Asking and steering through the orchestrator channel
 
 The `pitwall-asks` monitor runs `pitwall agents inbox --watch` in each interactive Claude Code
@@ -1054,6 +1065,7 @@ Exit codes a dispatch reports (the last line is always `SHIM-DONE exit=<n>`):
 - `64` usage error, with no run and no ledger row: any invalid invocation, such as a flag where the prompt source or the model belongs, a `PITWALL_AGENTS_TIMEOUT_SECS` that is not a positive duration, or a dispatch ID that already exists. The prompt file (or `-` for stdin) comes first, and a file named `-x` is written `./-x`. `--help` or `-h` prints usage ending in the sentinel, exits `0`, and creates no run.
 - `77` the harness exited `0` without doing the work: Antigravity's `jetski: no output produced` soft denial, OpenCode exiting `0` with empty stdout, or Hermes exiting `0` after an HTTP failure line because it did not attach credentials for a non-loopback endpoint (run `pitwall agents profiles sync --harness hermes`). Treat it as a failed run. The reason is recorded as `softDenialReason` in `run.json`, the ledger row, and the terminal event, and as `soft_denial_reason` on a managed `terminal` result.
 - `78` the route needs configuration: apply the remedy printed on stderr and never reroute silently.
+- `69` the account is resting after running out: stderr names the reset time and the rest file; pick another account or wait, and never delete the file unless the user asks.
 - `124` the run hit its timeout (`PITWALL_AGENTS_TIMEOUT_SECS`, or the managed dispatch's `timeout_seconds`).
 - `130` Ctrl+C. The supervisor stops the harness's whole process group before it exits, so no child is orphaned, and the run is recorded as cancelled. Lifecycle hooks still pending for that event are skipped, each leaving a status file `{"skipped": "interrupted"}`.
 - `143` an abort (a `stop` steer not honored in time, or SIGTERM or SIGHUP to the supervisor), reported even when the harness itself exited `0`; `137` when the grace period ended in SIGKILL.

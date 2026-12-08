@@ -77,6 +77,7 @@ Run from the repository root.
 | `uv run --frozen python tools/agents/model_sources.py baseline UNIT [--except NAME]` | acknowledge the names the watches report now |
 | `uv run --frozen python tools/agents/sync_model_facts.py [--check]` | generate the registry fields, marked blocks, and facts sheets |
 | `uv run --frozen python tools/agents/validate_model_facts.py [UNIT ...]` | check facts against their schemas, sources, and the registry |
+| `uv run --frozen python tools/agents/models_dev_check.py` | compare facts with models.dev; report only |
 
 `/pitwall:model-facts <family>` runs these in order for one family and writes the facts.
 

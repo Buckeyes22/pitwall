@@ -114,7 +114,7 @@ guide, [`docs/operator/model-studio.md`](../operator/model-studio.md); the refer
 | `workspace` | workspace id for a dedicated pay-as-you-go host |
 | `protocol` | `openai` (default) or `anthropic` — selects the derived base URL path |
 | `concurrency` | explicit per-endpoint slot count; else derived from the tier |
-| `renewsOn` | `YYYY-MM-DD` Token Plan cycle start; exhaustion lockouts lift here |
+| `renewsOn` | `YYYY-MM-DD` Token Plan cycle start; default rest end when the harness prints no reset time |
 | `tokenPlanAutomation` | `accept` — records acceptance of the Token Plan automation risk |
 
 Create one with `pitwall agents profiles add-model-studio-endpoint <name>` (flags mirror
@@ -129,9 +129,11 @@ choose. The `anthropic` protocol pairs with the opencode harness only and takes 
 
 Dispatch holds one `flock` slot per in-flight session; when all slots are busy it exits `75`
 (`endpoint_busy`), and the kernel frees slots of crashed dispatches. A Token Plan quota
-exhaustion writes a local lockout until the renewal date; `pitwall agents profiles probe` reports the endpoint
-`quota-exhausted` (with the renewal date) and `misconfigured` for key/plan/URL refusals, on top
-of the usual `reachable`/`warming`/`unauthorized`/`down`/`model-missing` states.
+exhaustion detected in the harness output writes a rest for `endpoint-<name>` until the reset
+the harness reported, else until the cycle end from `renewsOn`, else one day; while it rests
+dispatch exits `69`. `pitwall agents profiles probe` reports the endpoint `quota-exhausted`
+(with the rest end) and `misconfigured` for key/plan/URL refusals, on top of the usual
+`reachable`/`warming`/`unauthorized`/`down`/`model-missing` states.
 
 ## Harness defaults
 
@@ -170,6 +172,37 @@ Effective effort follows route `effort` → `harnesses.<harness>.effort` → non
 4. The harness argv is built from the registry's model selectors, then endpoint hook argv, harness `args`, effective effort, route `args`, and caller flags. For opencode endpoint entries the model argument is `<name>/<model>` because the synced provider key is the route name, while dsh's profile supplies its model and emits no model argv.
 
 Exit codes: `64` malformed spec / unknown name / invalid combo; `78` incomplete configuration; everything else exactly as the provider shim would return.
+
+## Route groups
+
+A route group names an ordered list of existing routes so one `route-shim.sh` call can try them in turn:
+
+```toml
+[agents.profiles.groups.cheap-read]
+members = ["glm-flash", "minimax-m3", "opencode-go-k3"]
+```
+
+Validation rules:
+
+- the group name follows the route name rule (`[A-Za-z][A-Za-z0-9._-]{0,63}`) and must not also be a route name in `[agents.profiles.models]`;
+- `members` is a list of 2 to 8 unique route names, in the order they are tried;
+- every member names an existing route in `[agents.profiles.models]`;
+- a member is a plain route name: no `@harness` override and no other group name;
+- a group table has no key other than `members`.
+
+`route-shim.sh` runs a group end to end, and a queue task's `route` may name a group: the queue picks the first free member itself and fails over between members (see [Route groups in the queue](queue.md#route-groups-in-the-queue)). `pitwall agents` commands, managed dispatch, and workflows still resolve one route and refuse a group name. A group fed its prompt on stdin (`-`) is refused with exit `64`, because the prompt cannot be replayed for a second member. See below for fail-over.
+
+### Fail-over
+
+Members are tried in the order `members` lists them. Before each attempt the shim resolves the member and checks its rest state:
+
+- a member whose subject is resting is skipped, with `reason: "resting"` and the rest's kind and end;
+- a member that no longer resolves (expired, missing key, unknown route) is skipped with `reason: "unavailable"`;
+- skipping never consumes the prompt, and a run in which every member is skipped or unavailable exits `69`.
+
+Every attempt is a full dispatch with a fresh dispatch id, so each writes its own run record. The shim prints `route-shim: group <name>: try <member> (<position>/<total>)` before it and the child prints its own `SHIM-DONE exit=<n>` line, so one group invocation can show several `SHIM-DONE` lines; the last one is the group's result.
+
+After an attempt the shim reads the run's `result.json` and hands over to the next member only when the attempt failed and its `failure.failoverSafe` is `true` (quota, rate, and credit failures in a read task, or with an unchanged isolated worktree). A failure that is not failover-safe — auth, timeout, cancellation, or a shared-workspace write that may have edited files — ends the group with that attempt's exit code, because a second model must not start from a half-edited worktree it did not write. The group's exit code is always the last attempt's code; the last member never hands over, even when its failure is failover-safe. A missing or unreadable `result.json` also ends the group at that attempt's exit code.
 
 ## Commands
 

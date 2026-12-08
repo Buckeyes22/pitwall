@@ -1,4 +1,4 @@
-"""Per-endpoint concurrency slots, the local Token Plan exhaustion lockout, and model discovery for OpenAI-compatible endpoints (stdlib only)."""
+"""Per-endpoint concurrency slots and model discovery for OpenAI-compatible endpoints (stdlib only)."""
 
 from __future__ import annotations
 
@@ -9,18 +9,14 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib import error, request
 
-from pitwall.providers.model_studio.catalog import EXHAUSTED_MESSAGE
-
 from .http_urls import open_http_url
-from .run_store import atomic_write_json, ensure_private_directory, state_root
+from .run_store import ensure_private_directory, state_root
 
 EX_TEMPFAIL = 75
-_TAIL_BYTES = 64 * 1024
 
 
 class EndpointBusy(RuntimeError):
@@ -63,39 +59,6 @@ def acquire_slot(
                 f"endpoint_busy: all {capacity} slots of endpoint {endpoint!r} are in use"
             )
         time.sleep(poll_seconds)
-
-
-def lockout_path(env: Mapping[str, str], endpoint: str) -> Path:
-    return _endpoint_dir(env, endpoint) / "exhausted.json"
-
-
-def write_lockout(env: Mapping[str, str], endpoint: str, until: datetime) -> None:
-    path = lockout_path(env, endpoint)
-    ensure_private_directory(path.parent)
-    atomic_write_json(path, {"until": until.isoformat()})
-
-
-def read_lockout(env: Mapping[str, str], endpoint: str, *, now: datetime) -> str | None:
-    try:
-        until = str(json.loads(lockout_path(env, endpoint).read_text(encoding="utf-8"))["until"])
-        locked = datetime.fromisoformat(until) > now
-    except OSError, ValueError, KeyError, TypeError:
-        return None
-    return until if locked else None
-
-
-def output_reports_exhaustion(run_dir: Path) -> bool:
-    for name in ("stderr.log", "stdout.log"):
-        path = run_dir / name
-        try:
-            with path.open("rb") as handle:
-                handle.seek(max(0, path.stat().st_size - _TAIL_BYTES))
-                tail = handle.read().decode("utf-8", errors="replace").lower()
-        except OSError:
-            continue
-        if EXHAUSTED_MESSAGE in tail:
-            return True
-    return False
 
 
 @dataclass(frozen=True, slots=True)
