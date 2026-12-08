@@ -18,8 +18,9 @@ from typing import Any
 import pytest
 
 from pitwall.agents import rests
-from pitwall.agents.queue_runner import run_queue
+from pitwall.agents.queue_runner import _normalize_queue, _runtime_config, run_queue
 from pitwall.agents.queue_store import QueueError, queue_directory
+from pitwall.agents.registry import load_registry
 from pitwall.agents.scheduler import AttemptOutcome
 from tests.agents.profiles_fixture import write_profiles
 from tests.agents.test_queue_runner import QueueFixture, queue_task
@@ -134,7 +135,12 @@ class ScriptedRunner:
             failure["rest"] = {"until": step.get("until", UNTIL), "subject": step["subject"]}
         result = self.directory / f"{dispatch_id}.json"
         result.write_text(json.dumps({"failure": failure}), encoding="utf-8")
-        return AttemptOutcome(dispatch_id, "failed", 1, result_path=str(result))
+        return AttemptOutcome(
+            dispatch_id,
+            str(step.get("status", "failed")),
+            int(step.get("exitCode", 1)),
+            result_path=str(result),
+        )
 
 
 def success() -> dict[str, Any]:
@@ -143,6 +149,18 @@ def success() -> dict[str, Any]:
 
 def limited(kind: str, *, failover_safe: bool = True, subject: str | None = None) -> dict[str, Any]:
     return {"kind": kind, "failoverSafe": failover_safe, "subject": subject}
+
+
+def preflight_failed(kind: str, *, subject: str | None = None) -> dict[str, Any]:
+    """A route-down attempt whose failure also names a non-limit kind."""
+
+    return {
+        "kind": kind,
+        "failoverSafe": True,
+        "subject": subject,
+        "status": "preflight_failed",
+        "exitCode": 78,
+    }
 
 
 def run(
@@ -380,3 +398,62 @@ def test_dependents_stay_held_while_the_task_fails_over(fixture: QueueFixture) -
     dependent = result["tasks"]["T-002"]
     assert dependent["state"] == "held", result
     assert [call["route"]["name"] for call in runner.calls] == ["a", "b"]
+
+
+@pytest.mark.parametrize("kind", ["auth", "other", "restricted"])
+def test_non_limit_route_down_failure_parks_like_a_plain_route(
+    fixture: QueueFixture, kind: str
+) -> None:
+    """A non-limit kind is not failover-safe even when the attempt reads route_down."""
+
+    default_profiles(fixture)
+    fixture.store.add(
+        [
+            queue_task(title="plain route", mode="read"),
+            queue_task(title="grouped", mode="read", route=GROUP),
+        ]
+    )
+
+    result, runner = run(
+        fixture,
+        [
+            preflight_failed(kind, subject=subject_of(fixture, "alpha/model-a")),
+            preflight_failed(kind, subject=subject_of(fixture, "alpha/model-a")),
+            success(),
+        ],
+    )
+
+    plain = result["tasks"]["T-001"]
+    grouped = result["tasks"]["T-002"]
+    assert plain["state"] == grouped["state"] == "parked", result
+    assert plain["parkReason"] == grouped["parkReason"] == "route_down"
+    assert plain["parkDetail"] == grouped["parkDetail"]
+    assert f"[{kind}" in grouped["parkDetail"]
+    assert grouped["attempts"][-1]["status"] == "preflight_failed"
+    # ``restricted`` is a resting kind, so the rest left by the plain task makes
+    # the grouped dispatch start on the second member.
+    first_grouped_member = "b" if kind == "restricted" else "a"
+    assert [call["route"].get("name") for call in runner.calls] == [None, first_grouped_member]
+    assert [event for event in events(fixture) if event["event"] == "task.failed_over"] == []
+
+
+@pytest.mark.parametrize("state", ["running", "waiting_for_answer"])
+def test_live_attempt_keeps_the_definition_it_was_dispatched_with(
+    fixture: QueueFixture, state: str
+) -> None:
+    """The scheduling pass never chooses a member again for an in-flight attempt."""
+
+    default_profiles(fixture)
+    fixture.store.add([queue_task(title="in flight", mode="read", route=GROUP, state=state)])
+
+    store = fixture.store
+    normalized, _snapshots = _normalize_queue(
+        store, fixture.repo, store.read(), _runtime_config(store, None), load_registry()
+    )
+
+    definition = normalized["tasks"]["T-001"]
+    assert definition["route"] == {"provider": "opencode", "model": "inactive/queue-task"}
+    saved = store.read()["tasks"][0]
+    assert saved["state"] == state
+    assert saved["route"] == GROUP
+    assert "parkReason" not in saved
