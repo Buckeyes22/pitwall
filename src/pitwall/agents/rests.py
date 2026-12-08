@@ -20,7 +20,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -242,9 +242,79 @@ def _load(path: Path) -> Rest | None:
         return None
 
 
+def _legacy_rest(path: Path, subject: str, now: datetime) -> Rest | None:
+    """The rest an old ``exhausted.json`` still earns, or None for an ended/unreadable one."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(document, Mapping):
+        return None
+    raw = document.get("until")
+    if not isinstance(raw, str):
+        return None
+    try:
+        until = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if until.tzinfo is None:
+        # The old writer recorded UTC instants without an offset.
+        until = until.replace(tzinfo=UTC)
+    if until <= now:
+        return None
+    return Rest(
+        subject=subject,
+        kind="quota",
+        until=until,
+        until_source="migrated",
+        rung=0,
+        failures=1,
+        dispatch_id="",
+        harness="",
+        route=None,
+        evidence="migrated from exhausted.json",
+        set_at=now,
+    )
+
+
+def _migrate_legacy_lockout(env: Mapping[str, str], subject: str) -> Rest | None:
+    """Adopt the endpoint's old lockout as a rest and retire the legacy file, exactly once."""
+    slots = state_root(env) / "endpoint-slots"
+    now = datetime.now(UTC)
+    try:
+        directories = sorted(slots.iterdir())
+    except OSError:
+        return None
+    for directory in directories:
+        if not directory.is_dir() or sanitize("endpoint-" + directory.name) != subject:
+            continue
+        legacy = directory / "exhausted.json"
+        if not legacy.is_file():
+            return None
+        rest = _legacy_rest(legacy, subject, now)
+        try:
+            if rest is not None:
+                atomic_write_json(rest_path(env, subject), rest.to_dict())
+            os.replace(legacy, legacy.with_name("exhausted.json.migrated"))
+        except OSError, ValueError:
+            return None
+        return rest
+    return None
+
+
 def read_rest(env: Mapping[str, str], subject: str) -> Rest | None:
     """The subject's rest whether it is active or ended, or None."""
-    return _load(rest_path(env, subject))
+    path = rest_path(env, subject)
+    rest = _load(path)
+    if rest is not None or not subject.startswith("endpoint-"):
+        return rest
+    try:
+        present = path.exists()
+    except OSError, ValueError:
+        return None
+    if present:
+        return None
+    return _migrate_legacy_lockout(env, subject)
 
 
 def active_rest(env: Mapping[str, str], subject: str, *, now: datetime) -> Rest | None:
