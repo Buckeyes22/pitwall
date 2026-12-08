@@ -166,7 +166,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A project queue task whose attempt fails with a quota, rate, or credit failure is now parked as
   `route_down`, and its dependents are held rather than failed. The park detail names the failure
   kind and rest end in `queue decide`, and `queue explain` names the failure kind and rest end for
-  a failed task.
+  a failed task. A queue task can also name a route group with `"route": {"group": "<name>"}`, and
+  the queue runs it on the first member, in listed order, that is not resting. When that member's
+  attempt fails with a quota, rate or credit failure that is safe to hand over, the task goes back
+  to ready on the next free member and a `task.failed_over` lifecycle event is emitted; only when
+  every member is resting, or the failure is not safe to hand over, does the task park as
+  `route_down`.
 
 - Dispatch warns on stderr, with a line number and a kind and never the value, when a prompt holds
   a token value of 20 or more characters, a bearer credential, or URL credentials, then continues.
@@ -208,7 +213,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   listing them; the `agy` sandbox default no longer cites the Antigravity app's preset table.
 - The Model Studio Token Plan lockout is now an ordinary rest for the endpoint, lasting until the
   reported reset, else the cycle end from `renewsOn`, else one day, and exits `69` instead of `75`;
-  `75` still means a busy slot. An old `exhausted.json` file is no longer read.
+  `75` still means a busy slot. An old `exhausted.json` lockout is converted into a rest the first
+  time the endpoint is read, then renamed to `exhausted.json.migrated`.
 
 ### Fixed
 
