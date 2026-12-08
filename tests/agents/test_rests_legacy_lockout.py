@@ -155,3 +155,37 @@ def test_existing_rest_wins_over_a_legacy_lockout(env: dict[str, str]) -> None:
 
     assert rest == existing
     assert legacy.is_file()
+
+
+def test_malformed_existing_rest_blocks_migration_and_is_left_alone(env: dict[str, str]) -> None:
+    subject = "endpoint-x"
+    malformed = rest_path(env, subject)
+    malformed.parent.mkdir(parents=True, exist_ok=True)
+    malformed.write_text("{not json", encoding="utf-8")
+    legacy = write_legacy(env, "x", {"until": (datetime.now(UTC) + timedelta(hours=2)).isoformat()})
+
+    assert read_rest(env, subject) is None
+    assert legacy.is_file()
+    assert not migrated_path(legacy).exists()
+    assert malformed.read_text(encoding="utf-8") == "{not json"
+
+
+def test_legacy_exhausted_path_that_is_a_directory_is_not_migrated(env: dict[str, str]) -> None:
+    legacy = legacy_path(env, "x")
+    legacy.mkdir(parents=True)
+    (legacy / "note.txt").write_text("still here", encoding="utf-8")
+
+    assert read_rest(env, "endpoint-x") is None
+    assert legacy.is_dir()
+    assert (legacy / "note.txt").is_file()
+    assert not migrated_path(legacy).exists()
+    assert not rest_path(env, "endpoint-x").exists()
+
+
+def test_endpoint_slots_that_is_a_file_returns_none(env: dict[str, str]) -> None:
+    slots = state_root(env) / "endpoint-slots"
+    slots.parent.mkdir(parents=True, exist_ok=True)
+    slots.write_text("not a directory", encoding="utf-8")
+
+    assert read_rest(env, "endpoint-x") is None
+    assert slots.is_file()
