@@ -190,7 +190,7 @@ Validation rules:
 - a member is a plain route name: no `@harness` override and no other group name;
 - a group table has no key other than `members`.
 
-Route groups run only through `route-shim.sh`; `pitwall agents` commands, managed dispatch, workflows, and the queue resolve routes and refuse a group name. A group fed its prompt on stdin (`-`) is refused with exit `64`, because the prompt cannot be replayed for a second member. See below for fail-over.
+`route-shim.sh` runs a group end to end, and a queue task's `route` may name a group: the queue picks the first free member itself and fails over between members (see [Route groups in the queue](queue.md#route-groups-in-the-queue)). `pitwall agents` commands, managed dispatch, and workflows still resolve one route and refuse a group name. A group fed its prompt on stdin (`-`) is refused with exit `64`, because the prompt cannot be replayed for a second member. See below for fail-over.
 
 ### Fail-over
 

@@ -217,9 +217,11 @@ def resolve_profile(
 ) -> ResolvedProfile:
     name, override = parse_spec(spec)
     if name in (routes.get("groups") or {}):
-        # Only route-shim runs the member loop: managed dispatch, workflows, and the
-        # queue resolve one route and would silently drop the rest of the group.
-        raise ProfileConfigError(f"{name} is a route group; groups run only through route-shim.sh")
+        # Only route-shim and the queue run the member loop: managed dispatch and
+        # workflows resolve one route and would silently drop the rest of the group.
+        raise ProfileConfigError(
+            f"{name} is a route group; only route-shim.sh and the queue run a group"
+        )
     harnesses = registry["harnesses"]
     if override is not None and override not in harnesses:
         raise UsageError(f"route-shim: unknown harness {override!r}")
