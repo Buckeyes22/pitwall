@@ -1063,13 +1063,9 @@ def _append_gate_round(
 ) -> None:
     def update(state: dict[str, Any]) -> None:
         rounds = state["tasks"][task_id].setdefault("gateRounds", [])
-        if rounds and (rounds[-1]["dispatchId"], rounds[-1]["round"]) == (
-            record["dispatchId"],
-            record["round"],
-        ):
-            rounds[-1] = dict(record)
-        else:
-            rounds.append(dict(record))
+        # A base-red retry reruns the gates for the same dispatch and fix round.
+        # Keep each actual gate execution without charging another fix attempt.
+        rounds.append(dict(record))
 
     controller.mutate(update)
 

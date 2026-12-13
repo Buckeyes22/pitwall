@@ -238,6 +238,10 @@ def _green_tip_evidence(
         return False
     try:
         _validate_identifier(entry.task_id, "task_id")
+        if entry.dispatch_id == f"guard:{entry.task_id}":
+            from .guards import approved_guard_tip
+
+            return approved_guard_tip(store, queue_id, config, entry)
         state = _read_state(store.directory / f"merge-state-{entry.task_id}.json")
     except ValueError, MergeStateError:
         return False

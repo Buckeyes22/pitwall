@@ -20,8 +20,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from .evidence import EvidenceStore, GateRunLog
-from .gate_config import parse_gate_config
+from .evidence import EvidenceEntry, EvidenceStore, GateRunLog
+from .gate_config import GateConfig, parse_gate_config
 from .gates import NoGatesConfigured, run_gates
 from .merge import _commit_env, _common_dir, _rev, ensure_integration, merge_lock
 from .queue_store import QueueStore
@@ -625,6 +625,35 @@ def _guard_step_done(state: Mapping[str, Any], step: str) -> bool:
     return isinstance(steps, dict) and steps.get(step) == "done"
 
 
+def approved_guard_tip(
+    store: EvidenceStore, queue_id: str, config: GateConfig, entry: EvidenceEntry
+) -> bool:
+    """Guard commits gate their own integration tip, without an executor delivery."""
+    key = entry.task_id
+    if (
+        queue_id != store.directory.name[:12]
+        or not entry.approves(config, key, f"guard:{key}")
+        or store.latest(entry.sha, "merge-tip") != replace(entry, kind="merge-tip")
+    ):
+        return False
+    for prefix, verb in (("guard", "record"), ("guard-retire", "retire")):
+        try:
+            state = _read_guard_state(store.directory / f"{prefix}-state-{key}.json")
+        except GuardsError:
+            return False
+        if (
+            state
+            and state.get("key") == key
+            and state.get("message") == f"pitwall: {verb} guard {key}"
+            and _guard_step_done(state, "commit")
+            and _guard_step_done(state, "gates")
+            and state.get("commitSha") == state.get("tipSha") == entry.sha
+            and state.get("gateGreen") is True
+        ):
+            return True
+    return False
+
+
 def _begin_guard_step(path: Path, state: dict[str, Any], step: str) -> None:
     state.setdefault("steps", {})[step] = "started"
     _write_guard_state(path, state)
@@ -705,6 +734,13 @@ def _runtime_commit(
         if not _guard_step_done(state, "commit"):
             document = read_registry(worktree, registry_relative)
             updated = change(document)
+            if updated is None:
+                # A pre-existing entry does not make an unrelated tip ours to land.
+                if state["steps"].get("commit") != "started":
+                    return
+                subject = _run_git(["show", "-s", "--format=%s", "HEAD"], cwd=worktree)
+                if subject.stdout.strip() != message.encode():
+                    raise GuardsError("interrupted guard commit does not match the integration tip")
             _begin_guard_step(state_path, state, "commit")
             if updated is not None:
                 _write_registry(worktree, registry_relative, render_registry(updated))
@@ -721,6 +757,8 @@ def _runtime_commit(
         tip = _rev(worktree, "HEAD")
         if tip is None:
             raise GuardsError(f"cannot read HEAD in the integration worktree {worktree}")
+        if tip != state.get("commitSha"):
+            raise GuardsError("integration tip changed before the guard gates")
         _begin_guard_step(state_path, state, "gates")
         evidence = EvidenceStore(state_directory)
         log = GateRunLog(state_directory)
