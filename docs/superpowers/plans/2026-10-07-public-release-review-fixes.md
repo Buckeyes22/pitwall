@@ -58,7 +58,7 @@ byte-identical to it (`git diff --stat feat/zcode-harness release/squash` prints
   stays **untracked** in the private checkout. Never `git add` it, so it is never in the tree
   Task 12 exports.
 - Release-wheel install string for 0.3.0a1 (used verbatim everywhere):
-  `uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl`
+  `uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v${VERSION}/pitwall-${VERSION}-py3-none-any.whl`
 - Checkout install string: `uv tool install --python 3.14.7 .` from a clone at tag `v0.3.0a1`.
 
 ## Review Focus
@@ -324,7 +324,7 @@ Use the release-wheel install string from Global Constraints. Exact replacements
 ```python
 RECOVERY = (
     "Do not try to fix this with a tool call. Type "
-    "`! uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl` "  # noqa: E501
+    "`! uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v${VERSION}/pitwall-${VERSION}-py3-none-any.whl` "  # noqa: E501
     "at the prompt to reinstall the CLI, or disable the Pitwall plugin with /plugin. "
     "Check the install afterwards with `pitwall doctor`."
 )
@@ -335,7 +335,7 @@ RECOVERY = (
 - `src/pitwall/agents/mcp_registration.py:125`: the message becomes
   `"pitwall is not on PATH; install it (`uv tool install --python 3.14.7 <one-line release wheel URL>`) before registering the channel server"`.
 - `src/pitwall/cost/notifications.py:110`:
-  `"resend package is not installed; reinstall Pitwall with the email extra: uv tool install --python 3.14.7 'pitwall[email] @ https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl'"`.
+  `"resend package is not installed; reinstall Pitwall with the email extra: uv tool install --python 3.14.7 'pitwall[email] @ https://github.com/Buckeyes22/pitwall/releases/download/v${VERSION}/pitwall-${VERSION}-py3-none-any.whl'"`.
   This is the PEP 508 direct-reference form. The quote before `pitwall` keeps `BARE_INSTALL`
   from matching, and the lookahead also rejects a following ` @`.
 - Each listed doc line: replace `uv tool install pitwall` with the release-wheel install string,
@@ -2020,7 +2020,7 @@ for s in api reconciler webhook cost-exporter mcp; do
   ref=$(cat "$s.digest"); docker pull -q "$ref" && docker run --rm "$ref" pitwall --version
   gh attestation verify "oci://$ref" --repo Buckeyes22/pitwall >/dev/null && echo "$s attested"
 done
-docker run --rm python:3.14.7-slim sh -c 'pip install -q uv && uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl >/dev/null && ~/.local/bin/pitwall --version'
+docker run --rm python:3.14.7-slim sh -c 'pip install -q uv && uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v${VERSION}/pitwall-${VERSION}-py3-none-any.whl >/dev/null && ~/.local/bin/pitwall --version'
 ```
 Expected: two `OK` lines from `sha256sum -c`. Both package attestations verify. Each of the five
 anonymous pulls succeeds and prints `0.3.0a1`, followed by `<service> attested`. The clean

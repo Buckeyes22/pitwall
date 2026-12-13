@@ -11,7 +11,7 @@ harness registered.
 ## Install
 
 ```bash
-uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a2/pitwall-0.3.0a2-py3-none-any.whl
 pitwall agents install
 ```
 

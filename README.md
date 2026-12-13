@@ -134,11 +134,15 @@ See [Agent Routing](docs/agents/routing-readme.md),
 
 ### Install Pitwall
 
-Install the release wheel with [`uv`](https://docs.astral.sh/uv/) 0.13.15 or newer to add
+The routing changes on main target 0.3.0a2. Until that wheel is published,
+use the source instructions below with branch `main`. The v0.3.0a1 tag
+provides the previous release.
+
+After publication, install the release wheel with [`uv`](https://docs.astral.sh/uv/) 0.13.15 or newer to add
 `pitwall` and the service commands to your `PATH`:
 
 ```bash
-uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a2/pitwall-0.3.0a2-py3-none-any.whl
 ```
 
 If uv warns that `~/.local/bin` is not on your `PATH`, run `uv tool update-shell` and restart
