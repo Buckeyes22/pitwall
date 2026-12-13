@@ -16,7 +16,8 @@ what a queue reuses later; this page documents only the Stage 1 surface.
 
 ```bash
 pitwall agents runs list [--json]
-pitwall agents runs show [dispatch-id]
+pitwall agents runs show [dispatch-id] [--decision]
+pitwall agents runs repair-ledger <dispatch-id>
 pitwall agents runs diff [dispatch-id]
 pitwall agents runs path [dispatch-id] [--cd]
 pitwall agents runs deliver <dispatch-id>
@@ -33,6 +34,10 @@ pitwall agents runs stop <dispatch-id> [--message TEXT] [--grace SECONDS]
 pitwall agents shell-init bash|zsh|fish [--quiet]
 pitwall agents completion bash|zsh|fish
 ```
+
+Use `runs show --decision` for the [dispatch decision](dispatch-decisions.md).
+For deferred reporting, `runs repair-ledger` reconciles stored rows without
+launching another child. See [ledger repair](../../src/pitwall/agents/ledger_repair.py).
 
 `runs list` prints one tab-separated line per recorded run: id, provider, model
 and status, with `-\t-\tcorrupt` for a run whose record does not parse. `--json`

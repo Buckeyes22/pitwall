@@ -66,3 +66,9 @@ codex GPT-6 Sol (provisional flagship seat) ≥ GLM-5.3 (default author) > Kimi 
 ## Prompt references
 
 The runtime skill includes compact prompt cards for its active codex/GPT, xAI/Grok, Kimi, GLM, MiniMax, and Qwen routes. Its self-contained detail is bundled at `skills/subagent-model-routing/references/model-prompting.md`, so it remains readable from an isolated plugin install. The Claude Code transport and system-card-grounded Claude Sonnet 5.5, Opus 5.5, and Fable 5.1 sections are route guidance for the Codex and Copilot packages; this Claude-hosted package keeps Claude work native. No Mythos-specific reference or route is defined. In a source checkout, the canonical authoring references live in the repo-level `docs/prompting/` directory; start with `docs/prompting/00-prompt-reference-index.md` when updating guidance. Qwen (local llama.cpp endpoints included, configured via `~/.qwen/.env`) routes through the dedicated `qwen-shim`; other local/self-hosted models route through the `opencode-shim` custom-provider path — see the `## Routing a local model` section of `docs/agents/routing-readme.md` for an example, or use the `attach-local-endpoint` skill to detect and attach one automatically.
+
+## Checking results
+
+Claude's launch guard and Stop checkpoints cover specific routing violations. Review each result yourself.
+See [host enforcement](../../docs/agents/host-enforcement.md) and
+[dispatch decisions](../../docs/agents/dispatch-decisions.md).

@@ -6,8 +6,8 @@ You probably pay for more than one AI coding subscription. Delegating a task bet
 explicit with three pieces:
 
 - **Fifteen provider shims** (`codex-shim.sh`, `claude-shim.sh`, `agy-shim.sh`, `kimi-shim.sh`, `opencode-shim.sh`, `grok-shim.sh`, `qwen-shim.sh`, `pi-shim.sh`, `hermes-shim.sh`, `cline-shim.sh`, `muse-shim.sh`, `goose-shim.sh`, `zcode-shim.sh`, `mcode-shim.sh`, and experimental `dsh-shim.sh`), plus `route-shim.sh`, for sixteen shell entrypoints total. The route shim dispatches a named model/harness profile through any provider shim, backed by a shared local Python runtime. `agy-shim.sh` routes Gemini through the Antigravity CLI. They dispatch a prompt to another agentic CLI and return the answer with a `SHIM-DONE exit=<n>` sentinel, while retaining private run records for inspection and recovery.
-- **A routing skill** that defines when to delegate, which model to use, and how to phrase the dispatch, plus **tripwire guardrails** that catch silent delegation failures (missing sentinel, nonzero exit, truncated output) before they enter your context as usable results.
-- **A model ledger** that records every dispatch's wall time, exit code, and outcome, so routing decisions improve from your own observations rather than someone else's defaults.
+- **A routing skill** recommends models and prompts. [Host hooks](host-enforcement.md) cover specific launch and steering controls. Check the [dispatch decision](dispatch-decisions.md) before using a result.
+- **A model ledger** records available dispatch observations. Review them and distill capability cards manually. Rankings are recommendations.
 
 It's built for **Claude Code, Codex, and GitHub Copilot CLI users** who want to route work through the other installed agentic CLIs. Each host stays native for its own model family: Claude Code uses native Claude agents, Codex keeps Codex work inline, and shims handle cross-harness delegation.
 
@@ -202,7 +202,7 @@ pong
 SHIM-DONE exit=0
 ```
 
-The body before the sentinel varies by child CLI. The `SHIM-DONE exit=<n>` line is the stable tripwire: if it is missing or reports a nonzero exit, the dispatch failed and the skill will not treat the output as successful.
+The wrapper normally ends with `SHIM-DONE exit=<n>`. A missing sentinel requires reconciliation. Use `pitwall agents runs show <dispatch-id> --decision` to inspect a run. For multiple attempts use the [group record](routes.md#route-groups).
 
 For machine-readable transport metadata, opt in with `SHIM_RESULT=1`:
 
@@ -323,12 +323,12 @@ In normal use you don't run the shims by hand — you ask in plain language: "ro
 
 Set expectations on time. A routed dispatch is a full agentic run: the external model reads files, edits, and runs checks in your workspace, then reports back. Substantive dispatches typically take several minutes, not seconds. The shim enforces a per-run ceiling of `PITWALL_AGENTS_TIMEOUT_SECS` (default 1140s, ~19 min), so a single dispatch that runs longer than that will be clipped.
 
-Ctrl+C in the terminal running a shim stops the dispatch cleanly: the harness's process group gets SIGTERM, then SIGKILL after a short grace, the run is recorded as `cancelled`, and the shim exits `130` with `SHIM-DONE exit=130`. A harness is never left running behind a Ctrl+C. See [run records](run-records.md#interrupts-and-exit-codes).
+Ctrl+C requests cancellation. The supervisor targets the process group with SIGTERM followed by SIGKILL if needed. Expect exit 130 for cancellation. Inspect the [run record](run-records.md#interrupts-and-exit-codes) if termination remains uncertain.
 
 The important part — the two Stop-hook nudges. After a turn that dispatched shims, you may see one of two messages appear (the ledger nudge only after a non-ok outcome). Both are normal operation, not errors.
 
 - **Ledger nudge** — a line beginning `pitwall LEDGER: a shim finished with a non-ok outcome this turn (…) and no ledger note was written.` It appears only when a dispatched shim finished with a non-ok outcome and no ledger note was written; it stays silent when every shim finished ok. It's asking whether anything notable happened on that dispatch. Claude answers it — noting anything notable, or stating nothing was — and continues. The ledger improves only if you actually feed it observations.
-- **DAG tripwire** — if a DAG-shaped request ran as flat direct dispatches instead, you may see `dag-routing TRIPWIRE: …`, which asks Claude to either redo the work with managed `dispatch_and_wait` calls or state that flat dispatch was deliberate. Usually it was deliberate, and saying so clears it.
+- **DAG tripwire** — Claude checks the current routing turn for a foreign workflow host, a native Claude model sent through the route shim or Claude sent to Antigravity. A direct shim alone does not trigger this check.
 
 Each one blocks the turn from ending once, so Claude has to answer it before it stops; on malformed or unreadable input the hooks fail open and stay silent. Seeing one is the system working as designed. If you'd rather not see them at all, disable the plugin entirely, or delete the `Stop` entries in `plugins/claude/hooks/hooks.json`.
 

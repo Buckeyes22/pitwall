@@ -1,6 +1,8 @@
 # codex GPT-6.3 family (earlier routes retained) — capability card (seed example)
 
 > Seed example — maintain via `/pitwall:distill` and your own ledger.
+> Review the reported model before attributing a result. A requested model alone
+> leaves identity unconfirmed. Update recommendations manually after review.
 
 - **Tier:** the historical seed put GPT-6 Sol in the hardest/critical and deepest-review seat. GPT-6.3 Astra, GPT-6.2 Astra/Sol, GPT-6.1 Terra, and GPT-6 Luna remain unranked until local evidence supports a comparison.
 - **Excels at:** hardest implementation, autonomous verify, deepest review

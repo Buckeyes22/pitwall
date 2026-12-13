@@ -2218,8 +2218,8 @@ def _channel_checks(env: Mapping[str, str], registry: Mapping[str, Any]) -> list
             id="channel.interactive_delivery",
             category=CHANNEL_CATEGORY,
             status="SKIP",
-            summary="default doctor does not test live parent-child message delivery",
-            remediation="verify an installed Claude parent receives and answers a real child ask without calling inbox",
+            summary="registration and handshake checks do not demonstrate live parent-child delivery",
+            remediation="verify the host receives a real child ask, answers it and receives the terminal reply",
             details={"registrationIsNotDelivery": True},
         )
     )
@@ -2229,7 +2229,7 @@ def _channel_checks(env: Mapping[str, str], registry: Mapping[str, Any]) -> list
     elif available:
         launch_status, launch_summary = (
             "PASS",
-            f"launch guard installed: {reason}; default doctor does not exercise a live denial",
+            f"Claude launch guard installed: {reason}. A live denial was not tested",
         )
     else:
         launch_status, launch_summary = "WARN", f"launch enforcement unavailable: {reason}"

@@ -1,5 +1,8 @@
 # Doctor
 
+A registration check reads configuration. A server handshake lists tools. Interactive delivery remains untested until a real child asks, receives a reply and returns a terminal result.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 `pitwall agents doctor` is a bounded, non-destructive diagnostic for the local routing installation. The default validates the configured runtime and plugin contract without model discovery; discovery is a separate explicit mode.
 
 ## Commands

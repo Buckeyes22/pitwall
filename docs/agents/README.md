@@ -1,5 +1,8 @@
 # Pitwall Agent Routing and agent install guide
 
+Check host controls and result evidence before acting on routed output.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 This directory holds the documentation for `pitwall agents` (Agent Routing) and the public guide for
 coding agents that install and operate Pitwall. Agent Routing dispatches work to external agent
 harnesses; the install guide gets a coding agent from a fresh clone to a working Pitwall with its own

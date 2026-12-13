@@ -1,5 +1,8 @@
 # Run records
 
+For new runs the wrapper writes `completion.json` after flushing output. Use `pitwall agents runs show <dispatch-id> --decision` to inspect the evidence.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 Every accepted dispatch receives a UUID before provider preflight and writes a private run directory:
 
 ```text
