@@ -421,3 +421,64 @@ November independently rechecked the reproductions, positive recovery and
 Checks one and two use E01–E14, the upgrade rehearsals here and the R24
 adapter and host results in E06 and E11. The final release remains open
 until CI, merge, installation and smoke evidence are recorded.
+
+### E15 final disposition · 2026-12-13
+
+Release 1 passed. The final candidate 8ac9df5ff9e92da9a1e39a70b73857e1fbce84e2
+contains the independently approved 18660a1e plus the review ledger.
+[PR 40](https://github.com/Buckeyes22/pitwall/pull/40) passed
+[candidate CI](https://github.com/Buckeyes22/pitwall/actions/runs/49163203891)
+after a failed-job retry on the same revision. The package mirror returned
+HTTP 403 and the offline schema process timed out on the initial attempt.
+No gate or timeout changed. Both disposable home rehearsals and six installed
+wheel scenarios passed. The older PR runs for superseded heads do not
+establish final acceptance.
+
+Closure checks 3–5. Review passed with all four original and both subsequent
+guard counterexamples resolved. F01 and F02 are the only deferred rows.
+Squash merge [16931f0fcc7358e3dc7416b4bf09b32f1c7a871c](https://github.com/Buckeyes22/pitwall/commit/16931f0fcc7358e3dc7416b4bf09b32f1c7a871c)
+used the reviewed head without override. Git tree comparison returned no
+differences. Local main fast-forwarded to public main.
+[Integrated CI](https://github.com/Buckeyes22/pitwall/actions/runs/49167600294)
+passed all required jobs. Both runs reported 19 green jobs, zero failed and
+three skipped by workflow conditions. The dependency compatibility, mutation
+and combined coverage lanes did not run. Counts below are per integrated
+lane. Suites overlap and should not be summed.
+
+| Lane | Passed | Failed | Skipped | Detail |
+|---|---:|---:|---:|---|
+| Fast Linux | 12008 | 0 | 493 | 84.11% coverage, four warnings |
+| Integration | 333 | 0 | 2 | Postgres and Redis, one warning |
+| macOS | 1060 | 0 | 4 | 986 additional subtests |
+| Benchmarks | 4 | 0 | 2 | Serial run |
+| Property | 151 | 0 | 2 | One warning |
+
+Closure checks 6–8. Both CI platforms installed the wheel and source
+archive in clean environments. Doctor identified the exact merged revision.
+A separate clean merged checkout built wheel SHA256
+2945b4093a6558955b77c106ff3ecd2872f467ddc6f856c64ffe3647948dce4b.
+October and December disposable upgrades restored the old targets, plain
+profiles, shims and plugin copies. The retained reader could inspect all
+four new results. The active installation switched once after green CI.
+A fresh process identified version 0.3.0a2, Python 3.14.10 and the merged
+revision. All 119 distributions were compatible. Verification checked every
+snapshot entry against its prior and installed digests, the old executable
+and its permissions, profile preservation, four retained overrides,
+14 registrations and 16 installed shim sentinels. All three managed plugins
+match. Claude and Codex managed caches match. Copilot has no cache here.
+The backup and rollback pin are private to the installation.
+
+Plain and grouped answers returned usable, a provider error returned 77,
+a failed verifier blocked downstream launch and cooperative stop returned
+130. Two repairs after ledger failure yielded exactly two events from one
+launch. All six offline scenarios passed against the active PATH executable.
+Installation doctor reported five passes, one warning, four skips and no
+failures. A separately installed legacy Codex plugin remains untouched.
+The mcode client was identified manually as 0.6.12 with zero configured
+profiles. No live host restarts, live model calls, purchase, production
+change, external release or adaptive promotion occurred.
+
+Closure check 9. The completion report identifies the accepted scope,
+integrated revision, installation, rollback, measured outcomes and limits.
+The post-merge record stays local on docs/routing-release-1-closeout.
+No second deployment or subsequent release is part of this cycle.
