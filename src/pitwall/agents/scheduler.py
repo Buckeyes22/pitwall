@@ -35,6 +35,7 @@ from .process import run_bounded_capture
 from .profiles import ProfilesError, load_profiles
 from .profiles_resolve import resolve_profile
 from .queue_store import queue_directory
+from .result import POLICY_VERSION
 from .run_store import (
     FILE_MODE,
     atomic_write_bytes,
@@ -2100,6 +2101,10 @@ def resume_workflow(
         raise WorkflowRunError("persisted workflow ID is invalid") from exc
     if state.get("workflowId") != directory.name:
         raise WorkflowRunError("persisted workflow ID does not match its state directory")
+    if normalized.get("acceptancePolicy") != POLICY_VERSION:
+        raise WorkflowRunError(
+            "unknown or legacy workflow policy, reconcile retained attempts before resume"
+        )
     if state.get("workflowDigest") != workflow_digest(normalized):
         raise WorkflowRunError("workflow digest mismatch; refusing resume")
     if state.get("registryDigest") != _canonical_digest(registry):

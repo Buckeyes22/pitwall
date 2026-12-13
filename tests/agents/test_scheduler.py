@@ -356,6 +356,27 @@ class ContextRetryVerificationTests(SchedulerFixture):
 
 
 class ResumeAndStorageTests(SchedulerFixture):
+    def test_old_policy_needs_reconciliation_without_replay(self):
+        from pitwall.agents.workflow import workflow_digest
+
+        runner = FakeRunner(self.env, self.repo)
+        state = self.execute(self.workflow({"done": task()}), runner)
+        path = next(self.root.rglob("workflow.json"))
+        doc = json.loads(path.read_text())
+        del doc["acceptancePolicy"]
+        path.write_text(json.dumps(doc))
+        state["workflowDigest"] = workflow_digest(doc)
+        path.with_name("state.json").write_text(json.dumps(state))
+        with self.assertRaisesRegex(WorkflowRunError, "reconcile"):
+            resume_workflow(
+                state["workflowId"],
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+        self.assertEqual(1, len(runner.calls))
+
     def test_resume_preserves_failed_shared_read(self) -> None:
         runner = FakeRunner(self.env, self.repo, {"a": [("failed", 1, False)]})
         first = self.execute(

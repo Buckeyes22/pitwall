@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import uuid
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from .failure import KINDS as FAILURE_KINDS
@@ -331,3 +334,131 @@ def parse_shim_receipt(stdout: str) -> dict[str, Any]:
     if receipt.get("exit") != int(sentinel.group(1)):
         raise ResultError("receipt exit does not match SHIM-DONE")
     return receipt
+
+
+POLICY_VERSION = 2
+EVIDENCE_FILE = "outcome.json"
+CHOICES = {
+    "response": ("valid", "empty", "incomplete", "provider-error", "unparseable", "none"),
+    "identity": ("match", "mismatch", "unknown"),
+    "control": ("completed", "paused", "stopped", "cancelled", "timed-out", "uncertain"),
+    "persistence": ("appended", "deferred", "failed"),
+    "expected": ("answer", "change", "no-change", "transport"),
+}
+
+
+def result_digest(result: Mapping[str, Any]) -> str:
+    # Integration can be updated later by workspace landing.
+    stable = {k: v for k, v in result.items() if k != "integration"}
+    return hashlib.sha256(
+        json.dumps(stable, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def validate_evidence(result: Mapping[str, Any], evidence: Any) -> None:
+    validate_result(result)
+    if (
+        not isinstance(evidence, dict)
+        or evidence.get("schemaVersion") != 2
+        or evidence.get("policyVersion") != POLICY_VERSION
+    ):
+        raise ResultError("unsupported outcome version, upgrade Pitwall and reconcile this run")
+    if set(evidence) != set(CHOICES) | {
+        "schemaVersion",
+        "policyVersion",
+        "dispatchId",
+        "resultDigest",
+        "answerDigest",
+        "reportedModel",
+        "childExit",
+        "strictIdentity",
+    }:
+        raise ResultError("invalid outcome fields")
+    for field, choices in CHOICES.items():
+        if evidence[field] not in choices:
+            raise ResultError(f"invalid outcome {field}")
+    if result["dispatchId"] != evidence["dispatchId"] or evidence["resultDigest"] != result_digest(
+        result
+    ):
+        raise ResultError("stale or unrelated outcome, reconcile before proceeding")
+    if (
+        type(evidence["strictIdentity"]) is not bool
+        or type(evidence["childExit"]) is not int
+        or not 0 <= evidence["childExit"] <= 255
+    ):
+        raise ResultError("invalid identity policy or child exit")
+    model = evidence["reportedModel"]
+    if (model is not None and (not isinstance(model, str) or not model.strip())) or (
+        not model and evidence["identity"] != "unknown"
+    ):
+        raise ResultError("missing model observation")
+    digest = evidence["answerDigest"]
+    if digest is not None and (
+        not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+    ):
+        raise ResultError("invalid selected answer digest")
+
+
+def read_evidence(path: Path, result: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Read a companion next to a strict v1 result without modifying either."""
+    validate_result(result)
+    try:
+        raw = (path / EVIDENCE_FILE).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ResultError("outcome unavailable, reconcile this run") from exc
+    try:
+        value: dict[str, Any] = json.loads(raw)
+    except ValueError as exc:
+        raise ResultError("unreadable outcome, reconcile this run") from exc
+    validate_evidence(result, value)
+    return value
+
+
+def verdict(
+    result: Mapping[str, Any],
+    evidence: Mapping[str, Any] | None,
+    *,
+    answer: bytes | None = None,
+    verified: bool | None = None,
+    require_check: bool = False,
+) -> str:
+    """Evaluate attempt evidence. The caller binds later verification to its artifact."""
+    validate_result(result)
+    if evidence is not None:
+        validate_evidence(result, evidence)
+        if evidence["control"] != "completed":
+            return str(evidence["control"])
+    if (
+        result["status"] != "succeeded"
+        or result["exitCode"]
+        or result["signal"] is not None
+        or result["timeout"]["expired"]
+    ):
+        return "failed"
+    if evidence is None:
+        return "recorded"
+    if evidence["childExit"]:
+        return "failed"
+    if evidence["response"] in {"provider-error", "incomplete", "unparseable"}:
+        return "provider-error"
+    expected = evidence["expected"]
+    if expected == "answer" and (
+        evidence["response"] != "valid"
+        or not answer
+        or not answer.strip()
+        or hashlib.sha256(answer).hexdigest() != evidence["answerDigest"]
+    ):
+        return "missing-answer"
+    if evidence["strictIdentity"] and evidence["identity"] != "match":
+        return "identity-unconfirmed"
+    if verified is False:
+        return "verification-failed"
+    if expected == "transport":
+        return "recorded"
+    if verified is True:
+        return "verified"
+    if require_check or expected != "answer":
+        return "needs-verification"
+    return "usable"

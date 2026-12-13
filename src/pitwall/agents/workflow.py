@@ -26,6 +26,7 @@ from .gate_config import (
     parse_gate_config,
 )
 from .harnesses import get_adapter
+from .result import POLICY_VERSION
 
 
 class WorkflowError(ValueError):
@@ -799,6 +800,7 @@ def validate_workflow(
     return (
         {
             "schemaVersion": 1,
+            "acceptancePolicy": POLICY_VERSION,
             "name": name,
             "defaults": defaults,
             "tasks": normalized_tasks,
