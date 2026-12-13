@@ -356,3 +356,29 @@ twice. Gemini on fix/r1-resume-lease from 11c7f0b9 owns scheduler leasing
 and interleaving tests. R06 reused a failed turn's model and accepted duplicate
 error fields. Minimuse on fix/r1-turn-identity from 11c7f0b9 owns response
 parsing and tests. Require independent correction review.
+
+### E15 independent review and CI handoff
+
+The first broad agent run started at 8724493b during integration and
+reported 3,513 passes, 19 skips, 1,382 passing subtests and 24 failures.
+The delivery writer and readers crossed revisions. Both affected suites
+passed 28 tests on the integrated base. Addressed parser documentation,
+private ledger lock mode, abort evidence, namespace and terminal Codex
+fixture issues. Require fresh CI from a single revision.
+
+The fourth review finding reproduced rollback with unresolved queued work
+and an unusable prior executable. Three tests failed before the correction.
+At c63ad3cd the installer checks unresolved tasks, executable permissions and
+the previous digest before changing files. Resume now checks its state digest
+under lease (a7bcec08). Model observations reset across failed turns and
+duplicate response fields fail parsing (38e08ea6). All four review blockers
+were independently rechecked by November at c63ad3cd. PASS with the
+reviewed denominator blob 45173b2b8080228feec1ede8370d2786d9738475.
+The reviewer verified 104 regressions, four release and CI checks, three
+binding checks, the ledger CLI refusal and the new 1,450-surface denominator.
+The six new CLI surfaces and one artifact script account for the increase.
+Local pytest on tests/release_acceptance passed 531. Explicit release
+selection on workflows, release policy, artifact build, DCO and install
+references passed 33. Secret check passed 463 reviewed findings including
+the new policy fixture digest. [PR 40](https://github.com/Buckeyes22/pitwall/pull/40)
+requires green CI before landing. No external release requested.
