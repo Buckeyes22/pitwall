@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from pitwall.agents import scheduler
 from pitwall.agents.harnesses import get_adapter
 from pitwall.agents.profiles import save_profiles, validate_profiles
 from pitwall.agents.registry import (
@@ -397,6 +398,77 @@ class ResumeAndStorageTests(SchedulerFixture):
             )
         self.assertEqual(1, len(runner.calls))
         self.assertEqual("retained", marker.read_text())
+
+    def test_stale_resume_cannot_repeat_or_overwrite_a_completed_retry(self) -> None:
+        runner = FakeRunner(
+            self.env, self.repo, {"a": [("preflight_failed", 1, False), ("succeeded", 0, False)]}
+        )
+        first = self.execute(
+            self.workflow(
+                {"a": task(retry={"maxAttempts": 2, "on": ["timeout"], "backoffSeconds": 0})}
+            ),
+            runner,
+        )
+        workflow_id = first["workflowId"]
+        self.assertEqual(1, len(runner.calls))
+
+        def resume():
+            return resume_workflow(
+                workflow_id,
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+
+        # Suspend A precisely after its state read. Let B complete the retry
+        # before returning the old snapshot to A, without timing or sleeps.
+        load = scheduler._load_json
+        winner = None
+
+        def interleave(path):
+            nonlocal winner
+            snapshot = load(path)
+            if path.name == "state.json" and winner is None:
+                with mock.patch.object(scheduler, "_load_json", load):
+                    winner = resume()
+            return snapshot
+
+        with (
+            mock.patch.object(scheduler, "_load_json", interleave),
+            self.assertRaisesRegex(WorkflowRunError, "changed"),
+        ):
+            resume()
+        self.assertEqual([1, 2], [call["attempt"] for call in runner.calls])
+        self.assertEqual(winner, show_workflow(self.env, workflow_id))
+        recovered = resume()
+        self.assertEqual("succeeded", recovered["status"])
+        self.assertEqual(
+            [call["dispatch"] for call in runner.calls],
+            [a["dispatchId"] for a in recovered["tasks"]["a"]["attempts"]],
+        )
+        self.assertEqual(2, len(runner.calls))
+
+    def test_resume_losing_runner_lease_never_publishes_a_reset(self) -> None:
+        runner = FakeRunner(self.env, self.repo)
+        completed = self.execute(self.workflow({"a": task()}), runner)
+        workflow_id = completed["workflowId"]
+        directory = state_root(self.env) / "workflows" / workflow_id
+        # Another scheduler acquires the lease after the advisory probe.
+        with (
+            mock.patch.object(scheduler, "_runner_active", return_value=False),
+            scheduler._WorkflowFileLock(directory, "runner.lock"),
+            self.assertRaisesRegex(WorkflowRunError, "active scheduler"),
+        ):
+            resume_workflow(
+                workflow_id,
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+        self.assertEqual(completed, show_workflow(self.env, workflow_id))
+        self.assertEqual(1, len(runner.calls))
 
     def test_resume_skips_completed_task_and_retries_incomplete_task(self) -> None:
         first_runner = FakeRunner(self.env, self.repo, {"b": [("preflight_failed", 1, False)]})

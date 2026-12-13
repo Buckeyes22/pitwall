@@ -2255,10 +2255,9 @@ def _run_state_machine(
     repo_root: Path,
     runner: TaskRunner,
     registry: Mapping[str, Any],
+    *,
+    resume_digest: str | None = None,
 ) -> dict[str, Any]:
-    runner_lease = _WorkflowFileLock(controller.directory, "runner.lock", nonblocking=True)
-    if not runner_lease.acquire():
-        raise WorkflowRunError("workflow already has an active scheduler")
     cancel_event = threading.Event()
     production = runner if isinstance(runner, _ProductionRunner) else None
     auto = _auto_answer(normalized, env, registry)
@@ -2269,7 +2268,24 @@ def _run_state_machine(
             production.cancel_active()
 
     old_handlers: dict[int, Any] = {}
+    runner_lease = _WorkflowFileLock(controller.directory, "runner.lock", nonblocking=True)
+    if not runner_lease.acquire():
+        raise WorkflowRunError("workflow already has an active scheduler")
     try:
+        if resume_digest is None:
+            controller.write()
+        else:
+            # A competing resume can finish after our first read but before
+            # we acquire the lease. Never publish a reset over its attempts
+            # or over a cancellation received while validating our snapshot.
+            path = controller.directory / "state.json"
+            with _WorkflowFileLock(controller.directory, "state.lock"):
+                if _canonical_digest(_load_json(path)) != resume_digest:
+                    raise WorkflowRunError(
+                        "workflow state changed during resume; reload before retrying"
+                    )
+                controller.state["updatedAt"] = utc_now()
+                atomic_write_json(path, controller.state)
         if threading.current_thread() is threading.main_thread():
             for signum in (signal.SIGINT, signal.SIGTERM):
                 old_handlers[signum] = signal.getsignal(signum)
@@ -2495,7 +2511,6 @@ def run_workflow(
         workflow_id, normalized, source_path, repo_root, registry, host, prompt_snapshots, warnings
     )
     controller = _StateController(directory, state)
-    controller.write()
     selected_runner: TaskRunner = runner or _ProductionRunner(registry, env)
     return _run_state_machine(
         normalized, controller, env, Path(repo_root).resolve(), selected_runner, registry
@@ -2514,6 +2529,7 @@ def resume_workflow(
     directory = _find_workflow_dir(env, workflow_id)
     normalized = _load_json(directory / "workflow.json")
     state = _load_json(directory / "state.json")
+    resume_digest = _canonical_digest(state)
     if declared_host is not None and state.get("host") != declared_host:
         raise WorkflowRunError(
             f"workflow host mismatch: stored {state.get('host')!r}, declared {declared_host!r}"
@@ -2644,14 +2660,6 @@ def resume_workflow(
     state.update(
         {"status": "created", "runnerPid": None, "cancellationRequested": False, "finishedAt": None}
     )
-    # Persist the reset first: a previous `workflow cancel` left
-    # cancellationRequested in the file, and the controller re-reads it on every
-    # write to honour a cancel that lands mid-run. Writing the cleared state
-    # atomically before constructing the controller keeps that merge honest —
-    # a cancel arriving after this point still wins.
-    with _WorkflowFileLock(directory, "state.lock"):
-        state["updatedAt"] = utc_now()
-        atomic_write_json(directory / "state.json", state)
     controller = _StateController(directory, state)
     return _run_state_machine(
         normalized,
@@ -2660,6 +2668,7 @@ def resume_workflow(
         Path(repo_root).resolve(),
         runner or _ProductionRunner(registry, env),
         registry,
+        resume_digest=resume_digest,
     )
 
 
