@@ -618,3 +618,86 @@ def test_corrupt_base_health_file_is_red(tmp_path: Path) -> None:
     assert health.is_red() is True
     with pytest.raises(BaseHealthError):
         health.read()
+
+
+@pytest.mark.parametrize("already_landed", [False, True])
+def test_land_keeps_dirty_integration_checkout(tmp_path: Path, already_landed: bool) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    tip = prepare_merged_task(env, repo, store, log, config)
+    if already_landed:
+        git(repo, "merge", "--ff-only", tip)
+    base = git(repo, "rev-parse", BASE_BRANCH)
+    draft = integration_path(env) / "file.txt"
+    draft.write_text("unfinished\n", encoding="utf-8")
+
+    outcome = land_merge(env, repo, store, log, config)
+
+    assert outcome.status == "refused"
+    assert git(repo, "rev-parse", BASE_BRANCH) == base
+    assert draft.read_text(encoding="utf-8") == "unfinished\n"
+    assert merged_tip(env) == tip
+
+
+def test_recovery_keeps_foreign_worktree_at_old_integration_path(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    tip = prepare_merged_task(env, repo, store, log, config)
+    git(repo, "merge", "--ff-only", tip)
+    path = integration_path(env)
+    git(repo, "worktree", "remove", str(path))
+    git(repo, "worktree", "add", "-b", "unrelated", str(path), tip)
+
+    outcome = land_merge(env, repo, store, log, config)
+
+    assert outcome.status == "refused"
+    assert git(path, "branch", "--show-current") == "unrelated"
+    assert git(repo, "rev-parse", integration_branch_name(QUEUE_ID)) == tip
+
+
+def test_land_never_forces_removal_of_untracked_integration_files(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    tip = prepare_merged_task(env, repo, store, log, config)
+    draft = integration_path(env) / "notes.txt"
+    draft.write_text("keep\n", encoding="utf-8")
+
+    outcome = land_merge(env, repo, store, log, config)
+
+    assert outcome.status == "landed"
+    assert "cleanup incomplete" in outcome.detail
+    assert draft.read_text(encoding="utf-8") == "keep\n"
+    assert (queue_directory(env, repo) / f"integration-{QUEUE_ID}.json").exists()
+    draft.unlink()
+    assert land_merge(env, repo, store, log, config).status == "up_to_date"
+    assert git(repo, "rev-parse", BASE_BRANCH) == tip
+    assert not integration_path(env).exists()
+
+
+def test_recovery_finishes_after_only_the_integration_worktree_was_removed(
+    tmp_path: Path,
+) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    tip = prepare_merged_task(env, repo, store, log, config)
+    git(repo, "merge", "--ff-only", tip)
+    git(repo, "worktree", "remove", str(integration_path(env)))
+
+    outcome = land_merge(env, repo, store, log, config)
+
+    assert outcome.status == "up_to_date"
+    assert "cleanup incomplete" not in outcome.detail
+    assert not git_ok(repo, "rev-parse", "--verify", integration_branch_name(QUEUE_ID))
+    assert not (queue_directory(env, repo) / f"integration-{QUEUE_ID}.json").exists()

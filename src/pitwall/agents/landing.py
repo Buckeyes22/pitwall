@@ -191,20 +191,29 @@ def _remove_integration(
     *,
     path: Path,
     branch: str,
+    tip: str,
 ) -> list[str]:
     """Remove the integration worktree, branch and metadata; return problems."""
 
-    from .merge import _common_dir
+    from .merge import _common_dir, _rev, _worktree_for_branch
 
     problems: list[str] = []
-    with RepositoryLock(env, _common_dir(repo)):
+    common = _common_dir(repo)
+    with RepositoryLock(env, common):
+        if _rev(repo, f"refs/heads/{branch}") != tip:
+            return [f"integration branch {branch!r} moved during landing"]
+        registered = _worktree_for_branch(common, branch)
         if path.exists():
-            result = _run_git(["worktree", "remove", "--force", str(path)], cwd=repo, check=False)
+            if registered != path:
+                return [f"worktree {path} no longer belongs to {branch!r}"]
+            result = _run_git(["worktree", "remove", str(path)], cwd=repo, check=False)
             if result.returncode != 0:
-                problems.append(f"worktree remove failed: {_tail(result) or 'unknown error'}")
-        result = _run_git(["branch", "-D", branch], cwd=repo, check=False)
+                return [f"worktree remove failed: {_tail(result) or 'unknown error'}"]
+        elif registered is not None:
+            return [f"integration branch {branch!r} still has a registered worktree"]
+        result = _run_git(["branch", "-d", branch], cwd=repo, check=False)
         if result.returncode != 0:
-            problems.append(f"branch delete failed: {_tail(result) or 'unknown error'}")
+            return [f"branch delete failed: {_tail(result) or 'unknown error'}"]
     metadata_path = queue_directory(env, repo) / f"integration-{queue_id}.json"
     try:
         metadata_path.unlink()
@@ -373,9 +382,11 @@ def _land_locked(
         _in_progress_detail,
         _in_progress_hint,
         _merge_in_progress,
+        _read_integration_metadata,
         _rev,
         _tree_is_clean,
         _unmerged_paths,
+        _worktree_for_branch,
         integration_branch_name,
     )
 
@@ -432,13 +443,25 @@ def _land_locked(
     if integration is None:
         # A crash during cleanup can leave the branch without its worktree.
         branch_tip = _rev(repo, f"refs/heads/{branch}")
-        if branch_tip is not None and _contains_commit(repo, branch_tip, base_tip):
+        path = (state_root(env) / "integration" / queue_id).resolve()
+        metadata = _read_integration_metadata(state_directory / f"integration-{queue_id}.json")
+        if (
+            branch_tip is not None
+            and _contains_commit(repo, branch_tip, base_tip)
+            and not path.exists()
+            and _worktree_for_branch(_common_dir(repo), branch) is None
+            and metadata is not None
+            and metadata.get("queueId") == queue_id
+            and metadata.get("branch") == branch
+            and metadata.get("path") == str(path)
+        ):
             problems = _remove_integration(
                 env,
                 repo,
                 queue_id,
-                path=(state_root(env) / "integration" / queue_id).resolve(),
+                path=path,
                 branch=branch,
+                tip=branch_tip,
             )
             detail = f"integration branch {branch!r} is already contained in {base_branch}"
             if problems:
@@ -455,13 +478,20 @@ def _land_locked(
             _in_progress_hint(integration.path, marker),
         )
 
+    if not _tree_is_clean(integration.path):
+        return LandOutcome(
+            "refused",
+            base_tip,
+            f"the integration worktree {integration.path} has uncommitted tracked changes",
+        )
+
     tip = _rev(integration.path, "HEAD")
     if tip is None:
         return LandOutcome("refused", base_tip, f"cannot read HEAD in {integration.path}")
 
     if _contains_commit(repo, tip, base_tip):
         problems = _remove_integration(
-            env, repo, queue_id, path=integration.path, branch=integration.branch
+            env, repo, queue_id, path=integration.path, branch=integration.branch, tip=tip
         )
         detail = f"integration tip {tip} is already contained in {base_branch}"
         if problems:
@@ -498,12 +528,6 @@ def _land_locked(
 
     pre_land_tip = tip
     if not _contains_commit(integration.path, base_tip, tip):
-        if not _tree_is_clean(integration.path):
-            return LandOutcome(
-                "refused",
-                base_tip,
-                f"the integration worktree {integration.path} has uncommitted tracked changes",
-            )
         message = f"pitwall: land {queue_id} (merge {base_branch})"
         with RepositoryLock(env, _common_dir(integration.path)):
             result = _run_git(
@@ -578,7 +602,7 @@ def _land_locked(
         return LandOutcome("refused", new_base or base_tip, f"fast-forward failed: {detail}")
 
     problems = _remove_integration(
-        env, repo, queue_id, path=integration.path, branch=integration.branch
+        env, repo, queue_id, path=integration.path, branch=integration.branch, tip=tip
     )
     detail = f"landed {tip} onto {base_branch} at {new_base}"
     if problems:
