@@ -4,7 +4,7 @@
 
 ## Handoff
 
-Integration at 045c82c0 on feat/routing-reliability. 251 adapter checks and 30 install/docs checks passed. R07 integrator and R10 gemini next. No PR yet.
+Integration 8b44f0a7 on feat/routing-reliability. Queue runner passed with normal plugins. R12 minimuse, R10 gemini and queue wiring by integrator next. No PR yet.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
@@ -16,12 +16,12 @@ Update this handoff at each transition with the owning branch, candidate commit,
 | [R04](scope.md#r04) | Make replay safe across every retry path | R01 | Done | Runtime | E04 |
 | [R05](scope.md#r05) | Introduce compatible result readers and one acceptance predicate | R01 | Done | Runtime | E05 |
 | [R06](scope.md#r06) | Validate provider outputs and identify what ran | R03, R05 | Done | Adapters | E06 |
-| [R07](scope.md#r07) | Enforce task expectations and dependency evidence | R05, R06 | Active | Scheduler | — |
+| [R07](scope.md#r07) | Enforce task expectations and dependency evidence | R05, R06 | Done | Scheduler | E07 |
 | [R08](scope.md#r08) | Separate stop, pause, cleanup and completion | R05 | Done | Channel | E08 |
 | [R09](scope.md#r09) | Make receipts and ledger persistence honest | R05 | Done | Runtime | E09 |
 | [R10](scope.md#r10) | Give groups a single authoritative final answer | R03, R04, R06, R09 | Active | Runtime | — |
 | [R11](scope.md#r11) | Carry the decision through every public surface | R07, R08, R09, R10 | Waiting | Integration | — |
-| [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Waiting | Delivery | — |
+| [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Active | Delivery | — |
 | [R13](scope.md#r13) | Preflight and upgrade the installation as one unit | R02, R05 | Done | Release | E13 |
 | [R14](scope.md#r14) | Correct product claims and operator guidance | R02, R11 | Waiting | Documentation | — |
 | [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Waiting | Release | — |

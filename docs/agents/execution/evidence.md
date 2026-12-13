@@ -230,3 +230,25 @@ Run workflow, scheduler and queue pytest. Stop at [R07](scope.md#r07).
 summary, tests and guidance. Contrast mixed sentinel and all-skipped cases
 with a single selected answer after confirmed limit. Run group pytest.
 Integrator handles scheduler consumer coordination. Stop at [R10](scope.md#r10).
+
+### E07 results
+
+8b44f0a7 · pytest tests/agents/test_task_acceptance.py passed eight real
+workflow cases using inert executables. Empty output stopped both with and
+without a no-op check. Valid output launched the dependent, failed checks
+blocked it and changed artifacts refused resume. A silent isolated patch
+required its verifier. Fixed a test PATH assumption, a normalization name
+collision and replay logic that incorrectly blocked resuming delivery after
+an executor success. Workflow, scheduler, channel, queue groups and delivery
+suites then passed 143 and 13 subtests. Combined rerun with the new tests
+and queue runner passed 162 and 13 subtests. Its only failure was a nested
+pytest missing plugins under reduced loading. Repeated all 12 queue runner
+tests with plugin loading enabled, all passed. Strict source typing passed
+after disambiguating a TOML loop variable (278ffb8c). R12 covers gate recovery.
+
+## E12 · R12
+
+2026-12-13 · Minimuse at 8b44f0a7 on fix/r1-gates owns gate and delivery
+proof, landing recovery, scheduler delivery functions and focused tests.
+Reproduce moved or dirty evidence versus clean recovery. Run gate,
+scheduler delivery, crash and landing pytest. Stop at [R12](scope.md#r12).
