@@ -4,7 +4,7 @@
 
 ## Handoff
 
-feat/routing-reliability at 8724493b. 140 surface tests passed. Next R12 minimuse and R14 gemini. No PR. Policy and secret fixture checks under correction.
+feat/routing-reliability at 890948a8. 125 delivery tests passed. Next gemini R14 on fix/r1-guides. Integrator checking broad agent suite failures. No PR.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
@@ -21,7 +21,7 @@ Update this handoff at each transition with the owning branch, candidate commit,
 | [R09](scope.md#r09) | Make receipts and ledger persistence honest | R05 | Done | Runtime | E09 |
 | [R10](scope.md#r10) | Give groups a single authoritative final answer | R03, R04, R06, R09 | Done | Runtime | E10 |
 | [R11](scope.md#r11) | Carry the decision through every public surface | R07, R08, R09, R10 | Done | Integration | E11 |
-| [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Active | Delivery | — |
+| [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Done | Delivery | E12 |
 | [R13](scope.md#r13) | Preflight and upgrade the installation as one unit | R02, R05 | Done | Release | E13 |
 | [R14](scope.md#r14) | Correct product claims and operator guidance | R02, R11 | Active | Documentation | — |
 | [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Waiting | Release | — |

@@ -290,3 +290,22 @@ with --decision for the reconciled verdict. R24 host evidence is in
 
 Gemini on fix/r1-guides from 8724493b owns claim corrections, examples,
 registry parity and guide tests. Check generated content, links and help.
+
+### E12 results
+
+Minimuse 81a9ff1e integrated as 890948a8. Worker ran 185 focused tests
+and three subtests across initial and corrected runs. Removing only the
+new acceptance policy reproduced the old digest. Both digests are now
+pinned. Integration pytest on scheduler_delivery, merge, landing,
+workflow_gates, gates, task_acceptance and queue_route_groups passed 125.
+Mypy passed on 524 sources. Gate changes, moved tips, dirty verification
+and uncertain delivery block reuse. Ignored files remain outside Git's
+dirty check. Same-user commands have no hostile-code isolation.
+
+### Mandatory checks in progress
+
+Ruff and Bandit passed. The Python policy required the fixed Git argument
+rationale. Two synthetic strings in doctor_build and group_result were
+audited as fixture values. The unchanged secret check passed 462 reviewed
+findings after e167a6a8. Full agent tests began at 8724493b and require
+failure reconciliation against the integrated delivery changes.
