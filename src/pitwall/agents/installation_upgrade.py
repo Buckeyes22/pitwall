@@ -121,10 +121,10 @@ def _check_channel(host: str, content: bytes, command: str) -> None:
         expected = tomllib.loads(expected)["mcp_servers"][CHANNEL_SERVER_NAME]
         entry = tomllib.loads(text)["mcp_servers"][CHANNEL_SERVER_NAME]
         # Hosts may serialize integral timeout seconds as TOML floats.
-        for key in ("startup_timeout_sec", "tool_timeout_sec"):
-            seconds = entry.get(key)
+        for timeout_key in ("startup_timeout_sec", "tool_timeout_sec"):
+            seconds = entry.get(timeout_key)
             if isinstance(seconds, float) and seconds.is_integer():
-                entry[key] = int(seconds)
+                entry[timeout_key] = int(seconds)
     elif host in CHANNEL_YAML_SECTION:
         section = CHANNEL_YAML_SECTION[host]
         entry = yaml_channel.read_entry(text, section, CHANNEL_SERVER_NAME)
