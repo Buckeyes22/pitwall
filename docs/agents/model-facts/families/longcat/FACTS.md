@@ -32,7 +32,9 @@ Check the served ID and context limit on your endpoint.
 
 ## Pending sources
 
-None.
+- longcat-quick-start: changed since it was reviewed
+- longcat-chat-api: changed since it was reviewed
+- longcat-change-log: changed since it was reviewed
 
 ## Not published
 

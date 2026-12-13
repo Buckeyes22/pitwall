@@ -30,7 +30,12 @@ None recorded.
 
 ## Pending sources
 
-None.
+- google-gemma-4-card: changed since it was reviewed
+- google-gemma-thinking: changed since it was reviewed
+- google-gemma-4-formatting: changed since it was reviewed
+- hf-gemma-4-12b: changed since it was reviewed
+- hf-gemma-4-e4b: changed since it was reviewed
+- hf-gemma-4-e2b: changed since it was reviewed
 
 ## Not published
 
@@ -40,9 +45,9 @@ None.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| google-gemma-4-card | vendor | model | 2026-09-28 | <https://ai.google.dev/gemma/docs/core/model_card_4.md.txt> |
-| google-gemma-thinking | vendor | effort | 2026-09-28 | <https://ai.google.dev/gemma/docs/capabilities/thinking.md.txt> |
-| google-gemma-4-formatting | vendor | guidance | 2026-09-28 | <https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4.md.txt> |
+| google-gemma-4-card | vendor | model | 2026-09-28 | <https://gemma.ai/models/gemma-4/model-card/> |
+| google-gemma-thinking | vendor | effort | 2026-09-28 | <https://gemma.ai/get-started/capabilities/thinking/> |
+| google-gemma-4-formatting | vendor | guidance | 2026-09-28 | <https://gemma.ai/get-started/prompt-formatting/> |
 | hf-gemma-4-31b-it | artifact | model | 2026-09-28 | <https://huggingface.co/google/gemma-4-31B-it> |
 | hf-gemma-4-31b | artifact | model | 2026-09-28 | <https://huggingface.co/google/gemma-4-31B> |
 | hf-gemma-4-26b-a4b | artifact | model | 2026-09-28 | <https://huggingface.co/google/gemma-4-26B-A4B> |

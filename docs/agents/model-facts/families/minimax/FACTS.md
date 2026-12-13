@@ -46,7 +46,7 @@ Check the served ID and context limit on your endpoint.
 
 ## Pending sources
 
-None.
+- minimax-release-notes: changed since it was reviewed
 
 ## Not published
 

@@ -60,7 +60,26 @@ None recorded.
 
 ## Pending sources
 
-None.
+- openai-gpt-6-guide: changed since it was reviewed
+- openai-gpt-5-6-prompting: changed since it was reviewed
+- openai-models: changed since it was reviewed
+- openai-reasoning: changed since it was reviewed
+- openai-changelog: changed since it was reviewed
+- openai-deprecations: changed since it was reviewed
+- codex-models: changed since it was reviewed
+- openai-model-gpt-5-6-sol: changed since it was reviewed
+- openai-model-gpt-5-6-terra: changed since it was reviewed
+- openai-model-gpt-6-luna: changed since it was reviewed
+- openai-prompt-engineering: changed since it was reviewed
+- openai-prompt-caching: changed since it was reviewed
+- openai-steering: changed since it was reviewed
+- openai-async-tool-calling: changed since it was reviewed
+- openai-model-gpt-6-2-astra: changed since it was reviewed
+- openai-model-gpt-6-2-sol: changed since it was reviewed
+- openai-model-gpt-6-1-terra: changed since it was reviewed
+- openai-model-gpt-6-cyber: changed since it was reviewed
+- openai-gpt-6-2-guide: changed since it was reviewed
+- openai-keep-prefix: changed since it was reviewed
 
 ## Not published
 

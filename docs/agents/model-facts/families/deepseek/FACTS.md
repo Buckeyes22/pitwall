@@ -41,7 +41,10 @@ Check the served ID and context limit on your endpoint.
 
 ## Pending sources
 
-None.
+- deepseek-pricing: changed since it was reviewed
+- deepseek-thinking: changed since it was reviewed
+- deepseek-updates: changed since it was reviewed
+- hf-deepseek-v4.1-flash: changed since it was reviewed
 
 ## Not published
 

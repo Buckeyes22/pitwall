@@ -42,7 +42,11 @@ None recorded.
 
 ## Pending sources
 
-None.
+- kimi-k3: changed since it was reviewed
+- kimi-k3-tool-calling: changed since it was reviewed
+- kimi-prompt-best-practice: changed since it was reviewed
+- kimi-changelog: changed since it was reviewed
+- hf-kimi-k3: changed since it was reviewed
 
 ## Not published
 

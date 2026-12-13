@@ -57,8 +57,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:46bb93b8d8ea0d6ee78921c0b2795446d42da809f612c7937b12066494bb6010",
-      "observedAt": "2026-09-28",
+      "observedHash": "sha256:fd7820a00c579eb2c662135dd142793dd8860d15dc6dbbe145fe6ef21848db17",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:46bb93b8d8ea0d6ee78921c0b2795446d42da809f612c7937b12066494bb6010",
       "reviewedAt": "2026-09-28"
     },

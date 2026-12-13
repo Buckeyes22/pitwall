@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
+  prompting guidance. Both routes accept low through max plus Codex's ultra setting and
+  reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability
+  is recorded without registering a Codex route. Examples select 6.2 Sol, earlier model IDs
+  remain usable, and dispatches without a selector keep the operator's configured default.
+
 - Added GPT-6.3 Astra to Codex routing with model-specific persistent effort support.
   The open-weight picker now includes Qwen4-35B-A3B for compatible endpoints.
 
@@ -21,12 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Added Mistral Large 4, Nemotron 3.5 Super VL and Bolt to the open-weight picker.
 - Model monitoring separates downloadable artifacts from hosted names and flags
   documentation indexes that stop matching. Added Mistral and NVIDIA release watches.
-
-- GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
-  prompting guidance. Both routes accept low through max plus Codex's ultra setting and
-  reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability
-  is recorded without registering a Codex route. Examples select 6.2 Sol, earlier model IDs
-  remain usable, and dispatches without a selector keep the operator's configured default.
 
 - The opt-in orchestrator MCP tool `project_control` (`PITWALL_AGENTS_PROJECT_CONTROL=1`) dispatches,
   observes and answers by durable caller key, with per-controller epoch fencing so a lost reply never
