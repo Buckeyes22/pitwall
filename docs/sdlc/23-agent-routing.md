@@ -157,6 +157,11 @@ gains a `failure` member with the kind, source, reset, evidence, whether failove
 the rest that was written. See [run records](../agents/run-records.md) and
 [subscription usage](../agents/usage.md).
 
+The route shim and queue both apply each member's environment before checking its account
+rest. This keeps the login directory and state root consistent with dispatch
+(`src/pitwall/agents/profiles_resolve.py:group_member_context`,
+`src/pitwall/agents/queue_runner.py:_first_free_member`).
+
 | Class | Ladder of rest lengths when no reset is reported |
 | --- | --- |
 | `quota` | 15 minutes |

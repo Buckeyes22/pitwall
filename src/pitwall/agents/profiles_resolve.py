@@ -636,6 +636,21 @@ def _attempt_result(env: Mapping[str, str], dispatch_id: str) -> dict[str, Any] 
     return value if isinstance(value, dict) else None
 
 
+def group_member_context(
+    resolved: ResolvedProfile, env: Mapping[str, str], home: Path
+) -> tuple[dict[str, str], str]:
+    """Compute rest identity with the same login directory used by the dispatch."""
+    child_env = {**env, **resolved.env_updates}
+    subject = rests.subject_for(
+        harness=resolved.harness,
+        model=resolved.model,
+        endpoint=rests.endpoint_name(resolved),
+        env=child_env,
+        home=Path(child_env["HOME"]).expanduser() if "HOME" in child_env else home,
+    )
+    return child_env, subject
+
+
 def _dispatch_group(
     name: str,
     members: list[str],
@@ -679,14 +694,8 @@ def _dispatch_group(
             skipped.append({"route": member, "reason": "unavailable", "kind": None, "until": None})
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
             continue
-        subject = rests.subject_for(
-            harness=resolved.harness,
-            model=resolved.model,
-            endpoint=rests.endpoint_name(resolved),
-            env=env,
-            home=home,
-        )
-        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        child_env, subject = group_member_context(resolved, env, home)
+        rest = rests.active_rest(child_env, subject, now=datetime.now(UTC))
         if rest is not None:
             skipped.append(
                 {
@@ -702,8 +711,6 @@ def _dispatch_group(
             )
             continue
         dispatch_id = str(uuid.uuid4())
-        child_env = dict(env)
-        child_env.update(resolved.env_updates)
         child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
         child_env["PITWALL_AGENTS_GROUP_CONTEXT"] = json.dumps(
             {
@@ -719,7 +726,7 @@ def _dispatch_group(
             file=sys.stderr,
         )
         code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
-        result = _attempt_result(env, dispatch_id)
+        result = _attempt_result(child_env, dispatch_id)
         if result is None:
             return code
         failure = result.get("failure")

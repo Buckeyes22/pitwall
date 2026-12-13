@@ -329,3 +329,42 @@ def test_group_name_refused_by_resolve_profile(sandbox: ShimSandbox) -> None:
             caller_args=(),
         )
     assert "route group" in str(refusal.value)
+
+
+def test_group_skips_only_the_resting_login(sandbox: ShimSandbox) -> None:
+    data = routes()
+    data["models"] = {
+        name: {
+            "model": "gpt-6.2-sol",
+            "harness": "codex",
+            "env": {"CODEX_HOME": str(sandbox.root / name)},
+        }
+        for name in ("a", "b")
+    }
+    sandbox.write_routes(data)
+    sandbox.install_harness("codex")
+    env = sandbox.environment()
+    subject = rests.subject_for(
+        harness="codex",
+        model="gpt-6.2-sol",
+        endpoint=None,
+        env={**env, "CODEX_HOME": str(sandbox.root / "a")},
+        home=sandbox.home,
+    )
+    now = datetime.now(UTC)
+    rests.record_failure(
+        env,
+        subject,
+        Failure("quota", now + timedelta(hours=1), "usage limit"),
+        now=now,
+        dispatch_id=str(uuid.uuid4()),
+        harness="codex",
+        route="a",
+    )
+
+    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+    group = result_document(single_run(sandbox))["group"]
+    assert group["member"] == "b"
+    assert group["skipped"][0]["route"] == "a"

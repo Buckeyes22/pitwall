@@ -457,3 +457,28 @@ def test_live_attempt_keeps_the_definition_it_was_dispatched_with(
     assert saved["state"] == state
     assert saved["route"] == GROUP
     assert "parkReason" not in saved
+
+
+def test_failover_uses_each_members_login_directory(fixture: QueueFixture) -> None:
+    models = {
+        name: {
+            "model": "gpt-6.2-sol",
+            "harness": "codex",
+            "env": {"CODEX_HOME": str(fixture.root / name)},
+        }
+        for name in ("a", "b")
+    }
+    configure(fixture, models, {"g": {"members": ["a", "b"]}})
+    fixture.store.add([queue_task(title="grouped", mode="read", route=GROUP)])
+    subject = rests.subject_for(
+        harness="codex",
+        model="gpt-6.2-sol",
+        endpoint=None,
+        env={**fixture.env, "CODEX_HOME": str(fixture.root / "a")},
+        home=Path(fixture.env["HOME"]),
+    )
+
+    result, runner = run(fixture, [limited("quota", subject=subject), success()])
+
+    assert result["tasks"]["T-001"]["state"] == "succeeded", result
+    assert [call["route"]["name"] for call in runner.calls] == ["a", "b"]

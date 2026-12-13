@@ -34,7 +34,7 @@ from .gates import NoGatesConfigured
 from .landing import BaseHealth, upstream_position
 from .merge import ensure_integration, integration_branch_name
 from .profiles import ProfilesError, load_profiles
-from .profiles_resolve import resolve_profile
+from .profiles_resolve import group_member_context, resolve_profile
 from .queue_events import emit_queue_event
 from .queue_store import QUEUE_STATES, QueueError, QueueStore, queue_directory
 from .registry import RegistryError, load_registry
@@ -427,16 +427,6 @@ def _group_members(name: str, routes: Mapping[str, Any]) -> list[str] | None:
     return [str(member) for member in members]
 
 
-def _member_subject(resolved: Any, *, env: Mapping[str, str], home: Path) -> str:
-    return rests.subject_for(
-        harness=resolved.harness,
-        model=resolved.model,
-        endpoint=rests.endpoint_name(resolved),
-        env=env,
-        home=home,
-    )
-
-
 def _first_free_member(
     members: list[str],
     *,
@@ -464,10 +454,10 @@ def _first_free_member(
             )
         except _GROUP_MEMBER_ERRORS:
             continue
-        subject = _member_subject(resolved, env=env, home=home)
+        child_env, subject = group_member_context(resolved, env, home)
         if subject in exclude_subjects:
             continue
-        if not ignore_rests and rests.active_rest(env, subject, now=now) is not None:
+        if not ignore_rests and rests.active_rest(child_env, subject, now=now) is not None:
             continue
         concrete: dict[str, Any] = {
             "name": member,

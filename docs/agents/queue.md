@@ -125,7 +125,9 @@ that resolves and is not resting, and writes that member's named route
 (`name`, `provider`, `model`, and `effort` when the member sets one) into the
 definition. The resting check uses the same member subjects that dispatch
 records, so a member that just failed a quota, rate or credit attempt is skipped
-for its rest.
+for its rest. The queue applies each profile's `CODEX_HOME` or `CLAUDE_CONFIG_DIR`
+override before checking rests. Separate logins can take over for each other
+even when they run the same model.
 
 When an attempt fails with a quota, rate or credit failure whose
 `failoverSafe` flag is true and another member is free, the task goes back to
