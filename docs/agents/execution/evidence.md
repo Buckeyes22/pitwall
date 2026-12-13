@@ -252,3 +252,22 @@ after disambiguating a TOML loop variable (278ffb8c). R12 covers gate recovery.
 proof, landing recovery, scheduler delivery functions and focused tests.
 Reproduce moved or dirty evidence versus clean recovery. Run gate,
 scheduler delivery, crash and landing pytest. Stop at [R12](scope.md#r12).
+
+### E10 results
+
+Gemini dba87961 integrated as b4223d02, queue wiring e04fde16. Worker
+pytest on group_result, route_groups, group_record and cooldown_evidence
+passed 110. Integration pytest on group_result, queue_route_groups and
+route_groups passed 61, including real queue selection and refusal after
+replacement. Direct groups preserve ordered skips. Queue summaries bind
+retained attempts and cannot reconstruct historical skips. Unsupported
+managed and workflow direct group resolution still refuses. Ruff passed.
+
+## E11 · R11
+
+2026-12-13 · From e04fde16 on feat/routing-reliability. Integrator owns
+run inspection, wrapper completion, managed replies, board and workflow
+consumers. Gemini on fix/r1-hosts owns the Claude, Codex and Copilot
+enforcement matrix, host checks and guide. Exercise missing sentinel,
+stale verification, stops and healthy answers in surface, hook and managed
+pytest suites. Stop at [R11](scope.md#r11) plus R24 host controls.
