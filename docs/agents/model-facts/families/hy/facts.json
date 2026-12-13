@@ -3,17 +3,316 @@
   "unit": "families/hy",
   "promptReference": "prompting/tencent-hy-prompting-reference.md",
   "models": {
-    "hy3": {
+    "hy4": {
       "status": "current",
-      "displayName": "Hy3",
-      "artifact": "tencent/Hy3",
+      "displayName": "Hy4",
+      "artifact": "tencent/Hy4",
       "routes": [
         {
           "harness": "opencode",
           "host": "opencode-go",
-          "model": "opencode-go/hy3"
+          "model": "opencode-go/hy4"
         }
       ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "config.json max_position_embeddings"
+            },
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 row, context window"
+            }
+          ]
+        },
+        "maxInput": {
+          "value": 983040,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 row, max input"
+            }
+          ],
+          "note": "The table states 960k; recorded as 983040 tokens, as for Hy4 preview."
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 row, max output"
+            }
+          ],
+          "note": "The table states 64k; recorded as 65536 tokens."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "README.md, Model Introduction (text, image, and video understanding)"
+            },
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 row, capabilities (图片理解)",
+              "disagrees": true,
+              "states": [
+                "text",
+                "image"
+              ]
+            }
+          ],
+          "note": "The released model reads video as well; TokenHub lists image understanding only for its hosted Hy4."
+        },
+        "effortValues": {
+          "value": [
+            "no_think",
+            "high"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "chat_template.jinja line 40 (accepted list)"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "chat_template.jinja line 39 (default)"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "error"
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "chat_template.jinja lines 40-45 (raise_exception)"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 0.9,
+            "top_p": 1,
+            "top_k": -1
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "generation_config.json, temperature, top_p, top_k"
+            }
+          ]
+        },
+        "revision": {
+          "value": "d5189e504c89ca3bcf58a2d1b58e5a9f2ecdbe3d",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 774434002142,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "tencent-hy-license",
+            "url": "https://huggingface.co/tencent/Hy4/blob/main/LICENSE"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "record.json cardData"
+            }
+          ]
+        }
+      }
+    },
+    "hy4-flash": {
+      "status": "current",
+      "displayName": "Hy4 flash",
+      "artifact": "tencent/Hy4-flash",
+      "routes": [
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/hy4-flash"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "config.json max_position_embeddings"
+            },
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 flash row, context window"
+            }
+          ]
+        },
+        "maxInput": {
+          "value": 983040,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 flash row, max input"
+            }
+          ],
+          "note": "The table states 960k; recorded as 983040 tokens, as for Hy4 preview."
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 flash row, max output"
+            }
+          ],
+          "note": "The table states 64k; recorded as 65536 tokens."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "README.md, Model Introduction (text and image inputs)"
+            },
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 flash row, capabilities (图片理解)"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "no_think",
+            "high"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "chat_template.jinja line 40 (accepted list)"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "chat_template.jinja line 39 (default)"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "error"
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "chat_template.jinja lines 40-45 (raise_exception)"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 0.9,
+            "top_p": 1,
+            "top_k": -1
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "generation_config.json, temperature, top_p, top_k"
+            }
+          ]
+        },
+        "revision": {
+          "value": "1e3e4005da28b6ef7f53c1298b09c8e00bfc659e",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 220251201958,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "tencent-hy-license",
+            "url": "https://huggingface.co/tencent/Hy4-flash/blob/main/LICENSE"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-hy4-flash",
+              "locator": "record.json cardData"
+            }
+          ]
+        }
+      }
+    },
+    "hy3": {
+      "status": "current",
+      "displayName": "Hy3",
+      "artifact": "tencent/Hy3",
+      "routes": [],
       "facts": {
         "contextWindow": {
           "value": 262144,
@@ -131,16 +430,10 @@
       }
     },
     "hy4-preview": {
-      "status": "current",
+      "status": "retired",
       "displayName": "Hy4 preview",
       "artifact": "tencent/Hy4-preview",
-      "routes": [
-        {
-          "harness": "opencode",
-          "host": "opencode-go",
-          "model": "opencode-go/hy4-preview"
-        }
-      ],
+      "routes": [],
       "facts": {
         "contextWindow": {
           "value": 1048576,
@@ -253,6 +546,26 @@
               "locator": "record.json cardData"
             }
           ]
+        },
+        "retires": {
+          "value": "2026-12-07",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "tokenhub-models",
+              "locator": "Language models table, Hy4 preview row (2026-12-07下线)"
+            }
+          ]
+        },
+        "successor": {
+          "value": "hy4",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-hy4",
+              "locator": "README.md, Key Improvements (compared with Hy4 preview)"
+            }
+          ]
         }
       }
     }
@@ -272,6 +585,70 @@
         "ledger"
       ],
       "reviewedAt": "2026-09-28"
+    },
+    {
+      "id": "hy4-effort-two-modes",
+      "text": "Hy4 and Hy4 flash take reasoning_effort high (the default, thinking on) or no_think; any other value makes the chat template raise an error.",
+      "applies": [
+        "hy4",
+        "hy4-flash"
+      ],
+      "class": "artifact",
+      "source": "hf-hy4",
+      "locator": "chat_template.jinja lines 38-45",
+      "surfaces": [
+        "card",
+        "reference"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "hy4-preserved-thinking-tools",
+      "text": "The Hy4 chat template keeps earlier reasoning only when tools are present, unless preserved_thinking is set; send reasoning back in tool loops.",
+      "applies": [
+        "hy4",
+        "hy4-flash"
+      ],
+      "class": "artifact",
+      "source": "hf-hy4",
+      "locator": "chat_template.jinja lines 30-36",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "hy4-flash-everyday",
+      "text": "Tencent positions Hy4 flash for everyday work such as search, documents, slides and simple front ends, and Hy4 for long-horizon software engineering.",
+      "applies": [
+        "hy4-flash",
+        "hy4"
+      ],
+      "class": "artifact",
+      "source": "hf-hy4-flash",
+      "locator": "README.md, Task Performance and Cost",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "hy4-preview-retiring",
+      "text": "Tencent retired Hy4 preview on TokenHub on December 7, 2026. Migrate hosted work to Hy4.",
+      "applies": [
+        "hy4",
+        "hy4-preview"
+      ],
+      "class": "host",
+      "source": "tokenhub-models",
+      "locator": "Language models table, Hy4 preview row",
+      "surfaces": [
+        "card",
+        "reference"
+      ],
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

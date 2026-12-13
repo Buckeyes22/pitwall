@@ -33,10 +33,10 @@
       "pageType": "guidance",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:5affe86003ac3319c4057d6acd385c3551385b17cdba81bd676a83a546b77269",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:5affe86003ac3319c4057d6acd385c3551385b17cdba81bd676a83a546b77269",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:83b4dabed8f2148639e7bfd5a9d0432709db5a936bd8ff7a39e3408eab93460e",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:83b4dabed8f2148639e7bfd5a9d0432709db5a936bd8ff7a39e3408eab93460e",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "longcat-change-log",
@@ -49,6 +49,19 @@
       "observedAt": "2026-09-28",
       "reviewedHash": "sha256:f068eb5ca70d5700d74755d40b3e4493d6ac8efe402456124b713e642c78a8b9",
       "reviewedAt": "2026-09-28"
+    },
+    {
+      "id": "hf-longcat-2.5",
+      "url": "https://huggingface.co/meituan-longcat/LongCat-2.5",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "meituan-longcat/LongCat-2.5",
+      "observedHash": "revision:60032d966e6369b822f0e61d2eff01368d38b111",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:60032d966e6369b822f0e61d2eff01368d38b111",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "hf-longcat-2.0",
@@ -84,7 +97,11 @@
       "ignore": [
         ".*-(FP8|INT8)"
       ],
-      "seen": []
+      "seen": [
+        "LongCat-2.0",
+        "LongCat-2.5",
+        "LongCat-2.5-W4A4"
+      ]
     }
   ]
 }

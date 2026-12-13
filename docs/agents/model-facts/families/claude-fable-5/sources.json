@@ -21,10 +21,10 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:b1e19946cd2519c76463fadfb2d5d3ff84ec0e74c199e10d8e431f7fd8db63bc",
-      "observedAt": "2026-10-07",
-      "reviewedHash": "sha256:b1e19946cd2519c76463fadfb2d5d3ff84ec0e74c199e10d8e431f7fd8db63bc",
-      "reviewedAt": "2026-10-07"
+      "observedHash": "sha256:9ed9f5e001cc50dedc40a21eef493de158c7b024f15652963761ba73249ecffb",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:9ed9f5e001cc50dedc40a21eef493de158c7b024f15652963761ba73249ecffb",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "anthropic-fable-5-prompting",
@@ -36,18 +36,6 @@
       "observedHash": "sha256:0487e942e489fffab11d413caa1b9795ac13463a213df77e545d833fea653bf9",
       "observedAt": "2026-10-07",
       "reviewedHash": "sha256:0487e942e489fffab11d413caa1b9795ac13463a213df77e545d833fea653bf9",
-      "reviewedAt": "2026-10-07"
-    },
-    {
-      "id": "anthropic-fable-5-migration",
-      "url": "https://platform.claude.com/docs/en/models/fable-5/migration-guide.md",
-      "kind": "vendor",
-      "pageType": "changes",
-      "fetch": "http",
-      "format": "markdown",
-      "observedHash": "sha256:a433b060d2fc1846c7c6f11f6d7320150b66b08032aa1342ad278adef422db0b",
-      "observedAt": "2026-10-07",
-      "reviewedHash": "sha256:a433b060d2fc1846c7c6f11f6d7320150b66b08032aa1342ad278adef422db0b",
       "reviewedAt": "2026-10-07"
     },
     {
@@ -69,10 +57,10 @@
       "pageType": "harness",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:97564dd12585dd2a63da10f08f828861426e8175db00b3aa68ea46838d402f82",
-      "observedAt": "2026-10-07",
-      "reviewedHash": "sha256:97564dd12585dd2a63da10f08f828861426e8175db00b3aa68ea46838d402f82",
-      "reviewedAt": "2026-10-07"
+      "observedHash": "sha256:2d0e04f86d8b4a1932494e61e26b1b4ef4307c55fe14508c753b4140cbc8aa12",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:2d0e04f86d8b4a1932494e61e26b1b4ef4307c55fe14508c753b4140cbc8aa12",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "anthropic-fable-5-1",
@@ -99,30 +87,6 @@
       "reviewedAt": "2026-10-07"
     },
     {
-      "id": "anthropic-fable-5-1-whats-new",
-      "url": "https://platform.claude.com/docs/en/models/fable-5-1/whats-new-fable-5-1.md",
-      "kind": "vendor",
-      "pageType": "changes",
-      "fetch": "http",
-      "format": "markdown",
-      "observedHash": "sha256:30472af79f9ed359079fc13e596dd86c37a78043c00dc7b0b4f1aed6735b569c",
-      "observedAt": "2026-10-07",
-      "reviewedHash": "sha256:30472af79f9ed359079fc13e596dd86c37a78043c00dc7b0b4f1aed6735b569c",
-      "reviewedAt": "2026-10-07"
-    },
-    {
-      "id": "anthropic-fable-5-1-migration",
-      "url": "https://platform.claude.com/docs/en/models/fable-5-1/migration-guide.md",
-      "kind": "vendor",
-      "pageType": "changes",
-      "fetch": "http",
-      "format": "markdown",
-      "observedHash": "sha256:542f13c8680e85d646a7553f17320e7c1aede28fcd5e59d31093b1a60f6b6cb8",
-      "observedAt": "2026-10-07",
-      "reviewedHash": "sha256:542f13c8680e85d646a7553f17320e7c1aede28fcd5e59d31093b1a60f6b6cb8",
-      "reviewedAt": "2026-10-07"
-    },
-    {
       "id": "anthropic-mythos-5-1",
       "url": "https://platform.claude.com/docs/en/models/mythos-5-1/overview.md",
       "kind": "vendor",
@@ -133,6 +97,66 @@
       "observedAt": "2026-10-07",
       "reviewedHash": "sha256:02ac6af64537b3db27f6520c15e748d8af66f6b36bc1c3bef2a0d9f6a3161c8a",
       "reviewedAt": "2026-10-07"
+    },
+    {
+      "id": "anthropic-fable-5-2",
+      "url": "https://platform.claude.com/docs/en/models/fable-5-2/overview.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:4786688504a7c7ca7b8af108954734b5cabc09d3f4fb10234b82f199068502b8",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:4786688504a7c7ca7b8af108954734b5cabc09d3f4fb10234b82f199068502b8",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "anthropic-fable-5-2-whats-new",
+      "url": "https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2.md",
+      "kind": "vendor",
+      "pageType": "changes",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:5e40f24971d7d5dc7efb81147c17b5b23ac23f7693d1d2b3c613319f7a10bfc8",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:5e40f24971d7d5dc7efb81147c17b5b23ac23f7693d1d2b3c613319f7a10bfc8",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "anthropic-fable-5-2-migration",
+      "url": "https://platform.claude.com/docs/en/models/fable-5-2/migration-guide.md",
+      "kind": "vendor",
+      "pageType": "changes",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:d8bae957b9769f03d0dccb6c0eb2c5241478dd6d508762621297f4046f1e8cdd",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:d8bae957b9769f03d0dccb6c0eb2c5241478dd6d508762621297f4046f1e8cdd",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "anthropic-fable-5-2-prompting",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md",
+      "kind": "vendor",
+      "pageType": "guidance",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:e4f780c044284a323962cfd6c006ef5c1bb035b5dc9818af234f6af943310f2a",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:e4f780c044284a323962cfd6c006ef5c1bb035b5dc9818af234f6af943310f2a",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "anthropic-mythos-5-2",
+      "url": "https://platform.claude.com/docs/en/models/mythos-5-2/overview.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:29e8a6e9579767c9ebe2a83113076b14ca9371a580304da40c522dad1e615b89",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:29e8a6e9579767c9ebe2a83113076b14ca9371a580304da40c522dad1e615b89",
+      "reviewedAt": "2026-12-13"
     }
   ],
   "notPublished": [],
@@ -146,8 +170,10 @@
       "seen": [
         "fable-5",
         "fable-5-1",
+        "fable-5-2",
         "mythos-5",
-        "mythos-5-1"
+        "mythos-5-1",
+        "mythos-5-2"
       ]
     }
   ]

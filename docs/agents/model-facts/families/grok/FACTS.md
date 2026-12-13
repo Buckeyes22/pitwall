@@ -9,7 +9,6 @@
 | `grok-4.7` | grok | direct | `grok-4.7` | 500,000 tokens | low, medium, high, xhigh (default high), cannot be disabled |  |  |
 | `grok-4.7` | opencode | opencode-go | `opencode-go/grok-4.7` | 500,000 tokens | low, medium, high, xhigh (default high), cannot be disabled |  |  |
 | `grok-4.5` | grok | direct | `grok-4.5` | 500,000 tokens | low, medium, high (default high), cannot be disabled |  |  |
-| `grok-4.6` | opencode | opencode-go | `opencode-go/grok-4.6` |  | low, medium, high, xhigh (default high), cannot be disabled |  |  |
 
 ## Statements
 

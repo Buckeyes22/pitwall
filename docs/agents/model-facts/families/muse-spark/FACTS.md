@@ -9,17 +9,30 @@
 | `muse-spark-1.2` | muse | direct | `muse-spark-1.2` | 1,048,576 tokens | minimal, low, medium, high, xhigh |  |  |
 | `muse-spark-1.3` | muse | direct | `muse-spark-1.3` | 1,048,576 tokens | minimal, low, medium, high, xhigh |  |  |
 | `muse-spark-1.3` | opencode | opencode-go | `opencode-go/muse-spark-1.3-contributor` | 1,048,576 tokens | minimal, low, medium, high, xhigh |  |  |
+| `muse-ember-1.1` | muse | direct | `muse-ember-1.1` | 1,048,576 tokens, output 524,288 | minimal, low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `muse-ember-1.1` | opencode | opencode-go | `opencode-go/muse-ember-1.1-free` | 1,048,576 tokens, output 270,000 | minimal, low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `muse-ember-1.0` | muse | direct | `muse-ember-1.0` | 1,048,576 tokens, output 524,288 | minimal, low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `muse-spark-open-816b-a42b` | `meta-models/Muse-Spark-Open-816B-A42B` | 1,048,576 tokens | low, medium, high, xhigh (default xhigh) |
 
 ## Statements
 
 - Stated by vendor (meta-reasoning, How it works, effort table, none row): Never send reasoning effort none to Muse Spark; the API answers HTTP 400. Use low for direct-answer work.
-- Stated by vendor (meta-reasoning, How it works, Max reasoning note): The max effort exists only on Standard-tier muse-spark-1.3; Contributor variants do not offer it, so cap those at xhigh.
+- Stated by vendor (meta-reasoning, Effort table, max row): Model API accepts max on Spark 1.3 Standard. Use up to xhigh on muse-spark-1.3-contributor.
 - Stated by vendor (meta-reasoning, Log probabilities): Leave logprobs off; Muse Spark is a reasoning model and a request that asks for log probabilities fails with HTTP 400.
 - Stated by vendor (meta-models, Muse Spark, note on audio after the versions list): For audio input prefer muse-spark-1.2; audio handling in 1.3 is not fully supported and answer quality may drop.
 - Stated by vendor (meta-models, Muse Spark availability, Standard and Contributor mode paragraph): Contributor-tier routes are cheaper because the vendor may train on prompts and completions; keep sensitive material off them.
 - Stated by harness (muse-code-changelog, 1.4.0, Changed, reminders line 64): Muse Code turns on its todo, memory, and goal reminders only for 1.2 and 1.3 sessions below max effort.
 - Stated by harness (muse-code-configuration, Set reasoning effort, Premium reasoning levels note): Muse Code's ultra effort is a client-side level that maps to the provider's highest supported tier and may delegate more; where the provider lacks it, the request runs at xhigh. none is rejected.
 - Stated by harness (muse-code-configuration, Select a model; Set reasoning effort, Premium reasoning levels note): Muse Code defaults to muse-spark-1.2; pass --model muse-spark-1.3 to reach the current model. Its max effort works on both tiers there.
+- Stated by vendor (muse-ember, Build with Muse Ember and Availability): Use Ember 1.1 for bounded subagent tasks, tool calls and routing. Both Ember versions use Standard mode on Model API and are available through Muse Code.
+- Shown by artifact (hf-muse-spark-open-816b-a42b, README.md, Recommended inference parameters): For Spark Open use high or xhigh for coding, temperature 1.0 and top_p 1.0. Disable top_k. The default effort is xhigh.
 
 ## Disagreements
 
@@ -38,7 +51,10 @@ None recorded.
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
 | meta-models | vendor | model | 2026-10-13 | <https://dev.meta.ai/docs/models.md> |
-| meta-reasoning | vendor | effort | 2026-10-13 | <https://dev.meta.ai/docs/reasoning.md> |
+| meta-reasoning | vendor | effort | 2026-12-13 | <https://dev.meta.ai/docs/reasoning.md> |
 | meta-coding-agents | vendor | guidance | 2026-10-13 | <https://dev.meta.ai/docs/coding-agents.md> |
 | muse-code-changelog | harness | changes | 2026-10-13 | <https://dev.meta.ai/docs/muse-code/changelog.md> |
-| muse-code-configuration | harness | harness | 2026-10-13 | <https://dev.meta.ai/docs/muse-code/configuration.md> |
+| muse-code-configuration | harness | harness | 2026-12-13 | <https://dev.meta.ai/docs/muse-code/configuration.md> |
+| muse-ember | vendor | model | 2026-12-13 | <https://dev.meta.ai/docs/muse-ember.md> |
+| muse-spark-open | vendor | model | 2026-12-13 | <https://dev.meta.ai/docs/muse-spark-open.md> |
+| hf-muse-spark-open-816b-a42b | artifact | model | 2026-12-13 | <https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B> |

@@ -6,17 +6,36 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
+| `glm-5.4` | opencode | direct | `zai-coding-plan/glm-5.4` | 1,048,576 tokens, output 131,072 | low, high, max (default max), cannot be disabled |  |  |
+| `glm-5.4` | opencode | opencode-go | `opencode-go/glm-5.4` | 1,000,000 tokens, output 131,072 | low, high, max (default max), cannot be disabled |  |  |
 | `glm-5.3` | opencode | direct | `zai-coding-plan/glm-5.3` | 1,048,576 tokens, output 131,072 | low, high, max (default max), cannot be disabled |  |  |
+| `glm-5.3` | opencode | opencode-go | `opencode-go/glm-5.3` | 1,000,000 tokens, output 131,072 | low, high, max (default max), cannot be disabled |  |  |
+| `glm-5.3-flash` | opencode | opencode-go | `opencode-go/glm-5.3-flash` | 1,000,000 tokens, output 131,072 | low, high, max (default max), cannot be disabled |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `glm-5.3` | `zai-org/GLM-5.3` | 1,048,576 tokens, output 131,072 | low, high, max (default max), cannot be disabled |
+| `glm-5.3-flash` | `zai-org/GLM-5.3-Flash` | 1,048,576 tokens, output 131,072 | low, high, max (default max), cannot be disabled |
+| `glm-5.2` | `zai-org/GLM-5.2` | 1,048,576 tokens, output 131,072 | high, max (default max) |
+| `glm-5.1` | `zai-org/GLM-5.1` | 202,752 tokens |  |
 
 ## Statements
 
 - Shown by artifact (hf-glm-5.3, README.md line 55): GLM-5.3 and GLM-5.3-Flash take low, high, or max. Anything else, or nothing, becomes max, the default. Pass low or high explicitly to spend fewer tokens.
 - Shown by artifact (hf-glm-5.3, README.md line 56): The GLM-5.3 chat template keeps earlier reasoning unless told otherwise (clear_thinking defaults to false). For plain chat, pass clear_thinking true.
-- Stated by vendor (zai-glm-5-3, Feature Changes, migration note, line 36): GLM-5.3 always reasons and rejects thinking disabled. Where a caller used to switch thinking off, set reasoning_effort to low instead.
+- Stated by vendor (zai-glm-5-3, Feature Changes, migration note, line 37): GLM-5.3 always reasons and rejects thinking disabled. Where a caller used to switch thinking off, set reasoning_effort to low instead.
 - Shown by artifact (hf-glm-5.2, chat_template.jinja line 2): GLM-5.2 has only high and max. A low request is treated as max, so it does not save tokens.
 - Stated by vendor (zai-thinking-mode, Interleaved thinking, Tip; Preserved thinking, Check): In a tool loop, send each assistant turn back with its reasoning_content unedited and in order. Dropping it lowers quality and cache hits.
-- Stated by vendor (zai-glm-5-3-flash, Model Overview, Recommended Settings, line 57): For GLM-5.3-Flash the vendor suggests temperature 1, top_p 0.95, effort max, clear_thinking false, and tool_stream on for streamed requests.
-- Stated by vendor (zai-glm-5-3-flash, Capability cards, Input Modality): GLM-5.3-Flash accepts images, video, and files as well as text; GLM-5.3, GLM-5.2, and GLM-5.1 take text only.
+- Stated by vendor (zai-glm-5-3-flash, How to Use, Model API, Recommended Settings, line 51): For GLM-5.3-Flash the vendor suggests temperature 1, top_p 0.95, effort max, clear_thinking false, and tool_stream on for streamed requests.
+- Stated by vendor (zai-glm-5-3-flash, Capability cards, Input Modality (GLM-5.3-Flash page; GLM-5.4 page)): GLM-5.4 and GLM-5.3-Flash accept images, video, and files as well as text; GLM-5.3, GLM-5.2, and GLM-5.1 take text only.
+- Stated by vendor (zai-glm-5-4, Key Advancements, limitations paragraph): GLM-5.4 can get stuck in very long thinking loops. The extra reflection usually improves accuracy, so allow generous timeouts and token budgets rather than cutting runs short.
+- Stated by vendor (zai-thinking-mode, Preserved thinking, Tip): From GLM-5.4, preserved thinking is on by default on every endpoint (clear_thinking false), so send earlier reasoning_content back unedited and in order.
+- Stated by vendor (zai-glm-5-4, How to Use, Model API and GLM Coding Plan): GLM-5.4 is available through the Model API and GLM Coding Plan. Use low effort for lighter work. Thinking stays enabled.
+- Stated by vendor (zai-glm-5-3-flash, How to Use, Model API and GLM Coding Plan): Use glm-5.3-flashx on the Model API for higher throughput. Z.ai excludes FlashX from its GLM Coding Plan.
 
 ## Disagreements
 
@@ -34,10 +53,11 @@ None recorded.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| zai-glm-5-3 | vendor | model | 2026-09-28 | <https://docs.z.ai/guides/llm/glm-5.3.md> |
+| zai-glm-5-4 | vendor | model | 2026-12-13 | <https://docs.z.ai/guides/llm/glm-5.4.md> |
+| zai-glm-5-3 | vendor | model | 2026-12-13 | <https://docs.z.ai/guides/llm/glm-5.3.md> |
 | zai-glm-5-2 | vendor | model | 2026-09-28 | <https://docs.z.ai/guides/llm/glm-5.2.md> |
-| zai-glm-5-3-flash | vendor | model | 2026-09-28 | <https://docs.z.ai/guides/vlm/glm-5.3-flash.md> |
-| zai-thinking-mode | vendor | effort | 2026-09-28 | <https://docs.z.ai/guides/capabilities/thinking-mode.md> |
+| zai-glm-5-3-flash | vendor | model | 2026-12-13 | <https://docs.z.ai/guides/vlm/glm-5.3-flash.md> |
+| zai-thinking-mode | vendor | effort | 2026-12-13 | <https://docs.z.ai/guides/capabilities/thinking-mode.md> |
 | zai-coding-best-practice | vendor | guidance | 2026-09-28 | <https://docs.z.ai/devpack/resources/best-practice.md> |
 | zai-migrate | vendor | changes | 2026-09-28 | <https://docs.z.ai/guides/overview/migrate-to-glm-new.md> |
 | zai-release-notes | vendor | changes | 2026-09-28 | <https://docs.z.ai/release-notes/new-released.md> |

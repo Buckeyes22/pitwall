@@ -34,6 +34,46 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual("glm", models["glm-5.3-flash"]["family"])
 
+    def test_qwen4_catalog_matches_released_model(self) -> None:
+        model = self.catalog["models"]["qwen4-35b-a3b"]
+        self.assertEqual("qwen", model["family"])
+        self.assertEqual("Qwen/Qwen4-35B-A3B", model["modelId"])
+        self.assertEqual(model["modelId"], model["hfRepo"])
+        self.assertEqual("Apache-2.0", model["license"])
+        self.assertEqual(1_048_576, model["contextWindow"])
+        self.assertIn("off/low/high/xhigh", model["reasoningControl"])
+        self.assertIn("default high", model["reasoningControl"])
+
+    def test_released_weights_match_their_family_facts(self) -> None:
+        families = {
+            "mistral": ["mistral-large-4", "mistral-small-4"],
+            "nemotron": [
+                "nemotron-3.5-super-vl",
+                "nemotron-3.5-bolt-74b-a9b",
+                "nemotron-3.5-bolt-e4b",
+                "nemotron-3.5-bolt-e2b",
+                "nemotron-3.5-lightning",
+            ],
+            "hy": ["hy4", "hy4-flash"],
+            "muse-spark": ["muse-spark-open-816b-a42b"],
+            "minimax": ["minimax-m3.1-flash"],
+            "kimi": ["kimi-k3.1-pro"],
+            "deepseek": ["deepseek-v4.1-flash-1017"],
+            "longcat": ["longcat-2.5"],
+        }
+        for family, names in families.items():
+            path = ROOT / "docs/agents/model-facts/families" / family / "facts.json"
+            models = json.loads(path.read_text(encoding="utf-8"))["models"]
+            for name in names:
+                with self.subTest(model=name):
+                    entry = self.catalog["models"][name]
+                    self.assertEqual(models[name]["artifact"], entry["hfRepo"])
+                    self.assertEqual(entry["hfRepo"], entry["modelId"])
+                    self.assertEqual(
+                        models[name]["facts"]["contextWindow"]["value"], entry["contextWindow"]
+                    )
+        self.assertNotIn("minimax-m4", self.catalog["models"])
+
     def test_family_references_must_exist(self) -> None:
         self.assertIn("glm", known_family_ids(self.registry))
         data = json.loads(json.dumps(self.catalog))

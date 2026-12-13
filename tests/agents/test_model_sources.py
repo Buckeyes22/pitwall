@@ -459,6 +459,49 @@ class ReviewTests(unittest.TestCase):
 
 
 class WatchTests(unittest.TestCase):
+    def test_changed_index_format_is_reported_even_on_http_success(self) -> None:
+        url = "https://docs.example/llms.txt"
+        watch = {
+            "id": "index",
+            "kind": "index",
+            "url": url,
+            "pattern": r"models/(demo-\d+)",
+            "ignore": [],
+        }
+        tree = UnitTree([], None, [watch])
+        self.addCleanup(tree.close)
+        fetcher = FakeFetcher({url: page("catalog/demo-2")})
+        report = ms.run([tree.unit], root=tree.root, fetcher=fetcher, today=TODAY)
+        self.assertEqual("index", report.unreachable[0]["watch"])
+        with self.assertRaises(ms.FactsError):
+            ms.baseline(tree.unit, root=tree.root, fetcher=fetcher)
+        watch["ignore"] = ["demo-1"]
+        self.assertEqual([], ms.watch_names(watch, lambda _: page("models/demo-1")))
+
+    def test_hub_release_after_an_api_launch_is_still_new(self) -> None:
+        watch = {
+            "id": "weights",
+            "kind": "huggingface-org",
+            "org": "vendor",
+            "pattern": r"Demo-\d+",
+            "ignore": [],
+        }
+        models = {"demo-1": {"facts": {}, "artifact": "vendor/Demo-1"}, "demo-2": {"facts": {}}}
+        tree = UnitTree([], {"models": models}, [watch])
+        self.addCleanup(tree.close)
+        listing = [{"id": "vendor/Demo-1"}, {"id": "vendor/Demo-2"}]
+        fetcher = FakeFetcher(
+            {
+                f"{ms.HUB}/api/models?author=vendor&sort=createdAt&direction=-1&limit=100": page(
+                    json.dumps(listing)
+                )
+            }
+        )
+        report = ms.run([tree.unit], root=tree.root, fetcher=fetcher, today=TODAY)
+        self.assertEqual(["Demo-2"], [item["name"] for item in report.newModels])
+        self.assertEqual(["Demo-2"], ms.baseline(tree.unit, root=tree.root, fetcher=fetcher))
+        self.assertFalse(ms.run([tree.unit], root=tree.root, fetcher=fetcher).newModels)
+
     def test_index_pattern_org_listing_and_ignore(self) -> None:
         facts = {
             "schemaVersion": 1,

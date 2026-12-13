@@ -14,8 +14,9 @@ check the answer, token-usage record, and `SHIM-DONE exit=0` result.
 
 ## Common confusion
 
-M3.1-Flash-Preview is the default route and the only registered MiniMax Code model that supports
-`--effort`. The other registered models reject effort selection. In the default `smart` permission
+M3.1 Flash is the default. M4, M3.1 Flash and the explicit legacy Preview ID support
+`--effort`. M3 and M2.7 reject it. The 0.6.12 client needs the Preview ID.
+Check production Flash and M4 with the pinned 0.8.8 client. In the default `smart` permission
 mode, a declined command can look successful to the CLI; Pitwall recognizes
 `HOST_CAPABILITY_UNAVAILABLE` and records exit `77`. `PITWALL_AGENTS_UNRESTRICTED=1` selects `full`
 permission mode.

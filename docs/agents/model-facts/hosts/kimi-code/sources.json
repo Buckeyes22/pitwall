@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "unit": "hosts/kimi-code",
+  "sources": [
+    {
+      "id": "kimi-code-models",
+      "url": "https://www.kimi.com/code/docs/en/kimi-code/models",
+      "kind": "host",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "html",
+      "observedHash": "sha256:42ead7eab3e99dfa9e7f8982e9d7d023c7898bf89732f3644f64427486f560ca",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:42ead7eab3e99dfa9e7f8982e9d7d023c7898bf89732f3644f64427486f560ca",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "kimi-code-release-notes",
+      "url": "https://www.kimi.com/code/docs/en/kimi-code-cli/changelog.html",
+      "kind": "host",
+      "pageType": "changes",
+      "fetch": "http",
+      "format": "html",
+      "observedHash": "sha256:89a25801abef7780e893ade6c15d8dfcd9d7b09d5da19f916b335b73aeda36bb",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:89a25801abef7780e893ade6c15d8dfcd9d7b09d5da19f916b335b73aeda36bb",
+      "reviewedAt": "2026-12-13"
+    }
+  ],
+  "notPublished": [],
+  "watch": [
+    {
+      "id": "kimi-code-plan",
+      "kind": "index",
+      "url": "https://www.kimi.com/code/docs/en/kimi-code/models",
+      "pattern": "<code[^>]*>(k[0-9][0-9a-z.-]*)</code>",
+      "ignore": [],
+      "seen": [
+        "k3",
+        "k3-256k",
+        "k3.1-pro",
+        "k3.1-pro-highspeed"
+      ]
+    }
+  ]
+}

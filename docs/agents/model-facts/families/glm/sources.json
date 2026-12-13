@@ -3,16 +3,28 @@
   "unit": "families/glm",
   "sources": [
     {
+      "id": "zai-glm-5-4",
+      "url": "https://docs.z.ai/guides/llm/glm-5.4.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:b8279b32aa903df4412c03b0e6268fc9329973e60da906995294f85737518d2f",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:b8279b32aa903df4412c03b0e6268fc9329973e60da906995294f85737518d2f",
+      "reviewedAt": "2026-12-13"
+    },
+    {
       "id": "zai-glm-5-3",
       "url": "https://docs.z.ai/guides/llm/glm-5.3.md",
       "kind": "vendor",
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:8463b31d9c5c0edf4f283b39d0e145a64159636cbd41cceee251f75a1006e20a",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:8463b31d9c5c0edf4f283b39d0e145a64159636cbd41cceee251f75a1006e20a",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:c83e4e4ceca79fd9576fd9eaace68145a34e46ef315669f5c9f8d539cdc43f7f",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:c83e4e4ceca79fd9576fd9eaace68145a34e46ef315669f5c9f8d539cdc43f7f",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "zai-glm-5-2",
@@ -33,10 +45,10 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:6abc795542c1eaa546704754b4dcba2160eadec3bdf715875b07105b90e027e9",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:6abc795542c1eaa546704754b4dcba2160eadec3bdf715875b07105b90e027e9",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:163dade4c2097845b58b74a55b9384a5478dd1ba20b1a7fce16b6df757fddad0",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:163dade4c2097845b58b74a55b9384a5478dd1ba20b1a7fce16b6df757fddad0",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "zai-thinking-mode",
@@ -45,10 +57,10 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:ce29adde77f3936425663cd346879354eccf9c242b00c72b50d08f21c8bca5d8",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:ce29adde77f3936425663cd346879354eccf9c242b00c72b50d08f21c8bca5d8",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:9fe808e9b67621ee40739ff0bb121d3620e34f38c3c2d088792b65967710e4a9",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:9fe808e9b67621ee40739ff0bb121d3620e34f38c3c2d088792b65967710e4a9",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "zai-coding-best-practice",
@@ -147,7 +159,12 @@
       "url": "https://docs.z.ai/llms.txt",
       "pattern": "guides/(?:llm|vlm)/(glm-[0-9][0-9a-z.-]*)\\.md",
       "ignore": [],
-      "seen": []
+      "seen": [
+        "glm-5.2",
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.4"
+      ]
     },
     {
       "id": "zai-org",

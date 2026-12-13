@@ -3,13 +3,19 @@
 | Field | Value |
 |---|---|
 | Vendor | Meituan (LongCat team) |
-| Models in scope | LongCat-2.0 (plus the earlier LongCat-Flash line) |
-| Primary access | Open weights (MIT) on HuggingFace `meituan-longcat`; hosted access via aggregators such as the OpenCode Go subscription (`opencode-go/longcat-2.5-preview-free`, `opencode-go/longcat-2.0`) |
+| Models in scope | LongCat-2.5 and LongCat-2.0 (plus the earlier LongCat-Flash line) |
+| Primary access | Open weights (MIT) on HuggingFace `meituan-longcat`; hosted access via aggregators such as the OpenCode Go subscription (`opencode-go/longcat-2.5`) |
 | Official guidance | **No dedicated prompt-engineering guide.** The model card plus the team's deployment cookbooks are the first-party surface. |
 | Canonical doc host | `huggingface.co/meituan-longcat` |
 | Compiled | September 2026 |
 
 ---
+
+## LongCat-2.5
+
+The [open checkpoint](https://huggingface.co/meituan-longcat/LongCat-2.5) specifies a 524,288-token context. The [hosted API](https://longcat.ai/platform/docs/) advertises a 1M context with up to 256K output tokens. Use the endpoint's actual limits. The chat template defaults to thinking off. For agent work, set `enable_thinking=true` and keep `save_history_reasoning_content=true` to retain reasoning across turns.
+
+The earlier configuration details below cover LongCat-2.0.
 
 ## 1. Official guidance landscape
 
@@ -60,13 +66,13 @@ Flagged explicitly as **not** Meituan-official: with no vendor guide, apply the 
 
 | Situation | Action |
 |---|---|
-| Sampling defaults | None published — validate locally; do not copy other vendors' values |
+| Sampling defaults | 2.5 generation config uses temperature 1.0 and top_p 0.95 |
 | Thinking on/off | `enable_thinking` chat-template kwarg (configure in the harness, not the prompt) |
-| Preserve reasoning | `save_reasoning_content` option; assistant turns carry `reasoning_content` |
+| Preserve reasoning | `save_history_reasoning_content` for 2.5; assistant turns carry `reasoning_content` |
 | Tool arguments | Dicts, not strings — check adapter serialization |
-| Long context | 256K served window |
+| Long context | 2.5 checkpoint 524,288 tokens, hosted API 1M |
 | Self-hosting | SGLang main/nightly only; FP8 weights ~2 TB — B300-class nodes |
-| Subscription route | `opencode-go/longcat-2.5-preview-free` / `opencode-go/longcat-2.0` |
+| Subscription route | `opencode-go/longcat-2.5` |
 
 ---
 

@@ -29,7 +29,10 @@ Each unit has `sources.json`. A unit with recorded facts also has `facts.json` a
 A source is pending when they differ. A page type that the vendor does not publish is recorded in
 `notPublished`, with what was searched and when, so a missing page is never mistaken for a page
 that does not exist. `watch` entries find models a vendor releases; `seen` lists the names
-already acknowledged.
+already acknowledged. If an index returns no matches before filtering, check its link
+format and pattern. The check reports an unreadable watch and refuses to baseline it.
+Hugging Face watches compare the full organization and checkpoint name against known
+artifacts. An API launch and a later publication of the weights are separate events.
 
 Two source options stop false changes. `volatile` lists JSON keys removed before hashing, such as a
 per-request timestamp. `unordered: true` hashes a page with its lines sorted, for sites that render
@@ -42,6 +45,10 @@ public model fields from Codex 0.169.0's local model catalog. It contains no acc
 or credentials. Its manual source records the catalog endpoint and review hash; the snapshot
 distinguishes client defaults, context windows, and `ultra` from API model facts. Refresh it from
 model metadata when reviewing a newer client, rather than inferring CLI support from API limits.
+
+The separate `families/codex/runtime-models-0.177.3.json` snapshot records GPT-6.3 Astra.
+The manual catalog hashes cover the selected JSON files. The manual Astra system card
+hash covers the original PDF bytes.
 
 ## Facts
 
@@ -58,6 +65,9 @@ artifact, then the host for facts about that host, then the vendor, then the har
 `revision`, `parameters`, `license`, `contextWindow`, and `samplingDefaults` can be extracted from
 Hugging Face files without judgement. Every other fact is reviewed. Effort values come from the
 chat template when the model has one.
+
+Family sheets show open checkpoints separately from hosted routes. Each checkpoint row
+uses the artifact's facts. Each route row can override them with the host's own limits.
 
 Skill cards show facts only. A guidance statement marked for the `card` or `reference` surface
 appears in the reference; the card block never renders statements.

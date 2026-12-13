@@ -9,10 +9,10 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:16dcfc3b9baf20edd0fb89cb2e669963ce032fe114d04981814c2bd811c77503",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:16dcfc3b9baf20edd0fb89cb2e669963ce032fe114d04981814c2bd811c77503",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:e75591293ac57cbfe0037f731ff498e892021c8dd1bd8ce1b5a0e91f5526c74a",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:e75591293ac57cbfe0037f731ff498e892021c8dd1bd8ce1b5a0e91f5526c74a",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "minimax-invocation",
@@ -21,10 +21,10 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:3ab006d968aa0c53b0b1ee6fcd54f98df6901ef99dac5e35a5cecc0a0f6fb2c6",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:3ab006d968aa0c53b0b1ee6fcd54f98df6901ef99dac5e35a5cecc0a0f6fb2c6",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:8836219df91520be8cee205291770271c2cbf9aa4aebe772a943ac5c8d57e129",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:8836219df91520be8cee205291770271c2cbf9aa4aebe772a943ac5c8d57e129",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "minimax-anthropic-api",
@@ -33,10 +33,10 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:8ebaa626b1ee2000f9a400b79d61e606245e73c87bd5bc1a9594a7ffc9197a6d",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:8ebaa626b1ee2000f9a400b79d61e606245e73c87bd5bc1a9594a7ffc9197a6d",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:70b0ac53286fbd4837b48fcabed029801c45df784ef56a8d4203462f801d9554",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:70b0ac53286fbd4837b48fcabed029801c45df784ef56a8d4203462f801d9554",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "minimax-m3-tool-use",
@@ -45,10 +45,10 @@
       "pageType": "guidance",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:6ce462ebc56773055a48ee530bd62588b66c0811c5a8c6cfa40259242641d93a",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:6ce462ebc56773055a48ee530bd62588b66c0811c5a8c6cfa40259242641d93a",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:5da4e8f4d69e0599cd0fad300fe2e86206f2e956fefb163c189214e84fb50734",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:5da4e8f4d69e0599cd0fad300fe2e86206f2e956fefb163c189214e84fb50734",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "minimax-release-notes",
@@ -63,6 +63,19 @@
       "reviewedAt": "2026-09-28"
     },
     {
+      "id": "hf-minimax-m3.1-flash",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "MiniMaxAI/MiniMax-M3.1-Flash",
+      "observedHash": "revision:ce7f4df87d2e05262f5775f373dac4772f134041",
+      "observedAt": "2026-11-24",
+      "reviewedHash": "revision:ce7f4df87d2e05262f5775f373dac4772f134041",
+      "reviewedAt": "2026-11-24"
+    },
+    {
       "id": "hf-minimax-m3",
       "url": "https://huggingface.co/MiniMaxAI/MiniMax-M3",
       "kind": "artifact",
@@ -70,10 +83,10 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "MiniMaxAI/MiniMax-M3",
-      "observedHash": "revision:f0e1c1e04d40177e4673a22097036854f536e9c0",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "revision:f0e1c1e04d40177e4673a22097036854f536e9c0",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "revision:8f11016727d9e05be3ca12d45ce8ad88ccb2bafe",
+      "observedAt": "2026-11-24",
+      "reviewedHash": "revision:8f11016727d9e05be3ca12d45ce8ad88ccb2bafe",
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "hf-minimax-m2.7",
@@ -83,10 +96,22 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "MiniMaxAI/MiniMax-M2.7",
-      "observedHash": "revision:d494266a4affc0d2995ba1fa35c8481cbd84294b",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "revision:d494266a4affc0d2995ba1fa35c8481cbd84294b",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "revision:0a6536713b0b03f3be97494e5cf8d22f668a3164",
+      "observedAt": "2026-11-24",
+      "reviewedHash": "revision:0a6536713b0b03f3be97494e5cf8d22f668a3164",
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "minimax-releases",
+      "url": "https://platform.minimax.io/docs/release-notes/models.md",
+      "kind": "vendor",
+      "pageType": "changes",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:64cfc8fdc1be905ff3df4b744eb0f554f17222b12dc9cd1e4a499fdd3222eba5",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:64cfc8fdc1be905ff3df4b744eb0f554f17222b12dc9cd1e4a499fdd3222eba5",
+      "reviewedAt": "2026-12-13"
     }
   ],
   "notPublished": [],
@@ -106,8 +131,19 @@
         "MiniMax-M1-80k-hf",
         "MiniMax-M2",
         "MiniMax-M2.1",
-        "MiniMax-M2.5"
+        "MiniMax-M2.5",
+        "MiniMax-M2.7",
+        "MiniMax-M3",
+        "MiniMax-M3.1-Flash"
       ]
+    },
+    {
+      "id": "minimax-api",
+      "kind": "index",
+      "url": "https://platform.minimax.io/docs/guides/models-intro.md",
+      "pattern": "\\[(MiniMax-M[0-9][0-9A-Za-z.-]*)\\]",
+      "ignore": [],
+      "seen": []
     }
   ]
 }

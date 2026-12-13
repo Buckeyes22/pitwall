@@ -1062,7 +1062,7 @@ def _check_agy_auth_probe(
     argv = [
         binary,
         "--model",
-        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
         "--effort",
         "medium",
         "--add-dir",

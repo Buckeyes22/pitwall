@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Vendor | Zhipu AI — international brand **Z.ai**, domestic platform **bigmodel.cn** |
-| Models in scope | GLM-5.x text series (GLM-5.3, GLM-5.2, GLM-5.1, GLM-5, GLM-5-Turbo, GLM-4.7, GLM-4.6, GLM-4.5), GLM-V vision series, CogView image |
+| Models in scope | GLM-5.4 and GLM-5.3-Flash/FlashX, GLM-5.x text series (GLM-5.3, GLM-5.2, GLM-5.1, GLM-5, GLM-5-Turbo, GLM-4.7, GLM-4.6, GLM-4.5), GLM-V vision series, CogView image |
 | Primary access | Z.ai API / bigmodel.cn API (OpenAI-compatible and Anthropic-compatible), GLM Coding Plan, open weights (MIT / Modified-MIT) |
 | Official guidance | A dedicated prompt-engineering guide exists, but **only on the Chinese platform** (`docs.bigmodel.cn`). The international `docs.z.ai` has no standalone prompt page. |
 | Compiled | June 2026 |
@@ -144,6 +144,12 @@ Flagged explicitly as **not** from Zhipu's official documentation, but widely re
 - Z.ai docs home: https://docs.z.ai/guides/overview/quick-start
 - bigmodel.cn docs home: https://docs.bigmodel.cn/
 - GitHub org (READMEs, cookbook, Skills): https://github.com/zai-org
+
+## GLM-5.4 and GLM-5.3-FlashX
+
+[GLM-5.4](https://docs.z.ai/guides/llm/glm-5.4) accepts text, images, video and files. Use `zai-coding-plan/glm-5.4` or `opencode-go/glm-5.4` with OpenCode. Thinking stays enabled. Try `low` for shorter tasks, and budget extra time for longer reasoning at `max`. Preserve complete assistant turns because [preserved thinking](https://docs.z.ai/guides/capabilities/thinking-mode) defaults on across the 5.4 endpoints.
+
+[GLM-5.3-FlashX](https://docs.z.ai/guides/vlm/glm-5.3-flash) uses the Model API ID `glm-5.3-flashx`. Z.ai lists FlashX separately from the Coding Plan's GLM-5.3-Flash.
 
 ## GLM-5.3 update (release notes and docs read 2026-08-20)
 

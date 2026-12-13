@@ -4,6 +4,118 @@
   "promptReference": "prompting/openai-codex-gpt-prompting-reference.md",
   "runtimeReference": "references/model-prompting.md#openai-gpt-6-through-codex",
   "models": {
+    "gpt-6.3-astra": {
+      "status": "current",
+      "displayName": "GPT-6.3 Astra",
+      "routes": [
+        {
+          "harness": "codex",
+          "model": "gpt-6.3-astra",
+          "register": true,
+          "effortValues": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+          ]
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1050000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Model details"
+            }
+          ]
+        },
+        "maxInput": {
+          "value": 922000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Model details"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 128000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Model details"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "audio"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Model details"
+            }
+          ]
+        },
+        "knowledgeCutoff": {
+          "value": "May 18, 2026",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Model details"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-12-11",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-system-card-6-3-astra",
+              "locator": "Cover date and section 1, Safety Overview, opening release statement"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Fixed reasoning effort choices"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "openai-model-gpt-6-3-astra",
+              "locator": "Fixed reasoning efforts start at low"
+            }
+          ]
+        }
+      }
+    },
     "gpt-6.2-astra": {
       "status": "current",
       "displayName": "GPT-6.2 Astra",
@@ -1672,6 +1784,36 @@
         "ledger"
       ],
       "reviewedAt": "2026-11-17"
+    },
+    {
+      "id": "astra-63-api",
+      "text": "For complex coding, design or research, give GPT-6.3 Astra project conventions and checks to run. In Responses, omit fixed effort when using persistent reasoning.",
+      "applies": [
+        "gpt-6.3-astra"
+      ],
+      "class": "vendor",
+      "source": "openai-model-gpt-6-3-astra",
+      "locator": "Overview and fixed reasoning effort",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "astra-63-codex",
+      "text": "Codex 0.177.3 lists a 272,000-token client window and medium default for GPT-6.3 Astra. It also offers ultra for automatic delegation and persistent for long-running tasks.",
+      "applies": [
+        "gpt-6.3-astra"
+      ],
+      "class": "harness",
+      "source": "codex-runtime-0.177.3",
+      "locator": "runtime-models-0.177.3.json, gpt-6.3-astra",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

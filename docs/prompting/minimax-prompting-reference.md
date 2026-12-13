@@ -1,6 +1,16 @@
 # MiniMax — Prompt Engineering Reference
 
-Provenance: behavioral guidance in this reference was gathered on MiniMax M2.x-era models; current runtime routes MiniMax-M3 — revalidate model-specific behaviors after major MiniMax version bumps.
+### MiniMax M4 and M3.1 Flash
+
+[MiniMax](https://platform.minimax.io/docs/guides/text-generation) supports both production models in its API and MiniMax Code. Select `minimax/MiniMax-M4` or the default `minimax/MiniMax-M3.1-Flash` in Pitwall. For a hosted OpenCode Go connection, use `opencode-go/minimax-m4` or `opencode-go/minimax-m3.1-flash`.
+
+Both require thinking and default to `max`. Use `--effort` with MiniMax Code. The API uses `output_config.effort` on Anthropic Messages, `reasoning_effort` on Chat Completions and `reasoning.effort` on Responses. On Messages keep all assistant blocks intact when returning tool results. Include reasoning in the output budget.
+
+The [Flash checkpoint](https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash) specifies 1,048,576 positions. The API lists 1,000,000 tokens for each model. Confirm the client limit before dispatch. [MiniMax's M4 announcement](https://www.minimax.io/blog/m4) describes weights as forthcoming, so this release records M4 as hosted.
+
+### Earlier MiniMax guidance
+
+The following guidance was compiled for M2.x and M3. Recheck version-specific settings when migrating.
 
 | Field | Value |
 |---|---|

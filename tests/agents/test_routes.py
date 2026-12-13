@@ -163,7 +163,7 @@ class RoutesConfigTests(unittest.TestCase):
             (
                 "config",
                 "model_reasoning_effort",
-                ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"),
+                ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"),
             ),
             profiles.effort_spec(self.registry, "codex"),
         )
@@ -579,8 +579,46 @@ class RouteResolutionTests(unittest.TestCase):
         self.assertEqual(("muse", "muse-spark-1.2"), (muse.harness, muse.model))
         self.assertEqual(("/tmp/p.md", "--model", "muse-spark-1.2"), muse.argv)
 
-    def test_gpt_62_routes_resolve_and_forward_supported_codex_efforts(self) -> None:
-        for model in ("gpt-6.2-astra", "gpt-6.2-sol"):
+    def test_updated_vendor_and_subscription_routes(self) -> None:
+        for slug in ("k3.1-pro", "k3.1-pro-highspeed"):
+            model = f"kimi-code/{slug}"
+            route = self.resolve(model)
+            self.assertEqual(("kimi", model), (route.harness, route.model))
+        for slug in (
+            "glm-5.4",
+            "minimax-m4",
+            "minimax-m3.1-flash",
+            "hy4",
+            "hy4-flash",
+            "longcat-2.5",
+            "qwen4-max",
+            "kimi-k3.1-pro",
+            "muse-ember-1.1-free",
+        ):
+            with self.subTest(slug=slug):
+                model = f"opencode-go/{slug}"
+                route = self.resolve(model)
+                self.assertEqual(("opencode", model), (route.harness, route.model))
+                self.assertEqual((model, "/tmp/p.md"), route.argv)
+        claude = self.registry["harnesses"]["claude"]["models"]
+        self.assertEqual("Claude Fable 5.2", claude["fable"]["displayName"])
+        self.assertFalse(any("mythos" in key for key in claude))
+
+    def test_persistent_is_specific_to_astra_63(self) -> None:
+        def config(model: str) -> dict[str, object]:
+            return {"models": {"long": {"model": model, "effort": "persistent"}}}
+
+        route = self.resolve("long", data=config("gpt-6.3-astra"))
+        self.assertEqual(
+            ("/tmp/p.md", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=persistent"),
+            route.argv,
+        )
+        for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"):
+            with self.subTest(model=model), self.assertRaises(profiles.ProfilesError):
+                self.resolve("long", data=config(model))
+
+    def test_gpt_62_and_63_routes_resolve_and_forward_supported_codex_efforts(self) -> None:
+        for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"):
             with self.subTest(model=model):
                 route = self.resolve(model)
                 self.assertEqual(("codex", model), (route.harness, route.model))
@@ -596,8 +634,8 @@ class RouteResolutionTests(unittest.TestCase):
                         route.argv,
                     )
 
-    def test_gpt_62_rejects_nonreasoning_efforts_without_changing_luna(self) -> None:
-        for model in ("gpt-6.2-astra", "gpt-6.2-sol"):
+    def test_gpt_62_and_63_rejects_nonreasoning_efforts_without_changing_luna(self) -> None:
+        for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"):
             for effort in ("none", "minimal"):
                 with self.subTest(model=model, effort=effort):
                     data = {"models": {"new": {"model": model, "effort": effort}}}
@@ -617,6 +655,10 @@ class RouteResolutionTests(unittest.TestCase):
         gemini = self.resolve("gemini-3.7-flash-high")
         self.assertEqual(("agy", "gemini-3.7-flash-high"), (gemini.harness, gemini.model))
         self.assertEqual(("/tmp/p.md", "--model", "gemini-3.7-flash-high"), gemini.argv)
+        for model in ("qwen4-35b-a3b", "Qwen/Qwen4-35B-A3B"):
+            route = self.resolve(model)
+            self.assertEqual(("qwen", model), (route.harness, route.model))
+            self.assertEqual(("/tmp/p.md", "-m", model), route.argv)
         qwen = self.resolve("qwen3-coder-next")
         self.assertEqual(("qwen", "qwen3-coder-next"), (qwen.harness, qwen.model))
         with self.assertRaisesRegex(UsageError, "belongs to agy"):

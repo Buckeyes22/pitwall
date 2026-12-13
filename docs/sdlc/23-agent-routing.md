@@ -136,6 +136,37 @@ statuses (`pitwall.agents.usage.serve`).
 
 ## Model facts
 
+Codex accepts `gpt-6.3-astra` with low, medium, high, xhigh, max, ultra or persistent
+(`src/pitwall/agents/resources/config/harness-registry.json`). The Codex 0.177.3
+snapshot records a medium default and a 272,000-token client window. The Responses API
+uses a separate persistent reasoning mode. The Qwen route family forwards the served ID
+for Qwen4-35B-A3B. Its picker entry records the native context and template controls
+(`src/pitwall/agents/resources/config/model-catalog.json`). A deployment can impose
+a smaller context limit.
+
+For unpinned Gemini calls the adapter and explicit doctor probe select Hydrogen
+(`src/pitwall/agents/harnesses/agy.py`, `src/pitwall/agents/doctor.py`).
+Antigravity defaults to medium. Profiles and workflows allow `xhigh` on Neon and
+Hydrogen, with Carbon capped at high. Literal caller flags stay under CLI control
+(`src/pitwall/agents/resources/config/harness-registry.json`,
+`src/pitwall/agents/discovery.py`). Keep Argon selectors for saved profiles.
+Google's December 15 API redirect is independent of Antigravity entitlement.
+
+The registry records Fable 5.2 under the existing Claude alias, Kimi Code's K3.1
+plan IDs and Muse Ember as explicit models. Restricted Mythos has no ordinary route
+(`src/pitwall/agents/resources/config/harness-registry.json`).
+The Mistral and NVIDIA Nemotron picker entries require a configured endpoint
+(`src/pitwall/agents/resources/config/model-catalog.json`).
+
+A documentation index with zero raw matches is reported as an unreadable watch.
+Hugging Face discovery compares organization-qualified repositories so an earlier
+API listing cannot hide a subsequent weight release. The same check applies to
+baseline acknowledgements (`tools/agents/model_sources.py`).
+
+Family sheets separate endpoint routes from open checkpoints. A checkpoint can have
+a different window from the hosted model, or no registered route at all
+(`tools/agents/sync_model_facts.py`).
+
 The Codex facts register GPT-6.2 Astra/Sol and GPT-6.1 Terra. Model-level API efforts and
 route-level Codex efforts are separate: 6.2 routes accept `low` through `max` plus the
 client's `ultra` delegation setting, and reject `none`/`minimal`. Terra's API supports `none`,
@@ -241,8 +272,9 @@ bound to the hermetic registry and journey tests (`release_acceptance/surface-te
 
 `pitwall.agents.harnesses.mcode:MCodeAdapter` dispatches to MiniMax Code with one explicitly
 registered `minimax/...` model, stdin prompt delivery, the prepared workspace, and `smart` or
-`full` permission mode. JSON output records the answer and token usage. M3.1-Flash-Preview is the
-default and the only registered route with effort selection. A smart-mode
+`full` permission mode. JSON output records the answer and token usage. Production M3.1 Flash is
+the fallback (`src/pitwall/agents/harnesses/mcode.py`). M4, M3.1 Flash and its
+legacy preview support effort selection. A smart-mode
 `HOST_CAPABILITY_UNAVAILABLE` refusal is reported as exit `77`. User-scope channel registration is
 stored in `~/.minimax/mcp.json` under `mcpServers`. See [MiniMax Code](../agents/mcode.md).
 

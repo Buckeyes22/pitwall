@@ -337,6 +337,42 @@
       "observedAt": "2026-11-17",
       "reviewedHash": "sha256:226c2a6cdb04fc559d6eb4b8148beb6468376456419ecabc149a9d9fcacfabf8",
       "reviewedAt": "2026-11-17"
+    },
+    {
+      "id": "codex-runtime-0.177.3",
+      "url": "https://chatgpt.com/backend-api/codex/models?client_version=0.177.3",
+      "kind": "harness",
+      "pageType": "effort",
+      "fetch": "manual",
+      "format": "json",
+      "observedHash": "sha256:b9bd6b2ae2104dba00067d6753d89337634cb9919b18434b023a82560596c671",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:b9bd6b2ae2104dba00067d6753d89337634cb9919b18434b023a82560596c671",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "openai-system-card-6-3-astra",
+      "url": "https://deploymentsafety.openai.com/gpt-6-3-astra/gpt-6-3-astra.pdf",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "manual",
+      "format": "text",
+      "observedHash": "sha256:42562edbe2cb3a90550ac051fdf20c9e5c63d50d01b350b315efe836b2a42136",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:42562edbe2cb3a90550ac051fdf20c9e5c63d50d01b350b315efe836b2a42136",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "openai-model-gpt-6-3-astra",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:7589e60720ede6414e2bd41992c65ad3dcaffd1eb187bd08d5818e5c9ae832eb",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:7589e60720ede6414e2bd41992c65ad3dcaffd1eb187bd08d5818e5c9ae832eb",
+      "reviewedAt": "2026-12-13"
     }
   ],
   "notPublished": [],

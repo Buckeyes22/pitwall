@@ -64,5 +64,14 @@
     }
   ],
   "notPublished": [],
-  "watch": []
+  "watch": [
+    {
+      "id": "meta-wonder",
+      "kind": "index",
+      "url": "https://dev.meta.ai/docs/models.md",
+      "pattern": "`(muse-wonder-[0-9][0-9.]*)`",
+      "ignore": [],
+      "seen": []
+    }
+  ]
 }

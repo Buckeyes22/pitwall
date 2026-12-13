@@ -5,7 +5,7 @@ This worked example sends the same review prompt to two bundled shims and compar
 Run from the root of a Pitwall source clone, after `pitwall agents install` has written the shims:
 
 ```bash
-~/.claude/scripts/opencode-shim.sh opencode-go/kimi-k3 examples/agents/fan-out-review/review-prompt.md > /tmp/osprep/ex-kimi.out 2>&1
+~/.claude/scripts/opencode-shim.sh opencode-go/kimi-k3.1-pro examples/agents/fan-out-review/review-prompt.md > /tmp/osprep/ex-kimi.out 2>&1
 ~/.claude/scripts/codex-shim.sh examples/agents/fan-out-review/review-prompt.md -c model_reasoning_effort=low > /tmp/osprep/ex-codex.out 2>&1
 ```
 

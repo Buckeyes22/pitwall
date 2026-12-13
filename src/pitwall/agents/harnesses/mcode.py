@@ -13,7 +13,7 @@ from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_do
 
 from .base import HarnessAdapter, ParsedRequest, PreparedCommand
 
-DEFAULT_MODEL = "minimax/MiniMax-M3.1-Flash-Preview"
+DEFAULT_MODEL = "minimax/MiniMax-M3.1-Flash"
 # mcode's own rule for --model (verified: anything else exits 2).
 _MODEL_FORM = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:#[A-Za-z0-9_-]+)?")
 _MODEL_FLAGS = ("-m", "--model")

@@ -3,13 +3,19 @@
 | Field | Value |
 |---|---|
 | Vendor | Tencent (Tencent Hy team / Hunyuan organization) |
-| Models in scope | Hy3, Hy4-preview (plus the earlier Hy3-preview and the Hy-MT translation line) |
-| Primary access | Open weights (Apache-2.0) on HuggingFace `tencent` under the Tencent-Hunyuan org; hosted access via aggregators such as the OpenCode Go subscription (`opencode-go/hy3`, `opencode-go/hy4-preview`) |
+| Models in scope | Hy4, Hy4 flash, Hy3 and Hy4-preview (plus the earlier Hy3-preview and the Hy-MT translation line) |
+| Primary access | Open weights under model-specific licenses and OpenCode Go (`opencode-go/hy4`, `opencode-go/hy4-flash`) |
 | Official guidance | **No dedicated prompt-engineering guide.** The model cards (with quickstart code) are the first-party surface. |
 | Canonical doc hosts | `huggingface.co/tencent`, `github.com/Tencent-Hunyuan`, ModelScope `Tencent-Hunyuan` |
 | Compiled | September 2026 |
 
 ---
+
+## Hy4 and Hy4 flash
+
+[Tencent retired Hy4 preview](https://cloud.tencent.com/document/product/1823/130051) on TokenHub on December 7, 2026. The [Hy4](https://huggingface.co/tencent/Hy4) and [Hy4 flash](https://huggingface.co/tencent/Hy4-flash) checkpoints use the Tencent Hy license. Both have a 1,048,576-token context and recommend temperature 0.9 and top_p 1.0. Their templates accept `high` by default or `no_think` for a direct response. Keep earlier assistant messages intact in tool loops. [OpenCode Go](https://opencode.ai/zen/go/v1/models) labels the two choices `high` and `none`.
+
+The Hy3 and Hy4-preview details below describe those older checkpoints.
 
 ## 1. Official guidance landscape
 
@@ -59,11 +65,11 @@ Flagged explicitly as **not** Tencent-official: apply the shared agentic prompt 
 | Situation | Action |
 |---|---|
 | Default sampling | `temperature=0.9`, `top_p=1.0` (card-recommended) |
-| Thinking dial | `reasoning_effort`: Hy3 `no_think` / `low` / `high` (default `no_think`); Hy4-preview `no_think` / `high` (default `high`); other values error |
+| Thinking dial | `reasoning_effort`: Hy3 `no_think` / `low` / `high` (default `no_think`); Hy4 and Hy4 flash `no_think` / `high` (default `high`); other values error |
 | Tool use | OpenAI tools schema; `hy_v3`/`hy_v4` parsers in serving |
-| Long context | Hy3 256K; Hy4-preview 1M |
+| Long context | Hy3 256K, Hy4 and Hy4 flash 1M |
 | Self-hosting | Hy3 fits 8x H200 (FP8 floor 354 GB); Hy4-preview needs 8x B300-class |
-| Subscription route | `opencode-go/hy3` / `opencode-go/hy4-preview` |
+| Subscription route | `opencode-go/hy4` / `opencode-go/hy4-flash` |
 
 ---
 

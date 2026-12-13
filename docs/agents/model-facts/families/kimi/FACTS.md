@@ -6,18 +6,35 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
-| `kimi-k3` | kimi | direct | `kimi-code/k3` | 1,048,576 tokens | low, high, max (default max), cannot be disabled |  |  |
+| `kimi-k3.1-pro` | kimi | kimi-code | `kimi-code/k3.1-pro` | 1,048,576 tokens, output 1,048,576 | low, high, max (default high), cannot be disabled |  |  |
+| `kimi-k3.1-pro` | opencode | opencode-go | `opencode-go/kimi-k3.1-pro` | 1,048,576 tokens, output 1,048,576 | low, high, max (default max), cannot be disabled |  |  |
+| `kimi-k3` | kimi | kimi-code | `kimi-code/k3` | 1,048,576 tokens | low, high, max (default high), cannot be disabled |  |  |
 | `kimi-k3` | opencode | opencode-go | `opencode-go/kimi-k3` | 1,048,576 tokens | low, high, max (default max), cannot be disabled |  |  |
+| `kimi-k3.1-pro-highspeed` | kimi | kimi-code | `kimi-code/k3.1-pro-highspeed` | 1,048,576 tokens | low, high, max (default high), cannot be disabled |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `kimi-k3.1-pro` | `moonshotai/Kimi-K3.1-Pro` | 1,048,576 tokens, output 1,048,576 | low, high, max (default max), cannot be disabled |
+| `kimi-k3` | `moonshotai/Kimi-K3` | 1,048,576 tokens | low, high, max (default max), cannot be disabled |
+| `kimi-k2.7-code` | `moonshotai/Kimi-K2.7-Code` | 262,144 tokens |  |
+| `kimi-k2.6` | `moonshotai/Kimi-K2.6` | 262,144 tokens |  |
 
 ## Statements
 
-- Stated by vendor (kimi-thinking-models, Frequently Asked Questions, Q1): With Kimi K3, send each assistant message back whole, reasoning_content and tool_calls included. Keeping only the text breaks multi-turn chats and tool loops.
-- Stated by vendor (kimi-k3, Important limits): Kimi K3 fixes temperature, top_p, n and both penalties; leave them out of requests instead of setting them.
+- Stated by vendor (kimi-thinking-models, Frequently Asked Questions, Q1): With Kimi K3.1 Pro and K3, send each assistant message back whole, reasoning_content and tool_calls included. Keeping only the text breaks multi-turn chats and tool loops.
+- Stated by vendor (kimi-parameter-reference, Parameter Comparison table, K3 series column): The K3 series fixes temperature, top_p, n and both penalties; leave them out of requests instead of setting them.
 - Stated by vendor (kimi-k3, FAQ, How do I turn off Kimi K3's chain-of-thought?): Kimi K3 cannot stop thinking. When its reasoning runs too long, lower reasoning_effort to low rather than looking for an off switch.
 - Stated by vendor (kimi-k3-tool-calling, Use tool_choice to force first-turn retrieval): With a large tool inventory, declare one search tool, force it on the first turn with tool_choice required, then inject matching tool definitions on demand.
 - Stated by vendor (kimi-thinking-models, Configure multi-step tool calls): Give Kimi thinking models max_tokens of at least 16000 and stream the reply, so reasoning plus answer is not truncated or timed out.
-- Stated by vendor (kimi-thinking-models, Choose the right thinking model, thinking.type row): Kimi K2.7 Code always thinks and always keeps earlier reasoning: omit the thinking field, since passing disabled returns an error.
-- Stated by vendor (kimi-thinking-models, Control kimi-k2.6 thinking with the thinking parameter): Kimi K2.6 thinks by default. Turn it off with thinking.type disabled, or set thinking.keep to all to carry earlier reasoning across turns.
+- Stated by vendor (kimi-parameter-reference, Parameter Comparison table, kimi-k2.7-code column): Kimi K2.7 Code always thinks and keeps earlier reasoning, so the thinking field changes nothing. It also rejects tool_choice required.
+- Stated by vendor (kimi-parameter-reference, Parameter Comparison table, kimi-k2.6 column; thinking section): Kimi K2.6 thinks by default and drops earlier reasoning unless asked to keep it. Turn thinking off with thinking.type disabled; temperature then becomes 0.6.
+- Stated by vendor (kimi-models, Model table, kimi-k3.1-pro-highspeed row): The direct API uses kimi-k3.1-pro-highspeed for faster generation with K3.1 Pro capabilities.
+- Stated by vendor (kimi-models, Deprecated Models table, kimi-k2.7-code and kimi-k2.6 rows): Kimi K2.7 Code and K2.6 are closed to new accounts and due for deprecation in late December 2026. Move work to the K3 series, dropping thinking and using reasoning_effort.
+- Stated by harness (kimi-code-models, Model Overview, retirement notice, reasoning and availability): Kimi Code retires k3 and k3-256k on December 18, 2026 at 20:00 UTC+8. Choose k3.1-pro or k3.1-pro-highspeed on a qualifying plan and check the local alias. Kimi Code defaults to high effort, while the direct API defaults to max.
 
 ## Disagreements
 
@@ -35,13 +52,17 @@ None recorded.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| kimi-models | vendor | model | 2026-09-28 | <https://platform.kimi.ai/docs/models.md> |
+| kimi-models | vendor | model | 2026-12-13 | <https://platform.kimi.ai/docs/models.md> |
 | kimi-k3 | vendor | model | 2026-09-28 | <https://platform.kimi.ai/docs/guide/kimi-k3-quickstart.md> |
-| kimi-reasoning-effort | vendor | effort | 2026-09-28 | <https://platform.kimi.ai/docs/guide/use-reasoning-effort.md> |
-| kimi-thinking-models | vendor | effort | 2026-09-28 | <https://platform.kimi.ai/docs/guide/use-thinking-models.md> |
+| kimi-k3-1-pro | vendor | model | 2026-12-13 | <https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart.md> |
+| kimi-reasoning-effort | vendor | effort | 2026-12-13 | <https://platform.kimi.ai/docs/guide/use-reasoning-effort.md> |
+| kimi-thinking-models | vendor | effort | 2026-12-13 | <https://platform.kimi.ai/docs/guide/use-thinking-models.md> |
+| kimi-parameter-reference | vendor | effort | 2026-12-13 | <https://platform.kimi.ai/docs/api/models-overview.md> |
 | kimi-k3-tool-calling | vendor | guidance | 2026-09-28 | <https://platform.kimi.ai/docs/guide/kimi-k3-tool-calling-best-practice.md> |
 | kimi-prompt-best-practice | vendor | guidance | 2026-09-28 | <https://platform.kimi.ai/docs/guide/prompt-best-practice.md> |
 | kimi-changelog | vendor | changes | 2026-09-28 | <https://platform.kimi.ai/docs/platform-changelog.md> |
 | hf-kimi-k3 | artifact | model | 2026-09-28 | <https://huggingface.co/moonshotai/Kimi-K3> |
 | hf-kimi-k2.7-code | artifact | model | 2026-09-28 | <https://huggingface.co/moonshotai/Kimi-K2.7-Code> |
 | hf-kimi-k2.6 | artifact | model | 2026-09-28 | <https://huggingface.co/moonshotai/Kimi-K2.6> |
+| hf-kimi-k3.1-pro | artifact | model | 2026-12-13 | <https://huggingface.co/moonshotai/Kimi-K3.1-Pro> |
+| kimi-code-models | harness | model | 2026-12-13 | <https://www.kimi.com/code/docs/en/kimi-code/models> |

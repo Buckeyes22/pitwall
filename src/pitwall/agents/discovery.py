@@ -175,7 +175,8 @@ def _agy_reported_models(slugs: list[str], configured: list[str]) -> list[str]:
     reported = set(slugs)
     for model_id in configured:
         if any(
-            slug == model_id or re.fullmatch(re.escape(model_id) + r"-(?:low|medium|high)", slug)
+            slug == model_id
+            or re.fullmatch(re.escape(model_id) + r"-(?:low|medium|high|xhigh)", slug)
             for slug in slugs
         ):
             reported.add(model_id)

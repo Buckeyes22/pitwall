@@ -1054,13 +1054,13 @@ class ProviderAdapterTests(unittest.TestCase):
             UNRESTRICTED_ENV,
             {"workspacePath": "/tmp/worktree"},
         )
-        self.assertEqual("gemini-3.8-flash", request.model)
+        self.assertEqual("gemini-4-hydrogen", request.model)
         self.assertEqual("medium", request.adapter_data["effort"])
         self.assertEqual(
             [
                 "/bin/agy",
                 "--model",
-                "gemini-3.8-flash",
+                "gemini-4-hydrogen",
                 "--effort",
                 "medium",
                 "--add-dir",

@@ -2,17 +2,156 @@
   "schemaVersion": 1,
   "unit": "families/longcat",
   "models": {
-    "longcat-2.0": {
+    "longcat-2.5": {
       "status": "current",
-      "displayName": "LongCat 2.0",
-      "artifact": "meituan-longcat/LongCat-2.0",
+      "displayName": "LongCat-2.5",
+      "artifact": "meituan-longcat/LongCat-2.5",
       "routes": [
         {
           "harness": "opencode",
           "host": "opencode-go",
-          "model": "opencode-go/longcat-2.0"
+          "model": "opencode-go/longcat-2.5"
         }
       ],
+      "facts": {
+        "contextWindow": {
+          "value": 524288,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-longcat-2.5",
+              "locator": "config.json max_position_embeddings"
+            },
+            {
+              "source": "longcat-quick-start",
+              "locator": "Rate Limiting Rules, Single Request Limit, LongCat-2.5 line",
+              "disagrees": true,
+              "states": 1000000
+            }
+          ],
+          "note": "The released config sets 524,288 positions (YaRN factor 120 over 8,192); the vendor advertises 1M for its own API. The artifact value is kept, as for LongCat-2.0."
+        },
+        "maxOutput": {
+          "value": 262144,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-quick-start",
+              "locator": "Rate Limiting Rules, Single Request Limit, LongCat-2.5 line"
+            },
+            {
+              "source": "longcat-faq",
+              "locator": "Request Format & Parameters, Q: What's the maximum token limit?"
+            }
+          ],
+          "note": "The vendor states 256K; recorded as 262144 tokens."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-change-log",
+              "locator": "Version 2026-11-02, LongCat-2.5 Now Available, Native Multimodality"
+            },
+            {
+              "source": "hf-longcat-2.5",
+              "locator": "README.md, thinking mode example with image_url input"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-chat-api",
+              "locator": "Body, thinking parameter"
+            },
+            {
+              "source": "hf-longcat-2.5",
+              "locator": "README.md, thinking mode off (enable_thinking=False)"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-chat-api",
+              "locator": "Body, temperature and top_p rows"
+            }
+          ],
+          "note": "The API fixes temperature at 1.0 with thinking on and 0.7 with it off; the release has no sampling values in generation_config.json."
+        },
+        "samplingLocked": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-chat-api",
+              "locator": "Body, temperature row (other values are overridden)"
+            }
+          ],
+          "note": "Only temperature is overridden; top_p stays adjustable."
+        },
+        "revision": {
+          "value": "60032d966e6369b822f0e61d2eff01368d38b111",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-longcat-2.5",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 1779752648320,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-longcat-2.5",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "MIT",
+            "url": null
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-longcat-2.5",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-11-02",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-change-log",
+              "locator": "Version 2026-11-02, LongCat-2.5 Now Available"
+            }
+          ]
+        }
+      }
+    },
+    "longcat-2.0": {
+      "status": "current",
+      "displayName": "LongCat 2.0",
+      "artifact": "meituan-longcat/LongCat-2.0",
+      "routes": [],
       "facts": {
         "contextWindow": {
           "value": 262144,
@@ -23,8 +162,8 @@
               "locator": "config.json"
             },
             {
-              "source": "longcat-quick-start",
-              "locator": "Rate Limiting Rules, Single Request Limit, LongCat-2.0 line",
+              "source": "longcat-change-log",
+              "locator": "Version 2026-06-30, LongCat-2.0 Release (1M Long Context)",
               "disagrees": true,
               "states": 1000000
             }
@@ -43,7 +182,8 @@
               "source": "longcat-faq",
               "locator": "Request Format & Parameters, Q: What's the maximum token limit?"
             }
-          ]
+          ],
+          "note": "The current vendor pages list only LongCat-2.5; this value is kept as reviewed on 2026-09-28."
         },
         "thinkingCanDisable": {
           "value": true,
@@ -91,19 +231,23 @@
               "locator": "record.json cardData"
             }
           ]
+        },
+        "successor": {
+          "value": "longcat-2.5",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-chat-api",
+              "locator": "Body, model (currently supports LongCat-2.5)"
+            }
+          ]
         }
       }
     },
     "longcat-2.5-preview": {
       "status": "current",
       "displayName": "LongCat 2.5 Preview",
-      "routes": [
-        {
-          "harness": "opencode",
-          "host": "opencode-go",
-          "model": "opencode-go/longcat-2.5-preview-free"
-        }
-      ],
+      "routes": [],
       "facts": {
         "contextWindow": {
           "value": 1000000,
@@ -113,7 +257,8 @@
               "source": "longcat-quick-start",
               "locator": "Rate Limiting Rules, Single Request Limit, LongCat-2.5-Preview line"
             }
-          ]
+          ],
+          "note": "The current vendor pages list only LongCat-2.5 (the release); this value is kept as reviewed on 2026-09-28."
         },
         "maxOutput": {
           "value": 131072,
@@ -131,7 +276,8 @@
               "source": "longcat-faq",
               "locator": "Q: What's the maximum token limit?"
             }
-          ]
+          ],
+          "note": "The current vendor pages list only LongCat-2.5 (the release); this value is kept as reviewed on 2026-09-28."
         },
         "inputModalities": {
           "value": [
@@ -165,6 +311,16 @@
               "locator": "Version: 2026-09-25"
             }
           ]
+        },
+        "successor": {
+          "value": "longcat-2.5",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "longcat-change-log",
+              "locator": "Version 2026-11-02, LongCat-2.5 Now Available"
+            }
+          ]
         }
       }
     }
@@ -182,7 +338,7 @@
       "surfaces": [
         "card"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "longcat-retry-on-429",
@@ -196,7 +352,7 @@
       "surfaces": [
         "card"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "longcat-one-key-both-endpoints",
@@ -210,22 +366,39 @@
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
-      "id": "longcat-25-preview-image-input",
-      "text": "LongCat-2.5-Preview accepts image input as well as text; LongCat-2.0 stays text only. It is a preview, and OpenCode Go serves it under the -free id.",
+      "id": "longcat-25-image-input",
+      "text": "LongCat-2.5 and its preview accept image input as well as text; LongCat-2.0 is text only. The API now serves only LongCat-2.5.",
       "applies": [
-        "*"
+        "longcat-2.5",
+        "longcat-2.5-preview",
+        "longcat-2.0"
       ],
       "class": "vendor",
       "source": "longcat-change-log",
-      "locator": "2026-09-25 LongCat-2.5-Preview Now Available",
+      "locator": "Version 2026-11-02, LongCat-2.5 Now Available; Version 2026-09-25, LongCat-2.5-Preview",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "longcat-25-thinking-off-default-template",
+      "text": "The LongCat-2.5 chat template leaves thinking off unless enable_thinking is true. For agentic work turn it on and keep earlier reasoning_content, as the model card recommends.",
+      "applies": [
+        "longcat-2.5"
+      ],
+      "class": "artifact",
+      "source": "hf-longcat-2.5",
+      "locator": "chat_template.jinja line 2; README.md, thinking modes",
+      "surfaces": [
+        "card",
+        "reference"
+      ],
+      "reviewedAt": "2026-11-24"
     }
   ]
 }

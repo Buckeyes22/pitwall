@@ -7,48 +7,48 @@
       "url": "https://mimo.mi.com/docs/en-US/quick-start/summary/model",
       "kind": "vendor",
       "pageType": "model",
-      "fetch": "manual",
+      "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:b3c166be268895275f44b3a87d630fd5d25fb161fff4911b96355eb3d3ea6504",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:b3c166be268895275f44b3a87d630fd5d25fb161fff4911b96355eb3d3ea6504",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:ed36859280a246d332937c3ae9261510a17b8ac3c2b8cc947bc01d4bb6918306",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:ed36859280a246d332937c3ae9261510a17b8ac3c2b8cc947bc01d4bb6918306",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "mimo-deep-thinking",
       "url": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/deep-thinking",
       "kind": "vendor",
       "pageType": "effort",
-      "fetch": "manual",
+      "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:34474e01aff1d2c17569973f92463f9885314f1d6e977c32872ffabf94560af1",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:34474e01aff1d2c17569973f92463f9885314f1d6e977c32872ffabf94560af1",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:6c712b36e29ddae670f0455ede837ad5c8562d45fe0a0be0c68341276f3ee8db",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:6c712b36e29ddae670f0455ede837ad5c8562d45fe0a0be0c68341276f3ee8db",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "mimo-model-updates",
       "url": "https://mimo.mi.com/docs/en-US/updates/model",
       "kind": "vendor",
       "pageType": "changes",
-      "fetch": "manual",
+      "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:18786da585f2d97fc10bad3ad86a9804b895298141fa11b7bc237ac5f919623d",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:18786da585f2d97fc10bad3ad86a9804b895298141fa11b7bc237ac5f919623d",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:ac344701ff6c74925948e243e02d6873100d45bbce52977edf2ae97d1818bd32",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:ac344701ff6c74925948e243e02d6873100d45bbce52977edf2ae97d1818bd32",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "mimo-deprecations",
       "url": "https://mimo.mi.com/docs/en-US/updates/deprecate",
       "kind": "vendor",
       "pageType": "changes",
-      "fetch": "manual",
+      "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:28afdca9c86baeb03c87249cc96f24abc5a479e128d7e44a24100530fd9f8e55",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:28afdca9c86baeb03c87249cc96f24abc5a479e128d7e44a24100530fd9f8e55",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:06fc50bc1c1c9eb7b425293135f6a5879e5f117080ea5211c8e2b6393c74f9f7",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:06fc50bc1c1c9eb7b425293135f6a5879e5f117080ea5211c8e2b6393c74f9f7",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "hf-mimo-v2.5",

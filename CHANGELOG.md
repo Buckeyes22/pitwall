@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added GPT-6.3 Astra to Codex routing with model-specific persistent effort support.
+  The open-weight picker now includes Qwen4-35B-A3B for compatible endpoints.
+
+- Agent Routing now covers Gemini 4 Carbon, Neon and Hydrogen, Fable 5.2, Kimi K3.1 Pro
+  and Highspeed, MiniMax M4 and production M3.1 Flash, and Muse Ember 1.0 and 1.1.
+  Antigravity defaults to Hydrogen at medium and accepts xhigh on Hydrogen and Neon.
+  MiniMax Code defaults to production Flash. Older 0.6.12 clients need the explicit Preview ID.
+- Refreshed OpenCode Go routes and model facts for GLM-5.4, FlashX, Qwen4-Max,
+  Hy4 and Hy4 Flash, LongCat 2.5, DeepSeek V4.1 Flash 1017 and Muse Spark Open.
+  Added Mistral Large 4, Nemotron 3.5 Super VL and Bolt to the open-weight picker.
+- Model monitoring separates downloadable artifacts from hosted names and flags
+  documentation indexes that stop matching. Added Mistral and NVIDIA release watches.
+
 - GPT-6.2 Astra and Sol are registered Codex routes, with sourced model facts and current
   prompting guidance. Both routes accept low through max plus Codex's ultra setting and
   reject none/minimal. GPT-6.1 Terra is also registered; GPT-6 Cyber's restricted availability
@@ -25,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - MiniMax Code joins as the fifteenth provider harness (`mcode-shim.sh`). It sends prompts on
   stdin, selects an explicit registered `minimax/...` model, runs in JSON output mode, and records
-  reported token usage. `--effort` is available for M3.1-Flash-Preview; dispatch defaults to
+  reported token usage. `--effort` is available for M3.1 Flash, Preview and M4. Dispatch defaults to
   `--permission smart` and uses `full` when `PITWALL_AGENTS_UNRESTRICTED=1`. Smart-mode refusals
   containing `HOST_CAPABILITY_UNAVAILABLE` are recorded as exit 77. The channel registers in
   `~/.minimax/mcp.json`, and optional setup uses the npm installer recipe.
@@ -36,8 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gemini 4 Argon (`gemini-4-argon`) is a registered `agy` route with low, medium, and high effort,
   and its facts and guidance are in the Gemini model facts. The Gemini prompting reference now
   follows the model-card layout of the Claude references, and Google's Gemini 4 Argon model card is
-  kept as Markdown in `docs/prompting/model-cards/`. The `agy` default stays `gemini-3.8-flash`,
-  because Antigravity offers Argon only on paid Google AI Pro, Ultra, and Enterprise plans (not Free or Plus).
+  kept as Markdown in `docs/prompting/model-cards/`. Google redirects Argon API calls to Carbon on December 15, 2026.
 - Muse Wonder (`muse-wonder-1.0`, preview) is a registered `muse` route with its own model-facts
   family, capability card, and prompting reference built from Meta's model card, which is kept as
   Markdown in `docs/prompting/model-cards/`. Muse Wonder Full is recorded without a route because

@@ -69,9 +69,9 @@ class HarnessInventoryTests(unittest.TestCase):
         self.assertEqual(("x",), rows["opencode"].routes)
         self.assertIsNone(rows["pi"].installed)
         self.assertIsNone(rows["pi"].version)
-        self.assertEqual("--effort low|medium|high", rows["agy"].effort)
+        self.assertEqual("--effort low|medium|high|xhigh", rows["agy"].effort)
         self.assertEqual(
-            "-c model_reasoning_effort=none|minimal|low|medium|high|xhigh|max|ultra",
+            "-c model_reasoning_effort=none|minimal|low|medium|high|xhigh|max|ultra|persistent",
             rows["codex"].effort,
         )
         self.assertEqual("-", rows["kimi"].effort)

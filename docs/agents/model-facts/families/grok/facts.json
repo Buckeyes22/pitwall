@@ -173,13 +173,7 @@
     "grok-4.6": {
       "status": "current",
       "displayName": "Grok 4.6",
-      "routes": [
-        {
-          "harness": "opencode",
-          "host": "opencode-go",
-          "model": "opencode-go/grok-4.6"
-        }
-      ],
+      "routes": [],
       "facts": {
         "effortValues": {
           "value": [

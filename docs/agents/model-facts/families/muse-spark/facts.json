@@ -166,6 +166,329 @@
           ]
         }
       }
+    },
+    "muse-ember-1.1": {
+      "status": "current",
+      "displayName": "Muse Ember 1.1",
+      "routes": [
+        {
+          "harness": "muse",
+          "model": "muse-ember-1.1",
+          "register": true,
+          "effortValues": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ]
+        },
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/muse-ember-1.1-free"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Context window"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 524288,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Max output"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Input"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "meta-reasoning",
+              "locator": "How it works, effort table"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Reasoning effort"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "meta-reasoning",
+              "locator": "How it works, none row"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "error"
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "meta-reasoning",
+              "locator": "How it works, none row"
+            }
+          ]
+        }
+      }
+    },
+    "muse-ember-1.0": {
+      "status": "current",
+      "displayName": "Muse Ember 1.0",
+      "routes": [
+        {
+          "harness": "muse",
+          "model": "muse-ember-1.0",
+          "register": true,
+          "effortValues": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ]
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Context window"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 524288,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Max output"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Input"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "meta-reasoning",
+              "locator": "How it works, effort table"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-ember",
+              "locator": "Reasoning effort"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "meta-reasoning",
+              "locator": "How it works, none row"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "error"
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "meta-reasoning",
+              "locator": "How it works, none row"
+            }
+          ]
+        }
+      }
+    },
+    "muse-spark-open-816b-a42b": {
+      "status": "current",
+      "displayName": "Muse Spark Open 816B A42B",
+      "artifact": "meta-models/Muse-Spark-Open-816B-A42B",
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-spark-open",
+              "locator": "Model overview, context window"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "audio",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "muse-spark-open",
+              "locator": "Model overview, architecture"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-muse-spark-open-816b-a42b",
+              "locator": "README.md, Reasoning Effort"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "xhigh",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-muse-spark-open-816b-a42b",
+              "locator": "README.md, Reasoning Effort"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 1.0
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-muse-spark-open-816b-a42b",
+              "locator": "README.md, Sampling Parameters"
+            }
+          ]
+        },
+        "revision": {
+          "value": "a604fa753b672b5dca3304d8648cf756120e29db",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-muse-spark-open-816b-a42b",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 822036529664,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-muse-spark-open-816b-a42b",
+              "locator": "record.json safetensors.total"
+            }
+          ],
+          "note": "The artifact tensor count covers the complete checkpoint. Meta labels this model 816B with 42B active per token."
+        },
+        "license": {
+          "value": {
+            "name": "muse-model-license",
+            "url": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B/blob/main/LICENSE.md"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-muse-spark-open-816b-a42b",
+              "locator": "record.json cardData"
+            }
+          ]
+        }
+      }
     }
   },
   "guidance": [
@@ -173,7 +496,8 @@
       "id": "muse-spark-none-effort-400",
       "text": "Never send reasoning effort none to Muse Spark; the API answers HTTP 400. Use low for direct-answer work.",
       "applies": [
-        "*"
+        "muse-spark-1.2",
+        "muse-spark-1.3"
       ],
       "class": "vendor",
       "source": "meta-reasoning",
@@ -186,24 +510,25 @@
     },
     {
       "id": "muse-spark-max-standard-only",
-      "text": "The max effort exists only on Standard-tier muse-spark-1.3; Contributor variants do not offer it, so cap those at xhigh.",
+      "text": "Model API accepts max on Spark 1.3 Standard. Use up to xhigh on muse-spark-1.3-contributor.",
       "applies": [
-        "*"
+        "muse-spark-1.3"
       ],
       "class": "vendor",
       "source": "meta-reasoning",
-      "locator": "How it works, Max reasoning note",
+      "locator": "Effort table, max row",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-10-13"
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "muse-spark-no-logprobs",
       "text": "Leave logprobs off; Muse Spark is a reasoning model and a request that asks for log probabilities fails with HTTP 400.",
       "applies": [
-        "*"
+        "muse-spark-1.2",
+        "muse-spark-1.3"
       ],
       "class": "vendor",
       "source": "meta-reasoning",
@@ -261,7 +586,10 @@
       "id": "muse-code-ultra-effort",
       "text": "Muse Code's ultra effort is a client-side level that maps to the provider's highest supported tier and may delegate more; where the provider lacks it, the request runs at xhigh. none is rejected.",
       "applies": [
-        "muse-spark-1.2"
+        "muse-spark-1.2",
+        "muse-spark-1.3",
+        "muse-ember-1.0",
+        "muse-ember-1.1"
       ],
       "class": "harness",
       "source": "muse-code-configuration",
@@ -270,7 +598,7 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-10-13"
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "muse-code-13-needs-model-flag",
@@ -286,6 +614,37 @@
         "ledger"
       ],
       "reviewedAt": "2026-10-13"
+    },
+    {
+      "id": "muse-ember-work",
+      "text": "Use Ember 1.1 for bounded subagent tasks, tool calls and routing. Both Ember versions use Standard mode on Model API and are available through Muse Code.",
+      "applies": [
+        "muse-ember-1.1",
+        "muse-ember-1.0"
+      ],
+      "source": "muse-ember",
+      "locator": "Build with Muse Ember and Availability",
+      "class": "vendor",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "spark-open-effort",
+      "text": "For Spark Open use high or xhigh for coding, temperature 1.0 and top_p 1.0. Disable top_k. The default effort is xhigh.",
+      "applies": [
+        "muse-spark-open-816b-a42b"
+      ],
+      "source": "hf-muse-spark-open-816b-a42b",
+      "locator": "README.md, Recommended inference parameters",
+      "class": "artifact",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

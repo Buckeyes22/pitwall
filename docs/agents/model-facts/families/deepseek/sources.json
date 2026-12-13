@@ -39,6 +39,19 @@
       "reviewedAt": "2026-09-28"
     },
     {
+      "id": "hf-deepseek-v4.1-flash-1017",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "observedHash": "revision:08c8657f02291e11b6f6b63e0e16014f8e748518",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:08c8657f02291e11b6f6b63e0e16014f8e748518",
+      "reviewedAt": "2026-12-13"
+    },
+    {
       "id": "hf-deepseek-v4.1-flash",
       "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash",
       "kind": "artifact",
@@ -123,8 +136,15 @@
         "DeepSeek-V3.2",
         "DeepSeek-V3.2-Exp",
         "DeepSeek-V3.2-Speciale",
+        "DeepSeek-V4-Flash",
+        "DeepSeek-V4-Flash-0731",
         "DeepSeek-V4-Flash-DSpark",
-        "DeepSeek-V4-Pro-DSpark"
+        "DeepSeek-V4-Flash-Vision-Exp",
+        "DeepSeek-V4-Pro",
+        "DeepSeek-V4-Pro-0813",
+        "DeepSeek-V4-Pro-DSpark",
+        "DeepSeek-V4.1-Flash",
+        "DeepSeek-V4.1-Flash-1017"
       ]
     }
   ]

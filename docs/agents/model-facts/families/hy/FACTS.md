@@ -6,16 +6,30 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
-| `hy3` | opencode | opencode-go | `opencode-go/hy3` | 262,144 tokens, output 131,072 | no_think, low, high (default no_think) |  |  |
-| `hy4-preview` | opencode | opencode-go | `opencode-go/hy4-preview` | 1,048,576 tokens, output 65,536 | no_think, high (default high) |  |  |
+| `hy4` | opencode | opencode-go | `opencode-go/hy4` | 1,048,576 tokens, output 65,536 | none, high (default high) |  |  |
+| `hy4-flash` | opencode | opencode-go | `opencode-go/hy4-flash` | 1,048,576 tokens, output 65,536 | none, high (default high) |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `hy4` | `tencent/Hy4` | 1,048,576 tokens, output 65,536 | no_think, high (default high) |
+| `hy4-flash` | `tencent/Hy4-flash` | 1,048,576 tokens, output 65,536 | no_think, high (default high) |
+| `hy3` | `tencent/Hy3` | 262,144 tokens, output 131,072 | no_think, low, high (default no_think) |
 
 ## Statements
 
 - Shown by artifact (hf-hy4-preview, README.md, Known Limitations): Hy4 preview can reason longer than a task needs and tends to over-verify its own work. Expect slow, verbose answers; bound scope and effort for routine edits.
+- Shown by artifact (hf-hy4, chat_template.jinja lines 38-45): Hy4 and Hy4 flash take reasoning_effort high (the default, thinking on) or no_think; any other value makes the chat template raise an error.
+- Shown by artifact (hf-hy4, chat_template.jinja lines 30-36): The Hy4 chat template keeps earlier reasoning only when tools are present, unless preserved_thinking is set; send reasoning back in tool loops.
+- Shown by artifact (hf-hy4-flash, README.md, Task Performance and Cost): Tencent positions Hy4 flash for everyday work such as search, documents, slides and simple front ends, and Hy4 for long-horizon software engineering.
+- Stated by host (tokenhub-models, Language models table, Hy4 preview row): Tencent retired Hy4 preview on TokenHub on December 7, 2026. Migrate hosted work to Hy4.
 
 ## Disagreements
 
-None recorded.
+- `hy4` inputModalities: tokenhub-models states `["text", "image"]`; kept `["text", "image", "video"]`. The released model reads video as well; TokenHub lists image understanding only for its hosted Hy4.
 
 ## Pending sources
 
@@ -31,7 +45,9 @@ None.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| tokenhub-models | host | model | 2026-09-28 | <https://cloud.tencent.com/document/product/1823/130051> |
-| tokenhub-text-generation | host | effort | 2026-09-28 | <https://cloud.tencent.com/document/product/1823/130079> |
+| tokenhub-models | host | model | 2026-12-13 | <https://cloud.tencent.com/document/product/1823/130051> |
+| tokenhub-text-generation | host | effort | 2026-12-13 | <https://cloud.tencent.com/document/product/1823/130079> |
+| hf-hy4-flash | artifact | model | 2026-12-13 | <https://huggingface.co/tencent/Hy4-flash> |
+| hf-hy4 | artifact | model | 2026-12-13 | <https://huggingface.co/tencent/Hy4> |
 | hf-hy4-preview | artifact | model | 2026-09-28 | <https://huggingface.co/tencent/Hy4-preview> |
 | hf-hy3 | artifact | model | 2026-09-28 | <https://huggingface.co/tencent/Hy3> |

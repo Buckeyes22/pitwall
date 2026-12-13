@@ -4,7 +4,7 @@
   "promptReference": "prompting/xiaomi-mimo-prompting-reference.md",
   "models": {
     "mimo-v2.5": {
-      "status": "retiring",
+      "status": "retired",
       "displayName": "MiMo V2.5",
       "artifact": "XiaomiMiMo/MiMo-V2.5",
       "routes": [],
@@ -24,19 +24,15 @@
           ]
         },
         "successor": {
-          "value": "mimo-v2.6-flash, mimo-v2.6-pro",
+          "value": "mimo-v2.6-flash",
           "method": "reviewed",
           "evidence": [
             {
-              "source": "mimo-models",
-              "locator": "Text Generation Model, deprecation notice; Quick Selection Guide"
-            },
-            {
               "source": "mimo-deprecations",
-              "locator": "Deprecated model on 2026.10.21 table, Note column"
+              "locator": "October 21, 2026 deprecation table, mimo-v2.5 row, recommended replacement"
             }
           ],
-          "note": "The models page recommends moving to mimo-v2.6-flash or mimo-v2.6-pro, but the deprecations page says no system replacement exists, so requests fail after the date instead of switching over."
+          "note": "The vendor API retired this ID after a temporary redirect. The published weights remain separate."
         },
         "contextWindow": {
           "value": 1048576,
@@ -44,7 +40,7 @@
           "evidence": [
             {
               "source": "mimo-models",
-              "locator": "Text Generation Model table, Context Window: 1M"
+              "locator": "Historical API documentation reviewed 2026-09-28, Text Generation Model table, Context Window: 1M"
             },
             {
               "source": "hf-mimo-v2.5",
@@ -58,7 +54,7 @@
           "evidence": [
             {
               "source": "mimo-models",
-              "locator": "Text Generation Model table, Maximum Output: 128K"
+              "locator": "Historical API documentation reviewed 2026-09-28, Text Generation Model table, Maximum Output: 128K"
             }
           ]
         },
@@ -68,7 +64,7 @@
           "evidence": [
             {
               "source": "mimo-deep-thinking",
-              "locator": "Request Parameters, thinking.type"
+              "locator": "Historical API documentation reviewed 2026-09-28, Request Parameters, thinking.type"
             }
           ]
         },
@@ -78,7 +74,7 @@
           "evidence": [
             {
               "source": "mimo-deep-thinking",
-              "locator": "Important Notes, Parameter Limitations"
+              "locator": "Historical API documentation reviewed 2026-09-28, Important Notes, Parameter Limitations"
             }
           ]
         },
@@ -88,7 +84,7 @@
           "evidence": [
             {
               "source": "mimo-deep-thinking",
-              "locator": "Important Notes, Multi-turn Conversation Pass-through Requirements"
+              "locator": "Historical API documentation reviewed 2026-09-28, Important Notes, Multi-turn Conversation Pass-through Requirements"
             }
           ]
         },
@@ -141,7 +137,7 @@
       }
     },
     "mimo-v2.5-pro": {
-      "status": "retiring",
+      "status": "retired",
       "displayName": "MiMo V2.5 Pro",
       "artifact": "XiaomiMiMo/MiMo-V2.5-Pro",
       "routes": [],
@@ -161,19 +157,15 @@
           ]
         },
         "successor": {
-          "value": "mimo-v2.6-flash, mimo-v2.6-pro",
+          "value": "mimo-v2.6-pro",
           "method": "reviewed",
           "evidence": [
             {
-              "source": "mimo-models",
-              "locator": "Text Generation Model, deprecation notice; Quick Selection Guide"
-            },
-            {
               "source": "mimo-deprecations",
-              "locator": "Deprecated model on 2026.10.21 table, Note column"
+              "locator": "October 21, 2026 deprecation table, mimo-v2.5-pro row, recommended replacement"
             }
           ],
-          "note": "The models page recommends moving to mimo-v2.6-flash or mimo-v2.6-pro, but the deprecations page says no system replacement exists, so requests fail after the date instead of switching over."
+          "note": "The vendor API retired this ID after a temporary redirect. The published weights remain separate."
         },
         "contextWindow": {
           "value": 1048576,
@@ -181,7 +173,7 @@
           "evidence": [
             {
               "source": "mimo-models",
-              "locator": "Text Generation Model table, Context Window: 1M"
+              "locator": "Historical API documentation reviewed 2026-09-28, Text Generation Model table, Context Window: 1M"
             },
             {
               "source": "hf-mimo-v2.5-pro",
@@ -195,7 +187,7 @@
           "evidence": [
             {
               "source": "mimo-models",
-              "locator": "Text Generation Model table, Maximum Output: 128K"
+              "locator": "Historical API documentation reviewed 2026-09-28, Text Generation Model table, Maximum Output: 128K"
             }
           ]
         },
@@ -205,7 +197,7 @@
           "evidence": [
             {
               "source": "mimo-deep-thinking",
-              "locator": "Request Parameters, thinking.type"
+              "locator": "Historical API documentation reviewed 2026-09-28, Request Parameters, thinking.type"
             }
           ]
         },
@@ -215,7 +207,7 @@
           "evidence": [
             {
               "source": "mimo-deep-thinking",
-              "locator": "Important Notes, Parameter Limitations"
+              "locator": "Historical API documentation reviewed 2026-09-28, Important Notes, Parameter Limitations"
             }
           ]
         },
@@ -225,7 +217,7 @@
           "evidence": [
             {
               "source": "mimo-deep-thinking",
-              "locator": "Important Notes, Multi-turn Conversation Pass-through Requirements"
+              "locator": "Historical API documentation reviewed 2026-09-28, Important Notes, Multi-turn Conversation Pass-through Requirements"
             }
           ]
         },
@@ -520,7 +512,7 @@
   "guidance": [
     {
       "id": "mimo-keep-reasoning-content",
-      "text": "On turns with tool calls, send reasoning content back unchanged. Dropping it lowers instruction following and raises hallucination; OpenCode and Goose are named as affected tools.",
+      "text": "When deep thinking is enabled, preserve reasoning_content in assistant messages with tool calls across turns. The MiMo API can reject incomplete tool history with HTTP 400.",
       "applies": [
         "*"
       ],
@@ -532,22 +524,22 @@
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "mimo-v26-current",
-      "text": "MiMo V2.6 (pro, flash) replaces V2.5, which retires on 2026-10-21. Use V2.6 for new work; ultraspeed is a contact-sales tier with no Pitwall route.",
+      "text": "Xiaomi retired the V2.5 text API IDs on October 21, 2026. Use V2.6 Flash or Pro for text generation. Pro UltraSpeed requires contacting Xiaomi.",
       "applies": [
         "*"
       ],
       "class": "vendor",
       "source": "mimo-models",
-      "locator": "Text Generation Model, deprecation notice; Quick Selection Guide",
+      "locator": "Text Generation Model, retirement notice and available models",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

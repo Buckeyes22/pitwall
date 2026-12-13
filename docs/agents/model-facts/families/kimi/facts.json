@@ -1,7 +1,181 @@
 {
   "schemaVersion": 1,
   "unit": "families/kimi",
+  "promptReference": "prompting/kimi-moonshot-prompting-reference.md",
+  "runtimeReference": "references/model-prompting.md#kimi",
   "models": {
+    "kimi-k3.1-pro": {
+      "status": "current",
+      "displayName": "Kimi K3.1 Pro",
+      "artifact": "moonshotai/Kimi-K3.1-Pro",
+      "routes": [
+        {
+          "harness": "kimi",
+          "model": "kimi-code/k3.1-pro",
+          "register": true,
+          "effortValues": [],
+          "host": "kimi-code"
+        },
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/kimi-k3.1-pro"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-kimi-k3.1-pro",
+              "locator": "config.json"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Important limits, max_completion_tokens bullet"
+            }
+          ],
+          "note": "max_completion_tokens defaults to 131072 and can be raised to 1048576."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Vision input (local image and video file tabs)"
+            },
+            {
+              "source": "hf-kimi-k3.1-pro",
+              "locator": "record.json pipeline_tag image-text-to-text"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-reasoning-effort",
+              "locator": "Introduction"
+            },
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Reasoning effort"
+            },
+            {
+              "source": "hf-kimi-k3.1-pro",
+              "locator": "README.md, reasoning effort paragraph"
+            }
+          ],
+          "note": "The released files carry no chat template, so the values come from the vendor guide and the model card."
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-reasoning-effort",
+              "locator": "Introduction"
+            },
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Important limits, first bullet"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Reasoning effort (thinking mode always enabled)"
+            },
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "Parameter Comparison table, thinking row (K3 series: not supported)"
+            }
+          ]
+        },
+        "mustReturnReasoning": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-thinking-models",
+              "locator": "Frequently Asked Questions, Q1"
+            },
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Reasoning effort, final paragraph"
+            }
+          ]
+        },
+        "samplingLocked": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-k3-1-pro",
+              "locator": "Important limits, sampling bullet"
+            },
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "Parameter Comparison table, K3 series column"
+            }
+          ]
+        },
+        "revision": {
+          "value": "80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-kimi-k3.1-pro",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 2780110363392,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-kimi-k3.1-pro",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "kimi-k3.1-pro",
+            "url": null
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-kimi-k3.1-pro",
+              "locator": "record.json cardData"
+            }
+          ]
+        }
+      }
+    },
     "kimi-k3": {
       "status": "current",
       "displayName": "Kimi K3",
@@ -11,7 +185,8 @@
           "harness": "kimi",
           "model": "kimi-code/k3",
           "register": true,
-          "effortValues": []
+          "effortValues": [],
+          "host": "kimi-code"
         },
         {
           "harness": "opencode",
@@ -39,12 +214,12 @@
           "method": "reviewed",
           "evidence": [
             {
-              "source": "kimi-reasoning-effort",
-              "locator": "Kimi K3 intro and Fields table"
+              "source": "kimi-parameter-reference",
+              "locator": "Parameter Comparison table, reasoning_effort row (K3 series)"
             },
             {
               "source": "kimi-k3",
-              "locator": "Reasoning effort, note"
+              "locator": "Important limits, first bullet"
             }
           ]
         },
@@ -58,7 +233,7 @@
             },
             {
               "source": "kimi-thinking-models",
-              "locator": "Choose the right thinking model, kimi-k3 bullet"
+              "locator": "Choose the right thinking model, request field table, kimi-k3 column"
             }
           ]
         },
@@ -86,7 +261,7 @@
             },
             {
               "source": "kimi-k3",
-              "locator": "Important limits, last-but-two bullet"
+              "locator": "Important limits, fourth bullet"
             }
           ]
         },
@@ -120,6 +295,16 @@
             {
               "source": "hf-kimi-k3",
               "locator": "record.json cardData"
+            }
+          ]
+        },
+        "successor": {
+          "value": "kimi-k3.1-pro",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-models",
+              "locator": "Model table, kimi-k3 row (previous-generation flagship)"
             }
           ]
         }
@@ -302,14 +487,96 @@
           ]
         }
       }
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "status": "current",
+      "displayName": "Kimi K3.1 Pro Highspeed",
+      "routes": [
+        {
+          "harness": "kimi",
+          "model": "kimi-code/k3.1-pro-highspeed",
+          "register": true,
+          "effortValues": [],
+          "host": "kimi-code"
+        }
+      ],
+      "facts": {
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "K3 series including kimi-k3.1-pro-highspeed, parameter comparison and reasoning_effort"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "K3 series including kimi-k3.1-pro-highspeed, parameter comparison and reasoning_effort"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "K3 series including kimi-k3.1-pro-highspeed, parameter comparison and reasoning_effort"
+            }
+          ]
+        },
+        "mustReturnReasoning": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "K3 series including kimi-k3.1-pro-highspeed, parameter comparison and reasoning_effort"
+            }
+          ]
+        },
+        "samplingLocked": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-parameter-reference",
+              "locator": "K3 series including kimi-k3.1-pro-highspeed, parameter comparison and reasoning_effort"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-code-models",
+              "locator": "K3.1 Pro Highspeed context window on eligible plans"
+            }
+          ],
+          "note": "The maximum available through Kimi Code depends on the plan."
+        }
+      }
     }
   },
   "guidance": [
     {
       "id": "kimi-k3-return-assistant-message",
-      "text": "With Kimi K3, send each assistant message back whole, reasoning_content and tool_calls included. Keeping only the text breaks multi-turn chats and tool loops.",
+      "text": "With Kimi K3.1 Pro and K3, send each assistant message back whole, reasoning_content and tool_calls included. Keeping only the text breaks multi-turn chats and tool loops.",
       "applies": [
-        "kimi-k3"
+        "kimi-k3.1-pro",
+        "kimi-k3",
+        "kimi-k3.1-pro-highspeed"
       ],
       "class": "vendor",
       "source": "kimi-thinking-models",
@@ -318,22 +585,24 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "kimi-k3-omit-sampling",
-      "text": "Kimi K3 fixes temperature, top_p, n and both penalties; leave them out of requests instead of setting them.",
+      "text": "The K3 series fixes temperature, top_p, n and both penalties; leave them out of requests instead of setting them.",
       "applies": [
-        "kimi-k3"
+        "kimi-k3.1-pro",
+        "kimi-k3",
+        "kimi-k3.1-pro-highspeed"
       ],
       "class": "vendor",
-      "source": "kimi-k3",
-      "locator": "Important limits",
+      "source": "kimi-parameter-reference",
+      "locator": "Parameter Comparison table, K3 series column",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "kimi-k3-low-effort-for-latency",
@@ -382,32 +651,81 @@
     },
     {
       "id": "kimi-k2.7-code-always-thinks",
-      "text": "Kimi K2.7 Code always thinks and always keeps earlier reasoning: omit the thinking field, since passing disabled returns an error.",
+      "text": "Kimi K2.7 Code always thinks and keeps earlier reasoning, so the thinking field changes nothing. It also rejects tool_choice required.",
       "applies": [
         "kimi-k2.7-code"
       ],
       "class": "vendor",
-      "source": "kimi-thinking-models",
-      "locator": "Choose the right thinking model, thinking.type row",
+      "source": "kimi-parameter-reference",
+      "locator": "Parameter Comparison table, kimi-k2.7-code column",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "kimi-k2.6-thinking-switch",
-      "text": "Kimi K2.6 thinks by default. Turn it off with thinking.type disabled, or set thinking.keep to all to carry earlier reasoning across turns.",
+      "text": "Kimi K2.6 thinks by default and drops earlier reasoning unless asked to keep it. Turn thinking off with thinking.type disabled; temperature then becomes 0.6.",
       "applies": [
         "kimi-k2.6"
       ],
       "class": "vendor",
-      "source": "kimi-thinking-models",
-      "locator": "Control kimi-k2.6 thinking with the thinking parameter",
+      "source": "kimi-parameter-reference",
+      "locator": "Parameter Comparison table, kimi-k2.6 column; thinking section",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "kimi-k3.1-pro-highspeed",
+      "text": "The direct API uses kimi-k3.1-pro-highspeed for faster generation with K3.1 Pro capabilities.",
+      "applies": [
+        "kimi-k3.1-pro",
+        "kimi-k3.1-pro-highspeed"
+      ],
+      "class": "vendor",
+      "source": "kimi-models",
+      "locator": "Model table, kimi-k3.1-pro-highspeed row",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "kimi-k2-retiring",
+      "text": "Kimi K2.7 Code and K2.6 are closed to new accounts and due for deprecation in late December 2026. Move work to the K3 series, dropping thinking and using reasoning_effort.",
+      "applies": [
+        "kimi-k2.7-code",
+        "kimi-k2.6"
+      ],
+      "class": "vendor",
+      "source": "kimi-models",
+      "locator": "Deprecated Models table, kimi-k2.7-code and kimi-k2.6 rows",
+      "surfaces": [
+        "card",
+        "reference"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "kimi-code-transition",
+      "text": "Kimi Code retires k3 and k3-256k on December 18, 2026 at 20:00 UTC+8. Choose k3.1-pro or k3.1-pro-highspeed on a qualifying plan and check the local alias. Kimi Code defaults to high effort, while the direct API defaults to max.",
+      "applies": [
+        "kimi-k3.1-pro",
+        "kimi-k3.1-pro-highspeed",
+        "kimi-k3"
+      ],
+      "class": "harness",
+      "source": "kimi-code-models",
+      "locator": "Model Overview, retirement notice, reasoning and availability",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

@@ -2,12 +2,6 @@
   "schemaVersion": 1,
   "unit": "hosts/opencode-go",
   "models": {
-    "grok-4.6": {
-      "status": "current",
-      "displayName": "Grok 4.6 on OpenCode Go",
-      "of": "families/grok#grok-4.6",
-      "facts": {}
-    },
     "kimi-k3": {
       "status": "current",
       "displayName": "Kimi K3 on OpenCode Go",
@@ -26,24 +20,6 @@
       "of": "families/muse-spark#muse-spark-1.3",
       "facts": {}
     },
-    "longcat-2.0": {
-      "status": "current",
-      "displayName": "LongCat-2.0 on OpenCode Go",
-      "of": "families/longcat#longcat-2.0",
-      "facts": {}
-    },
-    "hy3": {
-      "status": "current",
-      "displayName": "Hy3 on OpenCode Go",
-      "of": "families/hy#hy3",
-      "facts": {}
-    },
-    "hy4-preview": {
-      "status": "current",
-      "displayName": "Hy4 preview on OpenCode Go",
-      "of": "families/hy#hy4-preview",
-      "facts": {}
-    },
     "gpt-6-luna": {
       "status": "current",
       "displayName": "GPT 6 Luna on OpenCode Go",
@@ -58,9 +34,44 @@
     },
     "deepseek-v4.1-flash": {
       "status": "current",
-      "displayName": "DeepSeek V4.1 Flash on OpenCode Go",
-      "of": "families/deepseek#deepseek-v4.1-flash",
-      "facts": {}
+      "displayName": "DeepSeek V4.1 Flash 1017 on OpenCode Go",
+      "of": "families/deepseek#deepseek-v4.1-flash-1017",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "deepseek-v4.1-flash record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 384000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "deepseek-v4.1-flash record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "deepseek-v4.1-flash record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
     },
     "qwen3.8-max": {
       "status": "current",
@@ -80,11 +91,530 @@
       "of": "families/mimo#mimo-v2.6-flash",
       "facts": {}
     },
-    "longcat-2.5-preview-free": {
+    "kimi-k3.1-pro": {
       "status": "current",
-      "displayName": "LongCat 2.5 Preview Free on OpenCode Go",
-      "of": "families/longcat#longcat-2.5-preview",
-      "facts": {}
+      "displayName": "Kimi K3.1 Pro on OpenCode Go",
+      "of": "families/kimi#kimi-k3.1-pro",
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "kimi-k3.1-pro record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "kimi-k3.1-pro record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "kimi-k3.1-pro record, capabilities.reasoning.effort"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "kimi-k3.1-pro record, capabilities.reasoning.default.value"
+            }
+          ]
+        }
+      }
+    },
+    "qwen4-max": {
+      "status": "current",
+      "displayName": "Qwen4 Max on OpenCode Go",
+      "of": "families/qwen#qwen4-max",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "qwen4-max record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 262144,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "qwen4-max record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "xhigh"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "qwen4-max record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
+    },
+    "minimax-m3.1-flash": {
+      "status": "current",
+      "displayName": "MiniMax M3.1 Flash on OpenCode Go",
+      "of": "families/minimax#minimax-m3.1-flash",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m3.1-flash record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 524288,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m3.1-flash record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m3.1-flash record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
+    },
+    "hy4": {
+      "status": "current",
+      "displayName": "Hy4 on OpenCode Go",
+      "of": "families/hy#hy4",
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4 record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4 record, limit.output"
+            }
+          ]
+        },
+        "maxInput": {
+          "value": 983040,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4 record, limit.input"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "none",
+            "high"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4 record, capabilities.reasoning.effort"
+            }
+          ],
+          "note": "Go calls the off setting none. The native template uses no_think."
+        }
+      }
+    },
+    "longcat-2.5": {
+      "status": "current",
+      "displayName": "LongCat-2.5 on OpenCode Go",
+      "of": "families/longcat#longcat-2.5",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "longcat-2.5 record, limit.context"
+            }
+          ],
+          "note": "Go serves the vendor's 1M window, larger than the 524,288 positions in the released config."
+        },
+        "maxOutput": {
+          "value": 262144,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "longcat-2.5 record, limit.output"
+            }
+          ]
+        }
+      }
+    },
+    "hy4-flash": {
+      "status": "current",
+      "displayName": "Hy4 flash on OpenCode Go",
+      "of": "families/hy#hy4-flash",
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4-flash record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4-flash record, limit.output"
+            }
+          ]
+        },
+        "maxInput": {
+          "value": 983040,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4-flash record, limit.input"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "none",
+            "high"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "hy4-flash record, capabilities.reasoning.effort"
+            }
+          ],
+          "note": "Go calls the off setting none. The native template uses no_think."
+        }
+      }
+    },
+    "glm-5.3": {
+      "status": "current",
+      "displayName": "GLM-5.3 on OpenCode Go",
+      "of": "families/glm#glm-5.3",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.3 record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 131072,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.3 record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.3 record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
+    },
+    "glm-5.3-flash": {
+      "status": "current",
+      "displayName": "GLM-5.3-Flash on OpenCode Go",
+      "of": "families/glm#glm-5.3-flash",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.3-flash record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 131072,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.3-flash record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.3-flash record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
+    },
+    "glm-5.4": {
+      "status": "current",
+      "displayName": "GLM-5.4 on OpenCode Go",
+      "of": "families/glm#glm-5.4",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.4 record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 131072,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.4 record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "glm-5.4 record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
+    },
+    "minimax-m4": {
+      "status": "current",
+      "displayName": "MiniMax M4 on OpenCode Go",
+      "of": "families/minimax#minimax-m4",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m4 record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 262144,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m4 record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m4 record, capabilities.reasoning.effort"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "minimax-m4 record, capabilities.reasoning.default.value"
+            }
+          ]
+        }
+      }
+    },
+    "muse-ember-1.1-free": {
+      "status": "current",
+      "displayName": "Muse Ember 1.1 Free on OpenCode Go",
+      "of": "families/muse-spark#muse-ember-1.1",
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "muse-ember-1.1-free record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 270000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "muse-ember-1.1-free record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "muse-ember-1.1-free record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
+    },
+    "deepseek-v4-pro": {
+      "status": "current",
+      "displayName": "DeepSeek V4 Pro on OpenCode Go",
+      "of": "families/deepseek#deepseek-v4-pro",
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "deepseek-v4-pro record, limit.context"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 384000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "deepseek-v4-pro record, limit.output"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "opencode-go-models",
+              "locator": "deepseek-v4-pro record, capabilities.reasoning.effort"
+            }
+          ]
+        }
+      }
     }
   },
   "guidance": [
@@ -101,7 +631,7 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-validated-clients",
@@ -111,11 +641,11 @@
       ],
       "class": "host",
       "source": "opencode-go-docs",
-      "locator": "Validated Clients",
+      "locator": "Validated clients",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-problematic-clients",
@@ -125,12 +655,12 @@
       ],
       "class": "host",
       "source": "opencode-go-docs",
-      "locator": "Known Problematic Clients",
+      "locator": "Known problematic clients",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-limits-windows",
@@ -145,36 +675,36 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-kimi-k3-budget",
-      "text": "Kimi K3 has one of the smallest monthly allowances on Go, about 490 requests a month at typical usage on the base plan. Save it for work that needs it.",
+      "text": "On base Go, Kimi K3 has a $15 monthly limit, one of the smallest, while Kimi K3.1 Pro gets $60 at lower token prices. Prefer K3.1 Pro on Go.",
       "applies": [
-        "kimi-k3"
+        "kimi-k3",
+        "kimi-k3.1-pro"
       ],
       "class": "host",
-      "source": "opencode-go-docs",
-      "locator": "Estimated requests, Kimi K3 row",
+      "source": "opencode-go-models",
+      "locator": "kimi-k3 and kimi-k3.1-pro records, go.monthly_usage and cost",
       "surfaces": [
         "card"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-grok-zdr-batch",
-      "text": "On Go, zero data retention for Grok 4.7 and 4.6 disables the stateful Responses API, Files and Collections, and the Batch API. Do not plan on those through this route.",
+      "text": "On Go, zero data retention for Grok 4.7 disables the stateful Responses API, Files and Collections, and the Batch API. Do not plan on those features there.",
       "applies": [
-        "grok-4.7",
-        "grok-4.6"
+        "grok-4.7"
       ],
       "class": "host",
       "source": "opencode-go-docs",
-      "locator": "Privacy, Grok 4.7/4.6 note",
+      "locator": "Privacy, Grok 4.7 note",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-muse-trains-on-prompts",
@@ -189,7 +719,7 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-gpt-6-luna-price-step",
@@ -198,27 +728,26 @@
         "gpt-6-luna"
       ],
       "class": "host",
-      "source": "opencode-go-docs",
-      "locator": "Usage limits, GPT 6 Luna rows",
+      "source": "opencode-go-models",
+      "locator": "gpt-6-luna record, cost overrides above 272000 tokens",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-grok-4-7-price-step",
-      "text": "Grok 4.7 and 4.6 cost double per token once a request passes 200K tokens on Go, so keep prompts under that size.",
+      "text": "Grok 4.7 costs double per token once a request passes 200K tokens on Go, so keep prompts under that size.",
       "applies": [
-        "grok-4.7",
-        "grok-4.6"
+        "grok-4.7"
       ],
       "class": "host",
-      "source": "opencode-go-docs",
-      "locator": "Usage limits, Grok 4.7 and Grok 4.6 rows",
+      "source": "opencode-go-models",
+      "locator": "grok-4.7 record, cost overrides above 200000 tokens",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "opencode-go-deepseek-v4-1-flash-peak-pricing",
@@ -227,41 +756,58 @@
         "deepseek-v4.1-flash"
       ],
       "class": "host",
-      "source": "opencode-go-docs",
-      "locator": "Usage limits, DeepSeek peak-hours note",
+      "source": "opencode-go-models",
+      "locator": "deepseek-v4.1-flash record, cost.multipliers",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
-      "id": "opencode-go-longcat-preview-free",
-      "text": "LongCat 2.5 Preview Free costs nothing on Go and has no usage cap, but only for a limited time. Do not build a standing route on it.",
+      "id": "opencode-go-qwen-max-budget",
+      "text": "Qwen3.8 Max and Qwen4 Max each have a $15 monthly limit on base Go, among the smallest; Qwen4 Max costs less per token, so it stretches further.",
       "applies": [
-        "longcat-2.5-preview-free"
+        "qwen3.8-max",
+        "qwen4-max"
+      ],
+      "class": "host",
+      "source": "opencode-go-models",
+      "locator": "qwen3.8-max and qwen4-max records, go.monthly_usage and cost",
+      "surfaces": [
+        "card"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "opencode-go-longcat-global-region",
+      "text": "LongCat-2.5 on Go is hosted in China and needs Global regions enabled in the workspace privacy settings; DeepSeek models need the same setting.",
+      "applies": [
+        "longcat-2.5",
+        "deepseek-v4.1-flash"
       ],
       "class": "host",
       "source": "opencode-go-docs",
-      "locator": "Usage limits, LongCat 2.5 Preview Free row",
+      "locator": "Enable restricted models; Privacy, LongCat 2.5 note",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
-      "id": "opencode-go-qwen-max-budget",
-      "text": "Qwen3.8 Max has one of the smallest monthly allowances on Go, about 810 requests a month at typical usage on the base plan. Save it for work that needs it.",
+      "id": "opencode-go-hy4-effort",
+      "text": "On OpenCode Go choose none or high for Hy4 and Hy4 flash. The native chat template uses no_think to turn off thinking.",
       "applies": [
-        "qwen3.8-max"
+        "hy4",
+        "hy4-flash"
       ],
       "class": "host",
-      "source": "opencode-go-docs",
-      "locator": "Estimated requests, Qwen3.8 Max row",
+      "source": "opencode-go-models",
+      "locator": "hy4 and hy4-flash, capabilities.reasoning.effort",
       "surfaces": [
-        "card"
+        "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

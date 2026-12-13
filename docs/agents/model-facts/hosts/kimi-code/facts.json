@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "unit": "hosts/kimi-code",
+  "models": {
+    "k3.1-pro": {
+      "status": "current",
+      "displayName": "Kimi K3.1 Pro on Kimi Code",
+      "of": "families/kimi#kimi-k3.1-pro",
+      "facts": {
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-code-models",
+              "locator": "Model overview, Reasoning row, k3.1-pro"
+            }
+          ]
+        }
+      }
+    },
+    "k3.1-pro-highspeed": {
+      "status": "current",
+      "displayName": "Kimi K3.1 Pro Highspeed on Kimi Code",
+      "of": "families/kimi#kimi-k3.1-pro-highspeed",
+      "facts": {
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-code-models",
+              "locator": "Model overview, Reasoning row, k3.1-pro-highspeed"
+            }
+          ]
+        }
+      }
+    },
+    "k3": {
+      "status": "retiring",
+      "displayName": "Kimi K3 on Kimi Code",
+      "of": "families/kimi#kimi-k3",
+      "facts": {
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-code-models",
+              "locator": "Model overview, Reasoning row, k3"
+            }
+          ]
+        },
+        "retires": {
+          "value": "2026-12-18",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-code-models",
+              "locator": "K3 and K3 256K retiring, 20:00 UTC+8"
+            }
+          ]
+        },
+        "successor": {
+          "value": "k3.1-pro",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "kimi-code-models",
+              "locator": "K3 and K3 256K retiring"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "guidance": []
+}

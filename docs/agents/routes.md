@@ -13,6 +13,8 @@ pitwall agents profiles add glimmer --model meta-models/Muse-Glimmer-30B --base-
 pitwall agents profiles list
 route-shim.sh glimmer prompt.md            # default harness for an endpoint entry (qwen)
 route-shim.sh glimmer@opencode prompt.md   # override the harness (after profiles sync)
+route-shim.sh gpt-6.3-astra prompt.md -c model_reasoning_effort=persistent
+route-shim.sh qwen4-35b-a3b prompt.md      # requires a configured server using this ID
 route-shim.sh gpt-6.2-sol prompt.md        # any registry model id works without an entry
 ```
 
@@ -154,7 +156,7 @@ model = "gpt-6.2-sol"
 seat = "critical"
 
 [agents.profiles.models.fast]
-model = "gemini-3.8-flash"
+model = "gemini-4-hydrogen"
 effort = "medium"
 ```
 
@@ -164,7 +166,7 @@ Effective effort follows route `effort` → `harnesses.<harness>.effort` → non
 
 ## How a spec resolves
 
-1. `name` → an `[agents.profiles.models]` entry; else a registry model id or alias; else a model id claimed by a harness's route family (`gemini-3.8-flash-high` → agy, `qwen3-coder-next` → qwen); else, when the name contains `/` and the default harness is model-agnostic, a pass-through; else exit `64`.
+1. `name` → an `[agents.profiles.models]` entry; else a registry model id or alias; else a model id claimed by a harness's route family (`gemini-4-hydrogen-high` → agy, `qwen3-coder-next` → qwen); else, when the name contains `/` and the default harness is model-agnostic, a pass-through; else exit `64`.
 2. Harness = `@override` → the entry's `harness` → (`endpoint` present ? `defaults.endpointHarness` : the model's vendor harness, else `defaults.harness`).
 3. Validation before any child starts: a model-bound harness (codex, claude, grok, kimi, agy, muse, zcode, mcode) must own the model and cannot take an endpoint; an endpoint needs an agnostic harness. Qwen and goose receive endpoint values through per-process environment variables; opencode, Pi, Cline, dsh, and Hermes must be synced first; a named `apiKeyEnv` must be set. Invalid combinations (a model-bound harness that does not own the model, an endpoint on a model-bound harness, or an endpoint on a harness that accepts none) exit `64`. A missing sync or an unset `apiKeyEnv` exits `78`. Both print the fix on stderr and write no ledger row.
 4. The harness argv is built from the registry's model selectors, then endpoint hook argv, harness `args`, effective effort, route `args`, and caller flags. For opencode endpoint entries the model argument is `<name>/<model>` because the synced provider key is the route name, while dsh's profile supplies its model and emits no model argv.

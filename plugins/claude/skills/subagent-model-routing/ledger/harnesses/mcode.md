@@ -1,6 +1,8 @@
 # MiniMax Code
 
-Harness: `mcode`. Models: `minimax/MiniMax-M3.1-Flash-Preview` (default), `minimax/MiniMax-M3`,
-`minimax/MiniMax-M2.7`, `minimax/MiniMax-M2.7-highspeed`; capability cards are the family's
-(`ledger/minimax.md`). Uses the operator's MiniMax login; no custom endpoint. `--effort` exists only
-on M3.1-Flash-Preview. Record task outcomes before choosing it for critical work.
+The `mcode` harness uses the operator's MiniMax login and defaults to
+`minimax/MiniMax-M3.1-Flash`. Both Flash and `minimax/MiniMax-M4` accept `--effort`.
+Legacy profiles can still select `minimax/MiniMax-M3.1-Flash-Preview` on older clients.
+Other registered selectors are `minimax/MiniMax-M3`, `minimax/MiniMax-M2.7` and
+`minimax/MiniMax-M2.7-highspeed`. Custom endpoints are unavailable.
+Check the [MiniMax capability card](../minimax.md) and record local task outcomes.

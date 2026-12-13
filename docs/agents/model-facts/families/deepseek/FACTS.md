@@ -6,19 +6,32 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
-| `deepseek-v4.1-flash` | opencode | opencode-go | `opencode-go/deepseek-v4.1-flash` | 1,048,576 tokens, output 384,000 | low, high, max (default high) |  |  |
+| `deepseek-v4.1-flash-1017` | opencode | opencode-go | `opencode-go/deepseek-v4.1-flash` | 1,000,000 tokens, output 384,000 | low, high, max (default high) |  |  |
+| `deepseek-v4-pro` | opencode | opencode-go | `opencode-go/deepseek-v4-pro` | 1,000,000 tokens, output 384,000 | high, max |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `deepseek-v4.1-flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 1,048,576 tokens, output 384,000 | low, high, max (default high) |
+| `deepseek-v4.1-flash` | `deepseek-ai/DeepSeek-V4.1-Flash` | 1,048,576 tokens, output 384,000 | low, high, max (default high) |
+| `deepseek-v4-pro` | `deepseek-ai/DeepSeek-V4-Pro-0813` | 1,048,576 tokens, output 384,000 |  |
 
 ## Statements
 
-- Stated by vendor (deepseek-thinking, Input and Output Parameters): In thinking mode, temperature and the two penalties are accepted but ignored. top_p below 0.95 is raised to 0.95; in non-thinking mode top_p is fixed at 1.0.
+- Stated by vendor (deepseek-thinking, Input and Output Parameters): In thinking mode temperature and both penalties are accepted but ignored. On deepseek-flash, top_p below 0.95 becomes 0.95 and non-thinking fixes it at 1.0; V4 Pro ignores top_p while thinking.
 - Stated by vendor (deepseek-thinking, Input and Output Parameters, reasoning_content): When a request carries tools, send earlier turns' reasoning_content back with them; without tools the API ignores it and drops it from the context.
-- Stated by vendor (deepseek-pricing, Model Details, footnote 1): The API names deepseek-v4-flash and deepseek-v4-flash-vision-exp are retired models: requests are served by V4.1 Flash and billed at its price. Use deepseek-flash.
+- Stated by vendor (deepseek-pricing, Model Details, note 1): The API names deepseek-v4-flash and deepseek-v4-flash-vision-exp are retired models: requests are served by V4.1 Flash 1017 and billed at its price. Use deepseek-flash.
 - Shown by artifact (hf-deepseek-v4-pro-0813, README.md, How to Run Locally): For agentic work the model files recommend temperature 1.0 with top_p 0.95, and top_p 1.0 otherwise. Give high and max effort up to 384K output tokens.
 - Stated by vendor (deepseek-pricing, Model Details, Vision row): V4 Pro takes no image input on the API; use V4.1 Flash, or the open Vision Exp weights, when images are part of the task.
 - Stated by vendor (deepseek-pricing, Model Details, Features table): FIM and chat prefix completion are beta features; FIM works only with thinking turned off.
-- Stated by vendor (deepseek-pricing, Model Details, MODEL and Vision rows): Call DeepSeek V4.1 Flash on the API as deepseek-flash; it takes image input, unlike V4 Pro, and thinking is on by default at high effort.
+- Stated by vendor (deepseek-pricing, Model Details, MODEL and Vision rows): Call DeepSeek V4.1 Flash on the API as deepseek-flash, which now serves the 1017 update; it takes image input, unlike V4 Pro, and thinking is on by default at high effort.
 - Shown by artifact (hf-deepseek-v4.1-flash, README.md, Evaluation, reasoning effort): The API accepts low, high, and max effort; the open weights also take a numeric effort from 1 to 100, which hosted routes do not expose.
 - Shown by artifact (hf-deepseek-v4.1-flash, README.md, Minimal Inference, recommended sampling parameters): Give V4.1 Flash at least 256K max_tokens for agentic work; the model card recommends that floor, with temperature 1.0 and top_p 0.95.
+- Shown by artifact (hf-deepseek-v4.1-flash-1017, README.md, Minimal Inference, recommended sampling parameters): The V4.1 Flash 1017 model card recommends temperature 1.0 and top_p 1.0, with max_tokens of at least 256K; the earlier release allowed top_p 0.95 as well.
+- Stated by vendor (deepseek-updates, Date: 2026-10-17, DeepSeek-V4.1-Flash-1017 Update, last paragraph): DeepSeek tuned the 1017 update for shorter runs in DeepSeek Harness and similar tools, and asks DeepSeek Harness users to move to 0.2.1-rc.1 or later.
 
 ## Disagreements
 
@@ -41,6 +54,7 @@ None.
 | deepseek-pricing | vendor | model | 2026-09-28 | <https://api-docs.deepseek.com/quick_start/pricing> |
 | deepseek-thinking | vendor | effort | 2026-09-28 | <https://api-docs.deepseek.com/guides/thinking_mode> |
 | deepseek-updates | vendor | changes | 2026-09-28 | <https://api-docs.deepseek.com/updates> |
+| hf-deepseek-v4.1-flash-1017 | artifact | model | 2026-12-13 | <https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017> |
 | hf-deepseek-v4.1-flash | artifact | model | 2026-09-28 | <https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash> |
 | hf-deepseek-v4-flash-0731 | artifact | model | 2026-09-28 | <https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731> |
 | hf-deepseek-v4-pro-0813 | artifact | model | 2026-09-28 | <https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813> |

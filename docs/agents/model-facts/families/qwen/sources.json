@@ -3,6 +3,18 @@
   "unit": "families/qwen",
   "sources": [
     {
+      "id": "alibaba-qwen4-max",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen4-max.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:51370e895f34fb83dbc0d967ae7fc0afc2d43c4c9ff2ecfbc4857456fb69eca1",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:51370e895f34fb83dbc0d967ae7fc0afc2d43c4c9ff2ecfbc4857456fb69eca1",
+      "reviewedAt": "2026-12-13"
+    },
+    {
       "id": "alibaba-models",
       "url": "https://www.alibabacloud.com/help/en/model-studio/models.md",
       "kind": "vendor",
@@ -139,6 +151,31 @@
       "observedAt": "2026-09-28",
       "reviewedHash": "revision:207bd685a7e3696cfaff12ded7c6a7ea0f88c996",
       "reviewedAt": "2026-09-28"
+    },
+    {
+      "id": "hf-qwen4-35b-a3b",
+      "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "Qwen/Qwen4-35B-A3B",
+      "observedHash": "revision:c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "qwen4-35b-card",
+      "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/raw/main/README.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:a3f7471c154feb71d99873f452048bc75c0e5ad5788ecba1548ee9b07bfb5348",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:a3f7471c154feb71d99873f452048bc75c0e5ad5788ecba1548ee9b07bfb5348",
+      "reviewedAt": "2026-12-13"
     }
   ],
   "notPublished": [],

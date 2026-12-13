@@ -2,6 +2,262 @@
   "schemaVersion": 1,
   "unit": "families/qwen",
   "models": {
+    "qwen4-max": {
+      "status": "current",
+      "displayName": "Qwen4 Max",
+      "routes": [
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/qwen4-max"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Rate Limit & Context, Context Length"
+            }
+          ]
+        },
+        "maxInput": {
+          "value": 991808,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Rate Limit & Context, Maximum Input"
+            }
+          ],
+          "note": "Thinking mode lowers the input limit to 983,616 tokens."
+        },
+        "maxOutput": {
+          "value": 262144,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Rate Limit & Context, Maximum Output (thinking mode)"
+            }
+          ],
+          "note": "Non-thinking mode allows 131,072 output tokens."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Model Capabilities, Input Modality"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "xhigh"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Reasoning Effort table, available values"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Reasoning Effort table, default value; Default Parameters, reasoning_effort"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "coerced",
+            "map": {
+              "minimal": "low",
+              "medium": "high",
+              "max": "xhigh"
+            }
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Reasoning Effort table, Mapping column"
+            }
+          ],
+          "note": "The Anthropic protocol maps medium and max only."
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Default Parameters, enable_thinking true"
+            },
+            {
+              "source": "alibaba-deep-thinking",
+              "locator": "Supported Models, Qwen4 tab (hybrid thinking, on by default)"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-qwen4-max",
+              "locator": "Default Parameters, temperature, top_p, top_k"
+            }
+          ],
+          "note": "These are the thinking-mode defaults; non-thinking uses temperature 0.7 and top_p 0.8."
+        }
+      }
+    },
+    "qwen4-35b-a3b": {
+      "status": "current",
+      "displayName": "Qwen4-35B-A3B",
+      "artifact": "Qwen/Qwen4-35B-A3B",
+      "facts": {
+        "revision": {
+          "value": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 56823261843,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "record.json safetensors.total"
+            }
+          ],
+          "note": "The tensor count includes extra weights. The model card describes a 35B MoE with 3B active, plus 20B n-gram embeddings and 2B MTP."
+        },
+        "license": {
+          "value": {
+            "name": "Apache-2.0",
+            "url": null
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 1048576,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "config.json"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "off",
+            "low",
+            "high",
+            "xhigh"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "encoding_qwen4.py, THINKING_MAPPING and normalize_thinking_controls"
+            },
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "tokenizer-compat/chat_template.jinja, reasoning_effort validation and default"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "encoding_qwen4.py, THINKING_MAPPING and normalize_thinking_controls"
+            },
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "tokenizer-compat/chat_template.jinja, reasoning_effort validation and default"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "encoding_qwen4.py, THINKING_MAPPING and normalize_thinking_controls"
+            },
+            {
+              "source": "hf-qwen4-35b-a3b",
+              "locator": "tokenizer-compat/chat_template.jinja, reasoning_effort validation and default"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "qwen4-35b-card",
+              "locator": "API Usage, input examples"
+            }
+          ]
+        }
+      }
+    },
     "qwen3.8-flash": {
       "status": "current",
       "displayName": "Qwen3.8 Flash",
@@ -547,6 +803,16 @@
               "locator": "Supported Models, Qwen3.8 Max series (hybrid thinking mode); enable_thinking switch"
             }
           ]
+        },
+        "successor": {
+          "value": "qwen4-max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "alibaba-text-models",
+              "locator": "Model selection, Prioritize quality (qwen4-max)"
+            }
+          ]
         }
       }
     },
@@ -811,6 +1077,65 @@
         "ledger"
       ],
       "reviewedAt": "2026-09-28"
+    },
+    {
+      "id": "qwen4-thinking",
+      "text": "The Qwen4 encoder defaults to high and preserves thinking. Its native reasoning_effort choices are off, low, high and xhigh. Check the serving engine before using top-level API aliases.",
+      "applies": [
+        "qwen4-35b-a3b"
+      ],
+      "class": "vendor",
+      "source": "qwen4-35b-card",
+      "locator": "API Usage, Thinking Control",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "qwen4-sampling",
+      "text": "For Qwen4 use top_k 20. With thinking enabled use temperature 1.0, top_p 0.95 and presence penalty 0. With thinking disabled use 0.7, 0.8 and 1.5 respectively. Budget for both reasoning and the answer.",
+      "applies": [
+        "qwen4-35b-a3b"
+      ],
+      "class": "vendor",
+      "source": "qwen4-35b-card",
+      "locator": "Best Practices, Sampling Parameters and Adequate Output Length",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "qwen4-max-effort-xhigh",
+      "text": "Qwen4 Max takes low, high or xhigh effort (default high); medium becomes high and max becomes xhigh. The default thinking budget is 131,072 tokens.",
+      "applies": [
+        "qwen4-max"
+      ],
+      "class": "vendor",
+      "source": "alibaba-qwen4-max",
+      "locator": "Reasoning Effort table; Default Parameters",
+      "surfaces": [
+        "card",
+        "reference"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "qwen4-max-preview-retired",
+      "text": "qwen4-max-preview is retired; requests to it are routed to qwen4-max at the standard rate, so call qwen4-max directly.",
+      "applies": [
+        "qwen4-max"
+      ],
+      "class": "vendor",
+      "source": "alibaba-qwen4-max",
+      "locator": "Introduction, preview retirement note",
+      "surfaces": [
+        "reference"
+      ],
+      "reviewedAt": "2026-11-24"
     }
   ]
 }

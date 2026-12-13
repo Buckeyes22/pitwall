@@ -146,7 +146,7 @@ class ParityTests(unittest.TestCase):
         cases = (
             ("sonnet-5", "claude-sonnet-55"),
             ("opus-4.8", "claude-opus-55"),
-            ("fable-5", "claude-fable-51"),
+            ("fable-5", "claude-fable-52"),
             ("haiku-5", "claude-haiku-55"),
         )
         for slug, anchor in cases:

@@ -9,10 +9,10 @@
       "pageType": "model",
       "fetch": "manual",
       "format": "html",
-      "observedHash": "sha256:431ad2835d23249f1a0abcc8f89b6397c8d42657bf188a8f736f415d48856280",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:431ad2835d23249f1a0abcc8f89b6397c8d42657bf188a8f736f415d48856280",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:76b0c40685589c76eeef5b5859fbfc676e37fa474e2e33788f9b02d3931769c9",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:76b0c40685589c76eeef5b5859fbfc676e37fa474e2e33788f9b02d3931769c9",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "tokenhub-text-generation",
@@ -21,10 +21,36 @@
       "pageType": "effort",
       "fetch": "manual",
       "format": "html",
-      "observedHash": "sha256:6c3d5870f930c3f292aee9b87e1412c94b814e59311a0d944f36d4763d874f7c",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:6c3d5870f930c3f292aee9b87e1412c94b814e59311a0d944f36d4763d874f7c",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:6c37c2254a494ea69718ad62bf827a59d9aad046bd5db8a2924c80e4af3a0c8d",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:6c37c2254a494ea69718ad62bf827a59d9aad046bd5db8a2924c80e4af3a0c8d",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "hf-hy4-flash",
+      "url": "https://huggingface.co/tencent/Hy4-flash",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "tencent/Hy4-flash",
+      "observedHash": "revision:1e3e4005da28b6ef7f53c1298b09c8e00bfc659e",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:1e3e4005da28b6ef7f53c1298b09c8e00bfc659e",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "hf-hy4",
+      "url": "https://huggingface.co/tencent/Hy4",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "tencent/Hy4",
+      "observedHash": "revision:d5189e504c89ca3bcf58a2d1b58e5a9f2ecdbe3d",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:d5189e504c89ca3bcf58a2d1b58e5a9f2ecdbe3d",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "hf-hy4-preview",
@@ -83,8 +109,14 @@
         ".*-(FP8|INT4|GGUF)"
       ],
       "seen": [
+        "Hy3",
         "Hy3-preview",
-        "Hy3-preview-Base"
+        "Hy3-preview-Base",
+        "Hy4",
+        "Hy4-base",
+        "Hy4-flash",
+        "Hy4-flash-base",
+        "Hy4-preview"
       ]
     }
   ]

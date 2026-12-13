@@ -26,6 +26,7 @@ class CodexAdapter(HarnessAdapter):
         "xhigh",
         "max",
         "ultra",
+        "persistent",
     )
     prompt_delivery = "stdin"
     binary_override_env = "CODEX_BIN"

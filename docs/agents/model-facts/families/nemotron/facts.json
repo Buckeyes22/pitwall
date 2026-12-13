@@ -1,0 +1,464 @@
+{
+  "schemaVersion": 1,
+  "unit": "families/nemotron",
+  "models": {
+    "nemotron-3.5-super-vl": {
+      "status": "current",
+      "displayName": "NVIDIA Nemotron 3.5 Super VL 120B-A12B BF16",
+      "artifact": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16",
+      "facts": {
+        "revision": {
+          "value": "fb0ee0bc6b3f70342afd8d84cb80dbadbaa8a1fe",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-super-vl",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 124453395976,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-super-vl",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "openmdw-1.1",
+            "url": "https://openmdw.ai/license/1-1/"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-super-vl",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 1048576,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-super-vl",
+              "locator": "config.json"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-super-vl",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-super-vl-effort",
+              "locator": "chat_template.jinja, enable_thinking"
+            }
+          ]
+        }
+      }
+    },
+    "nemotron-3.5-bolt-74b-a9b": {
+      "status": "current",
+      "displayName": "NVIDIA Nemotron 3.5 Bolt 74B-A9B BF16",
+      "artifact": "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-BF16",
+      "facts": {
+        "revision": {
+          "value": "e09a4cedb1787db1760375ee5539f222cae0c672",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-74b-a9b",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 74885081096,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-74b-a9b",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "openmdw-1.1",
+            "url": "https://openmdw.ai/license/1-1/"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-74b-a9b",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 262144,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-74b-a9b",
+              "locator": "config.json"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-74b-a9b",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-74b-a9b",
+              "locator": "chat_template.jinja, enable_thinking"
+            }
+          ]
+        }
+      }
+    },
+    "nemotron-3.5-bolt-e4b": {
+      "status": "current",
+      "displayName": "NVIDIA Nemotron 3.5 Bolt E4B BF16",
+      "artifact": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16",
+      "facts": {
+        "revision": {
+          "value": "45cdd367821cb229f1484dfa665954f738f710dc",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e4b",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 7996156490,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e4b",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "openmdw-1.1",
+            "url": "https://openmdw.ai/license/1-1/"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e4b",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 65536,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e4b",
+              "locator": "config.json"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 64
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e4b",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e4b",
+              "locator": "chat_template.jinja, enable_thinking"
+            }
+          ]
+        }
+      }
+    },
+    "nemotron-3.5-bolt-e2b": {
+      "status": "current",
+      "displayName": "NVIDIA Nemotron 3.5 Bolt E2B BF16",
+      "artifact": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-BF16",
+      "facts": {
+        "revision": {
+          "value": "a72c56a64fbff24246ca8ffb44e7e445c1d08631",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 5123178051,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "openmdw-1.1",
+            "url": "https://openmdw.ai/license/1-1/"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "README.md, context length and deployment guidance"
+            },
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "config.json, max_position_embeddings",
+              "states": 131072,
+              "disagrees": true
+            }
+          ],
+          "note": "The card specifies 64K and the example serves 65,536 tokens. The position limit is larger."
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 64
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-bolt-e2b",
+              "locator": "chat_template.jinja, enable_thinking"
+            }
+          ]
+        }
+      }
+    },
+    "nemotron-3.5-lightning": {
+      "status": "current",
+      "displayName": "NVIDIA Nemotron 3.5 Lightning 30B-A3B",
+      "artifact": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",
+      "facts": {
+        "revision": {
+          "value": "a9904d24bcc1d289a1950fa9d2b978c47cf903b9",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 31577937344,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "openmdw-1.1",
+            "url": "https://openmdw.ai/license/1-1/"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "README.md, context length and deployment guidance"
+            },
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "config.json, max_position_embeddings",
+              "states": 262144,
+              "disagrees": true
+            }
+          ],
+          "note": "The model card documents 1M deployments on Blackwell. The default configuration targets a 256K deployment."
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "nemotron-3.5-lightning",
+              "locator": "chat_template.jinja, enable_thinking"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "guidance": [
+    {
+      "id": "nemotron-3.5-super-vl-thinking",
+      "text": "Set enable_thinking explicitly when switching checkpoints. This template defaults to on.",
+      "applies": [
+        "nemotron-3.5-super-vl"
+      ],
+      "source": "nemotron-3.5-super-vl-effort",
+      "locator": "chat_template.jinja, enable_thinking",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13",
+      "class": "artifact"
+    },
+    {
+      "id": "nemotron-3.5-bolt-74b-a9b-thinking",
+      "text": "Set enable_thinking explicitly when switching checkpoints. This template defaults to on.",
+      "applies": [
+        "nemotron-3.5-bolt-74b-a9b"
+      ],
+      "source": "nemotron-3.5-bolt-74b-a9b",
+      "locator": "chat_template.jinja, enable_thinking",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13",
+      "class": "artifact"
+    },
+    {
+      "id": "nemotron-3.5-bolt-e4b-thinking",
+      "text": "Set enable_thinking explicitly when switching checkpoints. This template defaults to off.",
+      "applies": [
+        "nemotron-3.5-bolt-e4b"
+      ],
+      "source": "nemotron-3.5-bolt-e4b",
+      "locator": "chat_template.jinja, enable_thinking",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13",
+      "class": "artifact"
+    },
+    {
+      "id": "nemotron-3.5-bolt-e2b-thinking",
+      "text": "Set enable_thinking explicitly when switching checkpoints. This template defaults to off.",
+      "applies": [
+        "nemotron-3.5-bolt-e2b"
+      ],
+      "source": "nemotron-3.5-bolt-e2b",
+      "locator": "chat_template.jinja, enable_thinking",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13",
+      "class": "artifact"
+    },
+    {
+      "id": "nemotron-3.5-lightning-thinking",
+      "text": "Set enable_thinking explicitly when switching checkpoints. This template defaults to on.",
+      "applies": [
+        "nemotron-3.5-lightning"
+      ],
+      "source": "nemotron-3.5-lightning",
+      "locator": "chat_template.jinja, enable_thinking",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13",
+      "class": "artifact"
+    }
+  ]
+}

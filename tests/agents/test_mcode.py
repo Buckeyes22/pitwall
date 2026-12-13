@@ -11,7 +11,9 @@ from pitwall.agents.harnesses import get_adapter
 from pitwall.agents.registry import load_registry
 from tests.agents.shim_test_support import ShimSandbox
 
-M31 = "minimax/MiniMax-M3.1-Flash-Preview"
+M31 = "minimax/MiniMax-M3.1-Flash"
+M4 = "minimax/MiniMax-M4"
+PREVIEW = "minimax/MiniMax-M3.1-Flash-Preview"
 
 
 def _run(args: list[str], **env: str):
@@ -95,6 +97,20 @@ def test_short_model_flag_becomes_one_long_flag(forwarded: list[str]) -> None:
         sandbox.cleanup()
 
 
+@pytest.mark.parametrize("model", [M31, M4, PREVIEW])
+def test_explicit_minimax_model_and_effort_are_forwarded(model: str) -> None:
+    sandbox, result = _run(["--model", model, "--effort", "xhigh"])
+    try:
+        assert result.returncode == 0, result.stderr
+        args = sandbox.captured_args()
+        assert args.count("--model") == 1
+        assert args[args.index("--model") + 1] == model
+        assert args[args.index("--effort") + 1] == "xhigh"
+        assert sandbox.ledger_records()[-1]["model"] == model
+    finally:
+        sandbox.cleanup()
+
+
 def test_variant_suffix_is_kept_and_validated_on_its_base() -> None:
     sandbox, result = _run(["--model", f"{M31}#none-thinking"])
     try:
@@ -160,14 +176,19 @@ def test_workflow_args_and_registered_models() -> None:
         "high",
     ]
     assert adapter.workflow_args(M31, None, Path("/p.md")) == ["/p.md", "--model", M31]
-    models = load_registry()["harnesses"]["mcode"]["models"]
+    harness = load_registry()["harnesses"]["mcode"]
+    assert harness["defaultModel"]["fallback"] == M31
+    models = harness["models"]
     assert set(models) == {
         "minimax/MiniMax-M2.7",
         "minimax/MiniMax-M2.7-highspeed",
         "minimax/MiniMax-M3",
         M31,
+        M4,
+        PREVIEW,
     }
-    assert models[M31]["effortValues"] == ["low", "medium", "high", "xhigh", "max"]
+    for model in (M31, M4, PREVIEW):
+        assert models[model]["effortValues"] == ["low", "medium", "high", "xhigh", "max"]
     assert models["minimax/MiniMax-M3"]["effortValues"] == []
 
 
@@ -175,6 +196,7 @@ def test_npm_install_recipe(tmp_path: Path) -> None:
     spec = next(s for s in setup.load_install_specs(system_name="Linux") if s.harness_id == "mcode")
     assert spec.recipe.kind == "npm"
     assert spec.recipe.package == "@minimax-ai/code"
+    assert spec.recipe.version == "0.8.8"
     binary = tmp_path / ".minimax-code/bin/mcode"
     binary.parent.mkdir(parents=True)
     binary.write_text("#!/bin/sh\nexit 0\n")

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "unit": "families/claude-fable-5",
-  "runtimeReference": "references/model-prompting.md#claude-fable-51",
+  "runtimeReference": "references/model-prompting.md#claude-fable-52",
   "promptReference": "prompting/anthropic-claude-fable-5-prompting-reference.md",
   "models": {
     "claude-fable-5": {
@@ -60,12 +60,12 @@
           "method": "reviewed",
           "evidence": [
             {
-              "source": "anthropic-fable-5-migration",
-              "locator": "Thinking bullet, line 25"
+              "source": "anthropic-fable-5-2-whats-new",
+              "locator": "Thinking and tool choice (adaptive thinking already always on from Claude Fable 5)"
             },
             {
               "source": "anthropic-fable-5",
-              "locator": "Capabilities table, Thinking row"
+              "locator": "Good to know, adaptive thinking bullet"
             }
           ]
         },
@@ -95,13 +95,7 @@
     "claude-fable-5.1": {
       "status": "current",
       "displayName": "Claude Fable 5.1",
-      "routes": [
-        {
-          "harness": "claude",
-          "model": "fable",
-          "register": true
-        }
-      ],
+      "routes": [],
       "facts": {
         "contextWindow": {
           "value": 1000000,
@@ -181,8 +175,8 @@
           "method": "reviewed",
           "evidence": [
             {
-              "source": "anthropic-fable-5-1-whats-new",
-              "locator": "Behavior differences, Unchanged from Claude Fable 5, adaptive thinking bullet"
+              "source": "anthropic-fable-5-2-migration",
+              "locator": "Migrating to Claude Fable 5.2 from Claude Fable 5.1, opening paragraph (always-on adaptive thinking matches 5.1)"
             }
           ]
         },
@@ -190,10 +184,6 @@
           "value": true,
           "method": "reviewed",
           "evidence": [
-            {
-              "source": "anthropic-fable-5-1-whats-new",
-              "locator": "Behavior differences, Unchanged from Claude Fable 5, temperature bullet"
-            },
             {
               "source": "anthropic-deprecations",
               "locator": "API parameter deprecations table, temperature/top_p/top_k row"
@@ -208,6 +198,16 @@
             {
               "source": "anthropic-fable-5-1",
               "locator": "Availability table, Released row"
+            }
+          ]
+        },
+        "successor": {
+          "value": "claude-fable-5.2",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-1",
+              "locator": "Page header, Legacy notice"
             }
           ]
         }
@@ -302,10 +302,6 @@
           "method": "reviewed",
           "evidence": [
             {
-              "source": "anthropic-fable-5-1-whats-new",
-              "locator": "Behavior differences, Unchanged from Claude Fable 5, temperature bullet"
-            },
-            {
               "source": "anthropic-deprecations",
               "locator": "API parameter deprecations table, temperature/top_p/top_k row"
             }
@@ -318,6 +314,267 @@
           "evidence": [
             {
               "source": "anthropic-mythos-5-1",
+              "locator": "Availability table, Released row"
+            }
+          ]
+        },
+        "successor": {
+          "value": "claude-mythos-5.2",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2-migration",
+              "locator": "Migrating to Claude Mythos 5.2 from Claude Mythos 5.1"
+            }
+          ]
+        }
+      }
+    },
+    "claude-fable-5.2": {
+      "status": "current",
+      "displayName": "Claude Fable 5.2",
+      "routes": [
+        {
+          "harness": "claude",
+          "model": "fable",
+          "register": true
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Capabilities table, Context window row"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 128000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Capabilities table, Max output row"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Capabilities table, Input to output row"
+            }
+          ]
+        },
+        "knowledgeCutoff": {
+          "value": "Jun 2026",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Capabilities table, Reliable knowledge cutoff row"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-effort",
+              "locator": "Effort levels table, availability column; Recommended effort levels for Claude Fable 5.2 & Claude Mythos 5.2"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Capabilities table, Default effort row"
+            },
+            {
+              "source": "anthropic-effort",
+              "locator": "Recommended effort levels for Claude Fable 5.2 & Claude Mythos 5.2"
+            },
+            {
+              "source": "cc-model-config",
+              "locator": "Adjust effort level, default effort list item 5 (Fable 5.2 defaults to medium)",
+              "disagrees": true,
+              "states": "medium"
+            }
+          ],
+          "note": "The API default is high; Claude Code starts Fable 5.2 at medium unless a level is set."
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Capabilities table, Thinking row (Adaptive, always on)"
+            },
+            {
+              "source": "anthropic-fable-5-2-whats-new",
+              "locator": "Thinking and tool choice"
+            }
+          ]
+        },
+        "samplingLocked": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-deprecations",
+              "locator": "API parameter deprecations table, temperature/top_p/top_k row"
+            },
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Good to know, sampling parameters bullet"
+            }
+          ],
+          "note": "Non-default temperature, top_p or top_k returns a 400 error."
+        },
+        "released": {
+          "value": "2026-11-09",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Availability table, Released row"
+            }
+          ]
+        }
+      }
+    },
+    "claude-mythos-5.2": {
+      "status": "current",
+      "displayName": "Claude Mythos 5.2",
+      "routes": [],
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
+              "locator": "Capabilities table, Context window row"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 128000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
+              "locator": "Capabilities table, Max output row"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
+              "locator": "Capabilities table, Input to output row"
+            }
+          ]
+        },
+        "knowledgeCutoff": {
+          "value": "Jun 2026",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
+              "locator": "Capabilities table, Reliable knowledge cutoff row"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-effort",
+              "locator": "Effort levels table, availability column; Recommended effort levels for Claude Fable 5.2 & Claude Mythos 5.2"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
+              "locator": "Capabilities table, Default effort row"
+            },
+            {
+              "source": "anthropic-effort",
+              "locator": "Recommended effort levels for Claude Fable 5.2 & Claude Mythos 5.2"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
+              "locator": "Capabilities table, Thinking row (Adaptive, always on)"
+            },
+            {
+              "source": "anthropic-fable-5-2-whats-new",
+              "locator": "Thinking and tool choice"
+            }
+          ]
+        },
+        "samplingLocked": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-deprecations",
+              "locator": "API parameter deprecations table, temperature/top_p/top_k row"
+            },
+            {
+              "source": "anthropic-fable-5-2",
+              "locator": "Good to know, sampling parameters bullet"
+            }
+          ],
+          "note": "Non-default temperature, top_p or top_k returns a 400 error."
+        },
+        "released": {
+          "value": "2026-11-09",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "anthropic-mythos-5-2",
               "locator": "Availability table, Released row"
             }
           ]
@@ -363,13 +620,13 @@
         "claude-fable-5"
       ],
       "class": "vendor",
-      "source": "anthropic-fable-5-migration",
-      "locator": "Model overview and migration guide, thinking bullets",
+      "source": "anthropic-fable-5-2-migration",
+      "locator": "Migrating to Claude Fable 5.2 from Claude Fable 5, opening paragraph (always-on adaptive thinking matches Fable 5)",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "fable-5-no-reasoning-echo",
@@ -474,21 +731,6 @@
       "reviewedAt": "2026-09-28"
     },
     {
-      "id": "fable-alias-reaches-5-1",
-      "text": "In Claude Code the fable alias reaches Fable 5.1, except in Claude apps gateway sessions where it stays on Fable 5. Select claude-fable-5 by name to get Fable 5.",
-      "applies": [
-        "claude-fable-5.1"
-      ],
-      "class": "harness",
-      "source": "cc-model-config",
-      "locator": "Fable alias resolution",
-      "surfaces": [
-        "reference",
-        "ledger"
-      ],
-      "reviewedAt": "2026-09-28"
-    },
-    {
       "id": "fable-5-1-effort-high",
       "text": "Start at high, the default. At medium it roughly matches Fable 5 at lower cost, and at low it often rivals Opus and Sonnet models on cost per task. Re-run sweeps, as levels are recalibrated.",
       "applies": [
@@ -510,13 +752,13 @@
         "claude-fable-5.1"
       ],
       "class": "vendor",
-      "source": "anthropic-fable-5-1-whats-new",
-      "locator": "Breaking changes; Unchanged from Claude Fable 5",
+      "source": "anthropic-fable-5-2-migration",
+      "locator": "Migrating to Claude Fable 5.2 from Claude Fable 5.1, opening paragraph",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "fable-5-1-quiet-tool-runs",
@@ -595,18 +837,18 @@
     },
     {
       "id": "fable-5-1-append-only-history",
-      "text": "Thinking blocks are bound to the model and conversation, and earlier models cannot read them. Editing earlier turns can fail with a 400, so keep history append-only.",
+      "text": "Thinking blocks pass only while everything before them is unchanged, and a failed prefix check may return a 400. Keep history append-only and send changes as mid-conversation system messages.",
       "applies": [
         "claude-fable-5.1"
       ],
       "class": "vendor",
-      "source": "anthropic-fable-5-1-whats-new",
-      "locator": "Breaking changes",
+      "source": "anthropic-fable-5-1-prompting",
+      "locator": "Keep the conversation history append-only",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "mythos-5-1-verification-required",
@@ -625,17 +867,191 @@
     },
     {
       "id": "mythos-5-1-no-conversation-check",
-      "text": "Unlike Fable 5.1 it does not run the check that rejects thinking blocks after earlier turns change, though edits still restart the prompt cache. Keep history append-only anyway to keep cache hits.",
+      "text": "On Amazon Bedrock it does not reject thinking blocks after earlier turns change; Mythos 5.2 does. Keep history append-only anyway, since edits also restart the prompt cache.",
       "applies": [
         "claude-mythos-5.1"
       ],
       "class": "vendor",
-      "source": "anthropic-fable-5-1-migration",
-      "locator": "Migrating to Claude Mythos 5.1 from Claude Mythos 5",
+      "source": "anthropic-fable-5-2-migration",
+      "locator": "Migrating to Claude Mythos 5.2 from Claude Mythos 5.1, second paragraph",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-10-07"
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-alias-reaches-5-2",
+      "text": "In Claude Code v2.1.321 and later, fable selects Fable 5.2 except in Claude apps gateway sessions, where it selects Fable 5. ANTHROPIC_DEFAULT_FABLE_MODEL overrides the alias. Fable 5.2 defaults to medium in Claude Code and high in the API.",
+      "applies": [
+        "claude-fable-5.2"
+      ],
+      "class": "harness",
+      "source": "cc-model-config",
+      "locator": "Fable alias resolution, Fable version requirements and Adjust effort level",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "fable-5-2-effort-high",
+      "text": "Start at high; most of the capability gain is already there. Use medium for interactive work, xhigh only where evals show a gain, and re-run the effort sweep instead of reusing Fable 5.1 settings.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Calibrate effort",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-prefix-check",
+      "text": "Changing the system prompt, tools or any earlier message mid-conversation now fails the prefix check with a 400. Keep history append-only; Claude Code and the Agent SDK already do.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-whats-new",
+      "locator": "Breaking changes, Editing earlier turns invalidates thinking blocks",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-forced-tool-choice",
+      "text": "Forced tool choice (any, or a named tool) returns a 400, as does disabling thinking. For schema-valid output keep tool_choice auto and use strict tool use or JSON outputs.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-whats-new",
+      "locator": "Thinking and tool choice",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-think-less-lines",
+      "text": "Lines asking it to answer without deliberating no longer stop thinking at medium effort and above. Remove them and lower effort for easy turns; keep max_tokens large enough for thinking plus text.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Calibrate effort; Review prompts and harnesses designed for earlier models",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-finish-task",
+      "text": "On long tasks it may stop early with a list of what remains or an offer to continue, more often at low and medium effort. For unattended runs, tell it to work through ordinary obstacles and finish.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Finish the whole task",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-code-ownership",
+      "text": "Telling it the code is its own makes it consolidate duplicates and fix nearby problems, with far more tokens and unrequested changes. Omit that where the user wants minimal edits, and check its PR summaries against the diff.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Say who owns the code",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-trim-cautions",
+      "text": "It follows accumulated cautions closely and reads any rule with never as absolute. Prune stale notes and memory, and list the routine steps it may take without approval.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Keep caution from piling up",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-quiet-tool-runs",
+      "text": "Its updates between tool calls arrive as thinking blocks that are empty at the default display, so long turns look silent. Set thinking display to updates or summarized.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Keep users informed during long turns",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "fable-5-2-subagents",
+      "text": "It plans and orchestrates other models well, and at xhigh and max it may start subagents to review its own work. Check which model subagents use, since they can dominate session cost.",
+      "applies": [
+        "claude-fable-5.2",
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-fable-5-2-prompting",
+      "locator": "Set expectations for subagents",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "mythos-5-2-verification-required",
+      "text": "Mythos 5.2 shares Fable 5.2's specs and price under the id claude-mythos-5-2, but only organizations verified through an Anthropic program, such as the Cyber Verification Program, can use it.",
+      "applies": [
+        "claude-mythos-5.2"
+      ],
+      "class": "vendor",
+      "source": "anthropic-mythos-5-2",
+      "locator": "Claude Fable 5.2 and Claude Mythos 5.2 section",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
     }
   ]
 }
