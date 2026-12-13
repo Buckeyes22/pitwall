@@ -59,6 +59,26 @@ def test_qwen_decision(output, flags, code, decision):
         doc = json.loads((path / "result.json").read_text())
         facts = read_evidence(path, doc)
         assert verdict(doc, facts, answer=(path / "stdout.log").read_bytes()) == decision
+        from pitwall.agents.managed_channel import _launch_path, _next_event
+        from pitwall.agents.result import inspect_decision
+
+        env = s.environment()
+        assert inspect_decision(path) == decision
+        launch = _launch_path(env, path.name)
+        launch.mkdir(parents=True, exist_ok=True)
+        capture = launch / "launcher.stdout.log"
+        capture.write_bytes(p.stdout)
+
+        def observe():
+            return _next_event(env, path.name, None, wait_seconds=0.1)["decision"]
+
+        assert observe() == decision
+        if code == 0:
+            capture.write_bytes(b"SHIM-DONE exit=0\nmore output\n")
+            assert observe() == "awaiting-review"
+            capture.write_bytes(p.stdout)
+            (path / "completion.json").unlink()
+            assert observe() == inspect_decision(path) == "awaiting-review"
         if "different" in output:
             assert facts["identity"] == "mismatch" and facts["reportedModel"] == "different"
         else:

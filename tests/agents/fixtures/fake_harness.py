@@ -71,6 +71,8 @@ def main() -> int:
             capture_output=True,
         )
         sys.stderr.buffer.write(completed.stderr)
+        if not completed.returncode:
+            print("nested dispatch completed")
         return completed.returncode
 
     _write_bytes("FAKE_ARGS_FILE", b"\0".join(arg.encode() for arg in args))

@@ -111,6 +111,7 @@
     var round = (task.round === undefined || task.round === null) ? "—" : textOf(task.round);
     card.appendChild(el("span", "meta", "Route: " + route + " · Round: " + round));
     card.appendChild(el("span", "state-text", "State: " + (textOf(task.state) || "unknown")));
+    if (task.decision) { card.appendChild(el("span", "meta", "Decision: " + textOf(task.decision))); }
     var deps = list(task.dependsOn).map(textOf).filter(function (dep) { return dep !== ""; });
     card.appendChild(el("span", "deps", "Depends on: " + (deps.length ? deps.join(", ") : "nothing")));
     if (task.reason) { card.appendChild(el("span", "deps", "Reason: " + textOf(task.reason))); }

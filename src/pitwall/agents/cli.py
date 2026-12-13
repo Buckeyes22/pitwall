@@ -216,7 +216,7 @@ def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     return None
 
 
-def _runs_show(dispatch_id: str | None) -> int:
+def _runs_show(dispatch_id: str | None, *, decision: bool = False) -> int:
     dispatch_id = _infer_dispatch_id(dispatch_id, "show")
     if dispatch_id is None:
         return 2
@@ -227,6 +227,11 @@ def _runs_show(dispatch_id: str | None) -> int:
         return 1
     with contextlib.suppress(OSError, ValueError):
         reconcile_run(os.environ, path)
+    if decision:
+        from .result import inspect_decision
+
+        print(json.dumps({"dispatchId": path.name, "decision": inspect_decision(path)}))
+        return 0
     target = path / "result.json"
     if not target.is_file():
         target = path / "run.json"
@@ -2341,6 +2346,9 @@ def _add_run_commands(subparsers: Any) -> None:
     )
     repair.add_argument("dispatch_id")
     show = run_commands.add_parser("show", help="Show one run record.")
+    show.add_argument(
+        "--decision", action="store_true", help="Check the current decision and artifact evidence."
+    )
     show.add_argument("dispatch_id", nargs="?", default=None)
     logs = run_commands.add_parser("logs", help="Print a run's stdout and/or stderr.")
     logs.add_argument("dispatch_id")
@@ -2870,7 +2878,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     if args.runs_command == "show":
-        return _runs_show(args.dispatch_id)
+        return _runs_show(args.dispatch_id, decision=args.decision)
     if args.runs_command == "logs":
         return _runs_logs(args.dispatch_id, args.channel)
     if args.runs_command == "diff":

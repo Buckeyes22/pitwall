@@ -475,3 +475,105 @@ def verdict(
     if require_check or expected != "answer":
         return "needs-verification"
     return "usable"
+
+
+def completion(run: Path, code: int) -> dict[str, Any]:
+    return {
+        "dispatchId": run.name,
+        "exitCode": code,
+        "outcome": hashlib.sha256((run / EVIDENCE_FILE).read_bytes()).hexdigest(),
+    }
+
+
+def completed(run: Path, code: int, capture: Path | None = None) -> bool:
+    """Bind the wrapper flush to this attempt, checking captured framing where available."""
+    try:
+        if json.loads((run / "completion.json").read_bytes()) != completion(run, code):
+            return False
+        if capture is not None:
+            suffix = f"\nSHIM-DONE exit={code}\n".encode()
+            with capture.open("rb") as stream:
+                stream.seek(-len(suffix), 2)
+                return stream.read() == suffix
+        return True
+    except OSError, ValueError:
+        return False
+
+
+def _task_record(root: Path, workflow: str, task: str) -> Mapping[str, Any]:
+    if Path(workflow).name != workflow or workflow in {".", ".."}:
+        raise ValueError("invalid workflow")
+    state = root / "workflows" / workflow / "state.json"
+    if state.is_file():
+        doc = json.loads(state.read_bytes())
+        if doc["workflowId"] == workflow:
+            return dict(doc["tasks"][task])
+    for path in (root / "queues").glob("*/queue.json"):
+        if path.parent.name[:12] == workflow:
+            queue = json.loads(path.read_bytes())
+            return next(t for t in queue["tasks"] if t["id"] == task)
+    raise ValueError("missing task")
+
+
+def inspect_decision(
+    run: Path, capture: Path | None = None, *, task: Mapping[str, Any] | None = None
+) -> str:
+    """Read-only operator view. Never promote a task on its child exit alone."""
+    pending = "awaiting-review"
+    try:
+        result = json.loads((run / "result.json").read_bytes())
+        if "schemaVersion" not in result:
+            return "recorded" if result.get("status") == "succeeded" else pending
+        if result["dispatchId"] != run.name or run.is_symlink():
+            return pending
+        facts = read_evidence(run, result)
+        if facts is None or facts["control"] != "completed" or result["exitCode"]:
+            return verdict(result, facts)
+        if not completed(run, 0, capture) or facts["persistence"] == "failed":
+            return pending
+        output = run / "stdout.log"
+        if output.is_symlink():
+            return pending
+        answer = output.read_bytes()
+        if not result.get("workflowId"):
+            return verdict(result, facts, answer=answer)
+        if task is None:
+            task = _task_record(run.parent.parent, result["workflowId"], result["taskId"])
+        if task["attempts"][-1]["dispatchId"] != run.name:
+            return pending
+        if task["state"] == "verification_failed":
+            return "verification-failed"
+        if task["state"] not in {"succeeded", "verified", "merged"}:
+            return pending
+        proof = task["acceptance"]
+        if (
+            proof["dispatchId"] != run.name
+            or proof["result"] != result_digest(result)
+            or proof["policy"] != POLICY_VERSION
+            or proof["evidence"]
+            != hashlib.sha256(
+                json.dumps(
+                    facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode()
+            ).hexdigest()
+        ):
+            return pending
+        for name, digest in proof["outputs"].items():
+            if (
+                name not in {"stdout.log", "stderr.log", "changes.patch", "changeset.json"}
+                or (run / name).is_symlink()
+                or hashlib.sha256((run / name).read_bytes()).hexdigest() != digest
+            ):
+                return pending
+        if (
+            "verificationDigest" in proof
+            and hashlib.sha256(Path(task["verificationPath"]).read_bytes()).hexdigest()
+            != proof["verificationDigest"]
+        ):
+            return pending
+        decision = verdict(
+            result, facts, answer=answer, verified=True if proof["decision"] == "verified" else None
+        )
+        return decision if decision == proof["decision"] else pending
+    except OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, StopIteration:
+        return pending

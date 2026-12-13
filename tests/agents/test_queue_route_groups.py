@@ -525,5 +525,11 @@ def test_queue_selects_only_the_bound_answer(fixture: QueueFixture):
     path = Path(task["groupResultPath"])
     answer = selected_artifact(path)
     assert answer and answer.read_text().strip() == "selected answer"
+    from pitwall.agents.board_api import _queue
+    from pitwall.agents.result import inspect_decision
+
+    assert inspect_decision(answer.parent) == "usable"
+    assert _queue(fixture.env, fixture.repo)["tasks"][0]["decision"] == "usable"
     answer.write_text("wrong")
+    assert _queue(fixture.env, fixture.repo)["tasks"][0]["decision"] == "awaiting-review"
     assert selected_artifact(path) is None

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .result import read_evidence, verdict
+from .result import completed, read_evidence, verdict
 from .run_store import atomic_create_json, atomic_write_json, state_root
 
 
@@ -26,6 +26,8 @@ def _decision(run: Path, result: Mapping[str, Any], code: int) -> tuple[str, str
         return (
             "preflight-failed" if result["status"] == "preflight_failed" else "missing-evidence"
         ), None
+    if not code and not completed(run, code):
+        return "missing-completion", None
     if evidence["persistence"] == "failed":
         return "persistence-failed", None
     if evidence["control"] == "completed" and evidence["response"] == "incomplete":

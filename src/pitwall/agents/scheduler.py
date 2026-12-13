@@ -512,6 +512,11 @@ class _ProductionRunner:
                 "timed_out" if exit_code == 124 else "cancelled" if exit_code == 130 else "failed"
             )
         )
+        if status == "succeeded":
+            from .result import completed
+
+            if exit_code or not completed(result_path.parent, exit_code, stdout_path):
+                status, exit_code = "failed", exit_code or 74
         if result is None:
             # A tier-4 pause writes no result document; classify it as paused
             # rather than a transport failure so the scheduler can wait on asks.
@@ -1603,10 +1608,15 @@ def _acceptance(
         workflow_id,
     ):
         raise WorkflowRunError("cross-attempt task result")
+    from .result import completed
+
+    if not completed(run, 0):
+        raise WorkflowRunError("missing wrapper completion")
     facts = read_evidence(run, result)
     expected = task.get("expect", "change" if task["mode"] == "write" else "answer")
     if (
         not facts
+        or facts["persistence"] == "failed"
         or facts["expected"] != expected
         or facts["strictIdentity"] != task.get("strictIdentity", False)
     ):

@@ -149,6 +149,9 @@ class SteerIntegrationTests(unittest.TestCase):
         )
         control = json.loads((self.run_dir / "control.json").read_bytes())
         self.assertEqual("stopped", control["control"])
+        from pitwall.agents.result import inspect_decision
+
+        self.assertEqual("stopped", inspect_decision(self.run_dir))
         self.assertEqual(0, control["childExit"])
         self.assertTrue(control["requested"])
         self.assertEqual(["0001"], control["acknowledged"])

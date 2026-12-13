@@ -1757,9 +1757,7 @@ class _LegacyDispatch:
                     },
                 )
                 if stopped:
-                    self.process_result = result = replace(
-                        result, exit_code=result.exit_code or 130
-                    )
+                    self.process_result = result = replace(result, exit_code=self.child_exit or 130)
                     state, outcome, terminal_event = "cancelled", "cancelled", "dispatch.cancelled"
         if pause_reason is not None:
             return _finish_paused(
@@ -1805,6 +1803,14 @@ class _LegacyDispatch:
             _emit_sentinel(
                 code, leading_newline=True, receipt=self._terminal_record if self.receipts else None
             )
+            if store.artifact(EVIDENCE_FILE).is_file():
+                from .result import completion
+
+                try:
+                    store.write_json("completion.json", completion(store.path, code))
+                except OSError:
+                    print("cannot confirm wrapper completion, reconcile this run", file=sys.stderr)
+                    code = code or 74
         return code
 
     def _failure_member(self, state: str) -> dict[str, Any] | None:
@@ -2024,6 +2030,11 @@ class _LegacyDispatch:
                 terminal_data["softDenialReason"] = self.soft_denial_reason
             if failure is not None:
                 terminal_data["failureKind"] = failure["kind"]
+            terminal_data["decision"] = (
+                self.control
+                if self.control != "completed"
+                else ("failed" if result.exit_code else "awaiting-review")
+            )
             self.emitter.emit(terminal_event, terminal_data)
         finally:
             if not self.routing.retain_prompt:

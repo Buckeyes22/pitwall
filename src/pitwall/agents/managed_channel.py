@@ -911,12 +911,26 @@ def _next_event(
             # run.json was read before result.json; the supervisor writes run.json's
             # terminal state (with softDenialReason) first, so read it again now.
             terminal_run_doc = _read_json(run_dir / "run.json") or run_doc or {}
+            from .result import inspect_decision
+
+            launch = _launch_path(env, dispatch_id)
+            if (
+                result.get("status") == "succeeded"
+                and not (run_dir / "completion.json").exists()
+                and time.monotonic() < deadline
+                and _launcher_alive(env, dispatch_id)
+            ):
+                time.sleep(min(POLL_INTERVAL_SECONDS, max(0.0, deadline - time.monotonic())))
+                continue
             payload = _terminal_payload(
                 dispatch_id,
                 result,
                 launcher=_launcher_record(_launch_path(env, dispatch_id)),
                 soft_denial_reason=terminal_run_doc.get("softDenialReason"),
                 artifacts=RunStore(state_root(env), dispatch_id).artifact_summary(),
+            )
+            payload["decision"] = inspect_decision(
+                run_dir, launch / "launcher.stdout.log" if launch.is_dir() else None
             )
             unacked = _unacked_steer_ids(run_dir, dispatch_id)
             if unacked is not None:

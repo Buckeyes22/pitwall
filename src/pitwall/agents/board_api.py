@@ -113,6 +113,19 @@ def _queue(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
         reason = task.get("reason", task.get("parkReason"))
         if reason is not None:
             item["reason"] = reason
+        if task.get("attempts"):
+            from .result import inspect_decision
+            from .run_store import state_root
+
+            dispatch_id = task["attempts"][-1].get("dispatchId")
+            if (
+                isinstance(dispatch_id, str)
+                and Path(dispatch_id).name == dispatch_id
+                and dispatch_id not in {"", ".", ".."}
+            ):
+                item["decision"] = inspect_decision(
+                    state_root(env) / "runs" / dispatch_id, task=task
+                )
         tasks.append(item)
     return {"tasks": tasks, "queueId": document.get("queueId"), "base": document.get("base")}
 

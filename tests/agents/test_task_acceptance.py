@@ -53,6 +53,18 @@ def test_required_answer(text, check, count):
         proc = execute(s, env, repo, body)
         assert len(record(s)) == count, (proc.stdout, proc.stderr)
         assert proc.returncode == (0 if count == 2 else 1)
+        producer = next(r for r in record(s) if r["taskId"] == "a")
+        inspected, _ = run(
+            [configs["main"], "agents", "runs", "show", producer["dispatchId"], "--decision"],
+            env,
+            repo,
+        )
+        expected = (
+            "failed"
+            if not text
+            else {"false": "verification-failed", "true": "verified", None: "usable"}[check]
+        )
+        assert json.loads(inspected.stdout)["decision"] == expected, inspected.stderr
         if count == 2:
             producer = next(r for r in record(s) if r["taskId"] == "a")
             run_dir = next(p for p in s.run_directories() if p.name == producer["dispatchId"])
