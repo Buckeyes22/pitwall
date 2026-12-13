@@ -82,9 +82,12 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | Unit | Worker | Base | Checkpoint | Failing case / positive control | Tests | Exclusions | Result |
 |---|---|---|---|---|---|---|---|
 | R16-U1 timing record | GLM-5.4 via OpenCode | 036c920d | report + diff | none before; fake-clock phases, null not zero, interval union | 24 unit tests, import weight | dispatch wiring | Integrated 00198637. Integrator verified 24 passed, mypy clean, no suppressions. |
-| R16-U4 paired benchmark | Gemini via Antigravity | 036c920d | report + diff | alternating pairs, timeouts kept, gate verdict | stats unit tests + 2-pair smoke | src/ | Running |
-| R16-U2 dispatch wiring | GLM-5.4 via OpenCode | 66384e56 | report + diff | every terminal path writes a record; timing failure changes nothing | dispatch timing tests, agents suite | scheduler, queue | Running |
-| R17-A streaming ledger | Gemini via Antigravity | 66384e56 | report + diff | audit baseline 1.19 MB → 30.02 MB peak; equivalence with old algorithm | memory bound and equivalence tests | dispatch, retention | Queued for the next free slot |
+| R16-U4 paired benchmark | Gemini via Antigravity | 036c920d | report + diff | alternating pairs, timeouts kept, gate verdict | stats unit tests + 2-pair smoke | src/ | Integrated. 16 tests; direct, group and workflow paths ran offline. |
+| R16-U2 dispatch wiring | GLM-5.4 via OpenCode, continued on Grok 4.7 | 66384e56 | report + diff | every terminal path writes a record; timing failure changes nothing | dispatch timing tests, agents suite | scheduler, queue | First attempt timed out (exit 124) at 38/40 focused tests with an oversized dispatch.py diff; continuation running |
+| R17-A streaming ledger | Gemini via Antigravity | 66384e56 | report + diff | audit baseline 1.19 MB → 30.02 MB peak; equivalence with old algorithm | memory bound and equivalence tests | dispatch, retention | Integrated. Integrator rerun: incremental peak 1,188,594 / 30,015,508 / 300,909,058 B before and 136,768 / 136,786 / 136,796 B after at 1k / 25k / 250k rows; ratio 1.0001; identical totals hash. 463 related tests passed. |
+| R16-U5 queue and managed paths | Gemini via Antigravity | 8cc07a55 | report + diff | both builds offline or explicit not-applicable | 26 bench tests + smoke | src/ | Integrated. All five paths run offline. |
+| R18-A policy library | Gemini via Antigravity | d2b9635e | report + diff | 8-process race on the last allowance; unknown cost never zero | 51 tests | wiring | Integrated after integrator review of reserve/settle/locality. |
+| R16-U3 correlation and CLI | GLM-5.4 via OpenCode | 9706639b | report + diff | acceptance time across failed and retried attempts | correlation and CLI tests, release acceptance | dispatch | Running |
 
 ## Release 2 closure
 
