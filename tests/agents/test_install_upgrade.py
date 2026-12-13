@@ -346,3 +346,14 @@ def test_duplicate_yaml_command_is_not_retargeted(tmp_path: Path) -> None:
     duplicate = before.replace(b'"command":', b'"command": "/other/pitwall", "command":')
     with pytest.raises(ValueError, match="ambiguous"):
         upgrade._retarget("hermes", duplicate, old, "/bin/pitwall")
+
+
+def test_integral_toml_timeouts_keep_original_spelling():
+    import re
+
+    from pitwall.agents.installation_upgrade import _retarget
+    from pitwall.agents.mcp_registration import render_entry
+
+    before = re.sub(r"(timeout_sec\s*=\s*\d+)", r"\1.0", render_entry("codex", "/old")).encode()
+    assert b".0" in before
+    assert _retarget("codex", before, "/old", "/new") == before.replace(b"/old", b"/new")
