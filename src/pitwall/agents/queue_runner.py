@@ -516,6 +516,9 @@ def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
         "merge": bool(record.get("merge", False)),
         "maxFixRounds": record.get("maxFixRounds", _DEFAULT_MAX_FIX_ROUNDS),
     }
+    for key in ("expect", "strictIdentity", "requireVerification"):
+        if key in record:
+            definition[key] = record[key]
     if record.get("fixRoute") is not None:
         definition["fixRoute"] = record["fixRoute"]
     if record.get("askSupport"):

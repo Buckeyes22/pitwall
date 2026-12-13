@@ -87,6 +87,9 @@
       "properties": {
         "route": { "$ref": "#/$defs/route" },
         "mode": { "enum": ["read", "write"] },
+        "expect": { "enum": ["answer", "change", "no-change", "transport"] },
+        "strictIdentity": { "type": "boolean" },
+        "requireVerification": { "type": "boolean" },
         "prompt": { "$ref": "#/$defs/prompt" },
         "dependsOn": {
           "type": "array",

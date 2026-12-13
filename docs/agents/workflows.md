@@ -135,3 +135,22 @@ For repository work that outlives one workflow document, the project queue keeps
 Resume verifies the workflow digest, canonical registry digest, Git common-directory identity, successful task results, retained write worktrees, and absence of a live scheduler. Completed `succeeded` and `verified` tasks never rerun. Incomplete tasks receive new attempts while their earlier attempt history remains intact. A task persisted as `waiting_for_answer` (a scheduler that died mid-wait) becomes `pending` and re-enters the wait loop for its paused dispatch on resume instead of dispatching fresh; the final cancellation sweep also converts `waiting_for_answer` to `cancelled`. A merge a crash cut off is continued with `runs merge --resume`, which reads its per-task merge state and does not create a second merge commit.
 
 See [dependency-workflow](../../examples/agents/dependency-workflow/) and [failure-and-resume](../../examples/agents/failure-and-resume/) for editable examples.
+
+## Task acceptance and replay
+
+Read tasks expect a nonblank terminal answer. Write tasks expect an isolated
+change. A quiet writer needs a captured nonempty patch and successful
+operator-supplied verification or delivery gates. Set `expect` to `answer`,
+`change`, `no-change` or `transport` to state the deliverable explicitly.
+An intentional no-change task requires an independent check and an empty
+patch. Transport-only tasks cannot supply dependencies. Set
+`strictIdentity` to require a confirmed model and `requireVerification` to
+require an explicit check. Use trusted verification commands that actually
+test the deliverable. The scheduler checks the artifact in addition to
+the command exit.
+
+Pitwall binds acceptance to the dispatch, policy, result, output hashes and
+verifier configuration. It checks the full artifact before passing a bounded
+excerpt to another task. Changing the underlying artifact or removing proof
+requires reconciliation. Resolve uncertain external effects before trying
+again. See [route handoffs](routes.md) for replay prerequisites.

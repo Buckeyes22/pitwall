@@ -20,7 +20,9 @@ if __name__ == "__main__" and len(sys.argv) == 2:
 
 def run(argv, env, base):
     t = time.perf_counter()
-    assert env["PATH"] == str(base.parent / "bin" if base.name == "repo" else base / "bin")
+    assert env["PATH"] == str(
+        base.parent / "bin" if base.name in ("repo", "repository") else base / "bin"
+    )
     r = sp.run(argv, cwd=base, env=env, stdin=sp.DEVNULL, capture_output=True, timeout=30)  # noqa: S603  # reason: isolated fixture commands
     return r, round((time.perf_counter() - t) * 1000, 1)
 
