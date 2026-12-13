@@ -403,3 +403,21 @@ test_base_red_retry_resumes_delivery_without_new_executor_dispatch and
 test_runtime_commit_lands_with_queue_land. Preserve each actual gate run
 and validate the distinct proof for a guard commit. Require regression
 coverage, independent recheck and a new CI run.
+
+### E15 corrected release candidate
+
+042835fc resolved the five Linux failures. Integration ran 80 tests and
+the reviewer verified 30. The reviewer then reproduced an unrelated staged
+file being committed during guard retirement and an interrupted operation
+claiming an unrelated commit with the same subject. R12 ownership required
+the correction before landing. At 18660a1e, equivalent to worker 859bf2b8
+on the affected paths, dirty state blocks the write. Recovery and landing
+require the planned parent, registry-only delta and exact blob. Missing
+legacy ownership proof refuses landing. Worker tests passed 72, integrated
+pytest on guards_record, queue_parking, landing and recovery_hints passed 86.
+Ruff, mypy (524 sources), secret scan and diff checks passed.
+November independently rechecked the reproductions, positive recovery and
+27 guard cases. PASS at 18660a1e. This supersedes the initial review.
+Checks one and two use E01–E14, the upgrade rehearsals here and the R24
+adapter and host results in E06 and E11. The final release remains open
+until CI, merge, installation and smoke evidence are recorded.

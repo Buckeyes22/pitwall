@@ -4,7 +4,7 @@
 
 ## Handoff
 
-feat/routing-reliability PR 40. CI 49160475396 failed five Linux tests. Nine release-file checks passed at c23ef733. Next minimuse gate corrections, independent recheck, CI, merge and rollout.
+feat/routing-reliability PR 40. Review passed at 18660a1e, 86 integration regression tests passed. Await CI on the updated PR head, then merge and verify the installed build. No active workers.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
@@ -24,14 +24,14 @@ Update this handoff at each transition with the owning branch, candidate commit,
 | [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Done | Delivery | E12 |
 | [R13](scope.md#r13) | Preflight and upgrade the installation as one unit | R02, R05 | Done | Release | E13 |
 | [R14](scope.md#r14) | Correct product claims and operator guidance | R02, R11 | Done | Documentation | E14 |
-| [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Correction | Release | — |
+| [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Review | Release | — |
 
 ## Release 1 closure
 
 Check each once and reference its evidence. A single record can establish multiple checks. Do not run a second review or deployment just to fill out the list.
 
-- [ ] R01–R14 satisfy the frozen matrix. R15 candidate and rollback rehearsal are ready.
-- [ ] Release-specific R24 adapter, host and regression coverage is recorded.
+- [x] R01–R14 satisfy the frozen matrix. R15 candidate and rollback rehearsal are ready.
+- [x] Release-specific R24 adapter, host and regression coverage is recorded.
 - [ ] Mandatory validation and CI passed for the candidate. Independent review is recorded.
 - [ ] No unresolved release blockers remain. Every unrelated finding has a disposition.
 - [ ] Reviewed changes landed on public main. Confirm the exact integrated revision and required checks.
