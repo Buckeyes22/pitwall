@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import platform
+import queue
 import re
 import resource
 import shutil
@@ -15,15 +17,16 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 ROOT = Path(__file__).resolve().parents[2]
-VALID_PATHS = ("direct", "group", "workflow")
+VALID_PATHS = ("direct", "group", "managed", "workflow", "queue")
 VALID_CONDITIONS = ("warm", "cold")
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_PAIRS = 30
@@ -46,13 +49,16 @@ class BuildEnv:
     fake_bin: Path
     workdir: Path
     repo: Path
+    queue_repo: Path
     prompt_file: Path
     workflow_file: Path
+    queue_file: Path
     pitwall_pkg_dir: Path
     cli: Path
     python: Path
     env: dict[str, str]
     runs_dir: Path
+    queues_dir: Path
     version: str
     build_revision: str
 
@@ -426,7 +432,7 @@ def _write_profiles_toml(home: Path) -> None:
     )
 
 
-def _init_workflow_repo(repo: Path, workflow_file: Path, env: Mapping[str, str]) -> None:
+def _init_git_repo(repo: Path, env: Mapping[str, str]) -> None:
     repo.mkdir(parents=True, exist_ok=True)
     _run_checked(["git", "init", "-q", str(repo)], cwd=repo, env=env)
     _run_checked(
@@ -436,6 +442,10 @@ def _init_workflow_repo(repo: Path, workflow_file: Path, env: Mapping[str, str])
     (repo / "seed.txt").write_text("seed\n", encoding="utf-8")
     _run_checked(["git", "-C", str(repo), "add", "seed.txt"], cwd=repo, env=env)
     _run_checked(["git", "-C", str(repo), "commit", "-qm", "seed"], cwd=repo, env=env)
+
+
+def _init_workflow_repo(repo: Path, workflow_file: Path, env: Mapping[str, str]) -> None:
+    _init_git_repo(repo, env)
     workflow_doc = {
         "schemaVersion": 1,
         "name": "bench-workflow",
@@ -448,6 +458,19 @@ def _init_workflow_repo(repo: Path, workflow_file: Path, env: Mapping[str, str])
         },
     }
     workflow_file.write_text(json.dumps(workflow_doc), encoding="utf-8")
+
+
+def _init_queue_repo(queue_repo: Path, queue_file: Path, env: Mapping[str, str]) -> None:
+    _init_git_repo(queue_repo, env)
+    queue_doc = [
+        {
+            "title": "bench queue task",
+            "brief": "bench prompt",
+            "route": {"provider": "qwen", "model": "qwen-x"},
+            "mode": "read",
+        }
+    ]
+    queue_file.write_text(json.dumps(queue_doc), encoding="utf-8")
 
 
 def setup_build(label: str, wheel: Path, temp_root: Path) -> BuildEnv:
@@ -463,6 +486,7 @@ def setup_build(label: str, wheel: Path, temp_root: Path) -> BuildEnv:
     fake_bin = build_root / "bin"
     workdir = build_root / "workdir"
     repo = build_root / "repo"
+    queue_repo = build_root / "queue_repo"
     home.mkdir(parents=True)
     workdir.mkdir(parents=True)
 
@@ -562,6 +586,9 @@ def setup_build(label: str, wheel: Path, temp_root: Path) -> BuildEnv:
     _write_profiles_toml(home)
     workflow_file = build_root / "workflow.json"
     _init_workflow_repo(repo, workflow_file, env)
+    queue_file = build_root / "queue_tasks.json"
+    _init_queue_repo(queue_repo, queue_file, env)
+    state_agents = home / ".local" / "state" / "pitwall" / "agents"
 
     return BuildEnv(
         label=label,
@@ -573,13 +600,16 @@ def setup_build(label: str, wheel: Path, temp_root: Path) -> BuildEnv:
         fake_bin=fake_bin,
         workdir=workdir,
         repo=repo,
+        queue_repo=queue_repo,
         prompt_file=prompt_file,
         workflow_file=workflow_file,
+        queue_file=queue_file,
         pitwall_pkg_dir=pitwall_pkg_dir,
         cli=cli,
         python=venv_python,
         env=env,
-        runs_dir=home / ".local" / "state" / "pitwall" / "agents" / "runs",
+        runs_dir=state_agents / "runs",
+        queues_dir=state_agents / "queues",
         version=version,
         build_revision=build_revision,
     )
@@ -666,13 +696,31 @@ def _read_candidate_timing(
     }
 
 
-def _run_probe(build: BuildEnv, path_name: str, timeout: float) -> str | None:
-    """Verify *path_name* can run offline on *build*; return None if ok, else failure reason."""
-    argv, cwd = _command_for_path(build, path_name)
+def _last_output_line(*streams: str | None) -> str | None:
+    for stream in streams:
+        if not stream:
+            continue
+        lines = [line.strip() for line in stream.splitlines() if line.strip()]
+        if lines:
+            return lines[-1]
+    return None
+
+
+def _reset_queue_state(build: BuildEnv) -> None:
+    if build.queues_dir.is_dir():
+        shutil.rmtree(build.queues_dir)
+
+
+def _queue_run_clean(stdout: str) -> bool:
+    return re.search(r"\b1 task\(s\);\s*0 failed;\s*0 parked;\s*0 held\b", stdout) is not None
+
+
+def _ensure_managed_registered(build: BuildEnv, timeout: float) -> str | None:
+    cmd = [str(build.cli), "agents", "setup", "mcp", "--harness", "qwen", "--yes"]
     try:
         result = subprocess.run(
-            argv,
-            cwd=cwd,
+            cmd,
+            cwd=build.workdir,
             env=build.env,
             capture_output=True,
             text=True,
@@ -680,13 +728,378 @@ def _run_probe(build: BuildEnv, path_name: str, timeout: float) -> str | None:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return f"{build.label} probe timed out after {timeout}s"
+        return f"{build.label} setup mcp timed out after {timeout}s"
     except OSError as exc:
-        return f"{build.label} probe exec failed: {exc}"
+        return f"{build.label} setup mcp exec failed: {exc}"
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip().splitlines()
-        snippet = detail[-1] if detail else f"exit {result.returncode}"
-        return f"{build.label} exited {result.returncode}: {snippet}"
+        snippet = _last_output_line(result.stderr, result.stdout) or f"exit {result.returncode}"
+        return f"{build.label} setup mcp exited {result.returncode}: {snippet}"
+    return None
+
+
+def _read_lines_to_queue(stream: IO[bytes] | None, out: queue.Queue[bytes | None]) -> None:
+    try:
+        if stream is not None:
+            for raw_line in stream:
+                out.put(raw_line)
+    finally:
+        out.put(None)
+
+
+def _extract_mcp_payload(result: Mapping[str, Any]) -> dict[str, Any] | None:
+    structured = result.get("structuredContent")
+    if isinstance(structured, dict):
+        return structured
+    content = result.get("content")
+    if isinstance(content, list) and content:
+        first = content[0]
+        if isinstance(first, Mapping) and isinstance(first.get("text"), str):
+            try:
+                parsed = json.loads(first["text"])
+            except json.JSONDecodeError:
+                return None
+            if isinstance(parsed, dict):
+                return parsed
+    return None
+
+
+def _call_managed_mcp(
+    cli: Path,
+    workdir: Path,
+    env: Mapping[str, str],
+    timeout: float,
+    *,
+    label: str = "managed",
+    capture_error: bool = False,
+) -> tuple[str, int | None, str | None]:
+    """Run one ``dispatch_and_wait`` call over ``pitwall agents mcp`` stdio JSON-RPC."""
+    deadline = time.monotonic() + timeout
+    try:
+        process = subprocess.Popen(
+            [str(cli), "agents", "mcp"],
+            cwd=workdir,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return "noncompletion", None, f"{label} mcp exec failed: {exc}"
+
+    line_queue: queue.Queue[bytes | None] = queue.Queue()
+    reader = threading.Thread(
+        target=_read_lines_to_queue,
+        args=(process.stdout, line_queue),
+        daemon=True,
+    )
+    reader.start()
+
+    def send_message(message: dict[str, Any]) -> str | None:
+        if process.stdin is None:
+            return f"{label} mcp stdin unavailable"
+        encoded = (json.dumps(message, separators=(",", ":")) + "\n").encode("utf-8")
+        try:
+            process.stdin.write(encoded)
+            process.stdin.flush()
+        except OSError as exc:
+            return f"{label} mcp stdin write failed: {exc}"
+        return None
+
+    def recv_response(expected_id: int) -> tuple[str, dict[str, Any] | None, str | None]:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "timeout", None, f"{label} timed out after {timeout}s"
+            try:
+                raw_line = line_queue.get(timeout=remaining)
+            except queue.Empty:
+                return "timeout", None, f"{label} timed out after {timeout}s"
+            if raw_line is None:
+                return "noncompletion", None, f"{label} mcp closed stdout unexpectedly"
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                msg = json.loads(stripped.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                return "noncompletion", None, f"{label} mcp returned invalid JSON"
+            if not isinstance(msg, dict):
+                return "noncompletion", None, f"{label} mcp returned non-object JSON"
+            if msg.get("id") != expected_id:
+                continue
+            return "ok", msg, None
+
+    try:
+        err = send_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pitwall-bench", "version": "1"},
+                },
+            }
+        )
+        if err is not None:
+            return "noncompletion", None, err
+        status, init_resp, detail = recv_response(1)
+        if status != "ok" or init_resp is None:
+            return status, None, detail
+        if "error" in init_resp or not isinstance(init_resp.get("result"), dict):
+            return "noncompletion", None, f"{label} mcp initialize failed: {init_resp.get('error')}"
+
+        err = send_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        if err is not None:
+            return "noncompletion", None, err
+
+        next_id = 2
+        wait_seconds = max(0.01, min(max(0.01, deadline - time.monotonic()), 300.0))
+        err = send_message(
+            {
+                "jsonrpc": "2.0",
+                "id": next_id,
+                "method": "tools/call",
+                "params": {
+                    "name": "dispatch_and_wait",
+                    "arguments": {
+                        "provider": "qwen",
+                        "prompt": "bench prompt",
+                        "workspace": "shared",
+                        "task_mode": "read",
+                        "timeout_seconds": timeout,
+                        "wait_seconds": wait_seconds,
+                    },
+                },
+            }
+        )
+        if err is not None:
+            return "noncompletion", None, err
+
+        while True:
+            status, call_resp, detail = recv_response(next_id)
+            if status != "ok" or call_resp is None:
+                return status, None, detail
+            if "error" in call_resp:
+                return (
+                    "noncompletion",
+                    None,
+                    f"{label} mcp protocol error: {call_resp['error']}",
+                )
+            result = call_resp.get("result")
+            if not isinstance(result, dict):
+                return "noncompletion", None, f"{label} mcp returned invalid tool result"
+            if result.get("isError"):
+                err_text = None
+                content = result.get("content")
+                if isinstance(content, list) and content and isinstance(content[0], Mapping):
+                    err_text = str(content[0].get("text") or "")
+                return "noncompletion", None, f"{label} dispatch_and_wait error: {err_text}"
+            payload = _extract_mcp_payload(result)
+            if payload is None:
+                return "noncompletion", None, f"{label} dispatch_and_wait returned no payload"
+            event = payload.get("event")
+            if event != "still_running":
+                break
+            dispatch_id = payload.get("dispatch_id")
+            if not isinstance(dispatch_id, str) or not dispatch_id:
+                return "noncompletion", None, f"{label} still_running without dispatch_id"
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "timeout", None, f"{label} timed out after {timeout}s"
+            next_id += 1
+            err = send_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": next_id,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "wait_dispatch",
+                        "arguments": {
+                            "dispatch_id": dispatch_id,
+                            "wait_seconds": max(0.01, min(remaining, 300.0)),
+                        },
+                    },
+                }
+            )
+            if err is not None:
+                return "noncompletion", None, err
+
+        if payload.get("event") != "terminal" or payload.get("status") != "succeeded":
+            return (
+                "noncompletion",
+                None,
+                f"{label} unexpected event={payload.get('event')!r} status={payload.get('status')!r}",
+            )
+
+        if process.stdin is not None and not process.stdin.closed:
+            process.stdin.close()
+        remaining = max(0.1, deadline - time.monotonic())
+        try:
+            returncode = process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            return "timeout", None, f"{label} mcp server did not exit after EOF"
+        if returncode != 0:
+            stderr_text = ""
+            if capture_error and process.stderr is not None:
+                stderr_text = process.stderr.read().decode("utf-8", errors="replace")
+            snippet = _last_output_line(stderr_text) or f"exit {returncode}"
+            return "noncompletion", returncode, f"{label} mcp exited {returncode}: {snippet}"
+        return "completed", 0, None
+    finally:
+        if process.poll() is None:
+            process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=5.0)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None and not stream.closed:
+                stream.close()
+        reader.join(timeout=1.0)
+
+
+def _invoke_cli_path(
+    build: BuildEnv, path_name: str, timeout: float, *, capture_error: bool
+) -> tuple[str, int | None, str | None]:
+    argv, cwd = _command_for_path(build, path_name)
+    try:
+        result = subprocess.run(
+            argv,
+            cwd=cwd,
+            env=build.env,
+            stdout=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+            text=capture_error,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "timeout", None, f"{build.label} probe timed out after {timeout}s"
+    except OSError as exc:
+        return "noncompletion", None, f"{build.label} probe exec failed: {exc}"
+    if result.returncode != 0:
+        snippet = (
+            _last_output_line(result.stderr, result.stdout) if capture_error else None
+        ) or f"exit {result.returncode}"
+        return (
+            "noncompletion",
+            result.returncode,
+            f"{build.label} exited {result.returncode}: {snippet}",
+        )
+    return "completed", result.returncode, None
+
+
+def _invoke_queue_path(
+    build: BuildEnv, timeout: float, *, capture_error: bool
+) -> tuple[str, int | None, str | None]:
+    deadline = time.monotonic() + timeout
+    add_cmd = [str(build.cli), "agents", "queue", "add", "--file", str(build.queue_file)]
+    try:
+        add_res = subprocess.run(
+            add_cmd,
+            cwd=build.queue_repo,
+            env=build.env,
+            stdout=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+            text=capture_error,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "timeout", None, f"{build.label} queue add timed out after {timeout}s"
+    except OSError as exc:
+        return "noncompletion", None, f"{build.label} queue add exec failed: {exc}"
+    if add_res.returncode != 0:
+        snippet = (
+            _last_output_line(add_res.stderr, add_res.stdout) if capture_error else None
+        ) or f"exit {add_res.returncode}"
+        return (
+            "noncompletion",
+            add_res.returncode,
+            f"{build.label} queue add exited {add_res.returncode}: {snippet}",
+        )
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return "timeout", None, f"{build.label} queue run timed out after {timeout}s"
+    run_cmd = [str(build.cli), "agents", "queue", "run"]
+    try:
+        run_res = subprocess.run(
+            run_cmd,
+            cwd=build.queue_repo,
+            env=build.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+            text=True,
+            timeout=remaining,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "timeout", None, f"{build.label} queue run timed out after {timeout}s"
+    except OSError as exc:
+        return "noncompletion", None, f"{build.label} queue run exec failed: {exc}"
+    if run_res.returncode != 0:
+        snippet = (
+            _last_output_line(run_res.stderr, run_res.stdout) if capture_error else None
+        ) or f"exit {run_res.returncode}"
+        return (
+            "noncompletion",
+            run_res.returncode,
+            f"{build.label} queue run exited {run_res.returncode}: {snippet}",
+        )
+    if not _queue_run_clean(run_res.stdout):
+        detail = _last_output_line(run_res.stdout) or "queue run did not complete cleanly"
+        return "noncompletion", 1, f"{build.label} {detail}"
+    return "completed", 0, None
+
+
+def _invoke_path(
+    build: BuildEnv, path_name: str, timeout: float, *, capture_error: bool
+) -> tuple[str, int | None, str | None]:
+    if path_name == "queue":
+        return _invoke_queue_path(build, timeout, capture_error=capture_error)
+    if path_name == "managed":
+        return _call_managed_mcp(
+            build.cli,
+            build.workdir,
+            build.env,
+            timeout,
+            label=build.label,
+            capture_error=capture_error,
+        )
+    return _invoke_cli_path(build, path_name, timeout, capture_error=capture_error)
+
+
+def _run_probe(build: BuildEnv, path_name: str, timeout: float) -> str | None:
+    """Verify *path_name* can run offline on *build*; return None if ok, else failure reason."""
+    if path_name == "managed":
+        reg_error = _ensure_managed_registered(build, timeout)
+        if reg_error is not None:
+            return reg_error
+    elif path_name == "queue":
+        _reset_queue_state(build)
+
+    status, _exit_code, detail = _invoke_path(build, path_name, timeout, capture_error=True)
+    if status != "completed":
+        return detail or f"{build.label} {path_name} failed ({status})"
+
+    if path_name == "queue":
+        try:
+            show_raw = _run_checked(
+                [str(build.cli), "agents", "queue", "show", "--json"],
+                cwd=build.queue_repo,
+                env=build.env,
+                timeout=timeout,
+            )
+            doc = json.loads(show_raw)
+        except (SetupError, json.JSONDecodeError) as exc:
+            return f"{build.label} queue show verification failed: {exc}"
+        tasks = doc.get("tasks") if isinstance(doc, dict) else None
+        if not isinstance(tasks, list) or len(tasks) != 1:
+            return f"{build.label} expected 1 queue task, found {tasks!r}"
+        state = tasks[0].get("state") if isinstance(tasks[0], dict) else None
+        if state not in {"succeeded", "merged"}:
+            return f"{build.label} queue task ended in state {state!r}"
     return None
 
 
@@ -696,28 +1109,14 @@ def _run_sample(
     condition: str,
     timeout: float,
 ) -> dict[str, Any]:
+    if path_name == "queue":
+        _reset_queue_state(build)
     if condition == "cold":
         _clear_pycache(build.pitwall_pkg_dir)
-    argv, cwd = _command_for_path(build, path_name)
     before_runs = _existing_run_names(build.runs_dir) if build.label == "candidate" else set()
     usage_before = resource.getrusage(resource.RUSAGE_CHILDREN)
     start_ns = time.perf_counter_ns()
-    exit_code: int | None
-    try:
-        completed = subprocess.run(
-            argv,
-            cwd=cwd,
-            env=build.env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-            check=False,
-        )
-        status = "completed" if completed.returncode == 0 else "noncompletion"
-        exit_code = completed.returncode
-    except subprocess.TimeoutExpired:
-        status = "timeout"
-        exit_code = None
+    status, exit_code, _detail = _invoke_path(build, path_name, timeout, capture_error=False)
     end_ns = time.perf_counter_ns()
     usage_after = resource.getrusage(resource.RUSAGE_CHILDREN)
 
@@ -899,7 +1298,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--paths",
         default=",".join(VALID_PATHS),
-        help="Comma-separated paths to benchmark (direct,group,workflow).",
+        help=f"Comma-separated paths to benchmark ({','.join(VALID_PATHS)}).",
     )
     parser.add_argument(
         "--conditions",
