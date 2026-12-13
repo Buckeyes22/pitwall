@@ -4,7 +4,7 @@
 
 ## Handoff
 
-Integration owner on feat/routing-reliability at a8ba450c. R01 controls passed. Next implement R03 (gemini, fix/r1-adapters), R04 (integrator) and R02 (minimuse, fix/r1-release). No PR yet.
+At 2a9c71d6 on feat/routing-reliability. Reader tests and schemas passed. Next R09 persistence, R02 minimuse and R03 gemini in progress. No PR yet.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
@@ -13,12 +13,12 @@ Update this handoff at each transition with the owning branch, candidate commit,
 | [R01](scope.md#r01) | Capture the failures and establish a baseline | none | Done | QA | E01 |
 | [R02](scope.md#r02) | Make the running build identifiable | R01 | Active | Release | — |
 | [R03](scope.md#r03) | Stop false provider cooldowns | R01 | Active | Adapters | — |
-| [R04](scope.md#r04) | Make replay safe across every retry path | R01 | Active | Runtime | — |
-| [R05](scope.md#r05) | Introduce compatible result readers and one acceptance predicate | R01 | Ready | Runtime | — |
+| [R04](scope.md#r04) | Make replay safe across every retry path | R01 | Done | Runtime | E04 |
+| [R05](scope.md#r05) | Introduce compatible result readers and one acceptance predicate | R01 | Done | Runtime | E05 |
 | [R06](scope.md#r06) | Validate provider outputs and identify what ran | R03, R05 | Waiting | Adapters | — |
 | [R07](scope.md#r07) | Enforce task expectations and dependency evidence | R05, R06 | Waiting | Scheduler | — |
-| [R08](scope.md#r08) | Separate stop, pause, cleanup and completion | R05 | Waiting | Channel | — |
-| [R09](scope.md#r09) | Make receipts and ledger persistence honest | R05 | Waiting | Runtime | — |
+| [R08](scope.md#r08) | Separate stop, pause, cleanup and completion | R05 | Ready | Channel | — |
+| [R09](scope.md#r09) | Make receipts and ledger persistence honest | R05 | Active | Runtime | — |
 | [R10](scope.md#r10) | Give groups a single authoritative final answer | R03, R04, R06, R09 | Waiting | Runtime | — |
 | [R11](scope.md#r11) | Carry the decision through every public surface | R07, R08, R09, R10 | Waiting | Integration | — |
 | [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Waiting | Delivery | — |

@@ -68,3 +68,39 @@ Stop at the linked [acceptance and exclusions](scope.md#r03). Report at focused 
 2026-12-13 · integrator on feat/routing-reliability from a8ba450c owns dispatch/queue/scheduler, tests and guidance.
 Reproduce B03 against clean-isolated control. Run focused pytest (route_groups,queue_route_groups,scheduler) and Ruff.
 Stop at the linked [acceptance and exclusions](scope.md#r04). Report at focused green or blocker.
+
+Candidate 19592446. B03 now stops at the first changed shared read. The isolated
+control uses an operator-declared side-effect-free task pinned to its exact
+base and a fresh worktree with supervisor proof. Five snapshot cases reject
+dirty and restaged content, ignored and untracked markers and moved commits.
+The queue refuses a stale safe flag, the scheduler refuses missing launch
+proof and resume retains the marker. Same-user execution requires operator
+control of external effects. Run pytest separately on tests/agents/test_{route_groups,queue_route_groups,scheduler,dispatch_rests}.py.
+40 group, 5 snapshot, 23 scheduler and 21 rest cases passed, plus Ruff.
+Combined runs terminated under memory pressure. Recovered in smaller lanes
+using PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 and -p pytest_asyncio.plugin with
+empty addopts. Full CI and independent review remain due.
+
+## E05 · R05
+
+2026-12-13 · Integrator on feat/routing-reliability from 19592446. Own the
+result companion reader and schema, workflow digest, tests and guidance.
+Run pytest on result, workflow and scheduler tests plus schema validation.
+Contrast v1 transport with v2 acceptance, invalid proof and unknown versions.
+Close at [R05 acceptance](scope.md#r05). No writer activation in this step.
+
+Reader candidate 2a9c71d6. The consumer inventory is in the run records guide.
+Retaining the byte-compatible v1 view avoids injecting v2 fields into any
+strict serializer. The outcome companion round trips separately. Missing
+evidence yields recorded status, unknown policy refuses resume. No writer yet.
+pytest tests/agents/test_{outcome,result,workflow,scheduler}.py passed
+118 tests and 61 subtests. The additional old-policy case passed separately.
+Ruff and tools/agents/validate_json_schemas.py passed. Cross-surface enforcement
+and release review remain due at R11 and R15.
+
+## E09 · R09
+
+2026-12-13 · Integrator, feat/routing-reliability from 2a9c71d6. Own ledger,
+receipt and result persistence, CLI repair, tests and guidance. B06 versus
+a saved result and healthy ledger. Run ledger and dispatch tests. Close at
+[R09 acceptance](scope.md#r09) without new services or model retries.
