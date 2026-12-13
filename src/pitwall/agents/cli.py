@@ -2326,6 +2326,10 @@ def _add_run_commands(subparsers: Any) -> None:
     usage.add_argument(
         "--json", action="store_true", dest="json_output", help="Print the report as JSON."
     )
+    repair = run_commands.add_parser(
+        "repair-ledger", help="Reconcile deferred reporting rows without dispatch."
+    )
+    repair.add_argument("dispatch_id")
     show = run_commands.add_parser("show", help="Show one run record.")
     show.add_argument("dispatch_id", nargs="?", default=None)
     logs = run_commands.add_parser("logs", help="Print a run's stdout and/or stderr.")
@@ -2840,6 +2844,17 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_path(args.dispatch_id, args.cd)
     if args.runs_command == "usage":
         return _runs_usage(args)
+    if args.runs_command == "repair-ledger":
+        from .ledger_repair import reconcile
+
+        try:
+            reconcile(os.environ, find_run(os.environ, args.dispatch_id))
+        except OSError, ValueError:
+            print(
+                "pitwall agents: cannot reconcile ledger, check run ID and storage", file=sys.stderr
+            )
+            return 1
+        return 0
     if args.runs_command == "show":
         return _runs_show(args.dispatch_id)
     if args.runs_command == "logs":

@@ -187,3 +187,15 @@ Keep the original files when evidence is missing, stale or from a newer
 policy. Reconcile the work using a compatible reader before attempting
 another launch. The normalized workflow includes the acceptance policy
 alongside task mode and checks so a changed policy invalidates resume.
+
+## Reporting failures
+
+A receipt describes the wrapper exit. It cannot establish a ledger append.
+On a failed append, look for a warning and the receipt's `persistence` field.
+A deferred event has a private pending file. After restoring storage access,
+run `pitwall agents runs repair-ledger DISPATCH_ID`. The command serializes
+repairs and checks dispatch, attempt and event before appending. It launches
+no harness and leaves malformed historical rows for inspection. A failed
+event without a pending file needs manual reconciliation. If the private
+result itself cannot be saved, a normal child exit becomes wrapper exit 74.
+Keep the work and investigate before considering another launch.

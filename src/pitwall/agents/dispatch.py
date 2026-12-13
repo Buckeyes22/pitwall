@@ -16,12 +16,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from . import replay
+from . import ledger_repair, replay
 
 if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
 
-import contextlib
 
 from pitwall.providers.model_studio import catalog as model_studio
 from pitwall.security.redaction import secret_findings
@@ -60,7 +59,6 @@ from .run_store import (
     OWNED_CLEANUP_ENV,
     TERMINAL_STATES,
     RunStore,
-    append_jsonl,
     find_run,
     ledger_path,
     state_root,
@@ -140,6 +138,7 @@ def _ledger_record(
     harness: str,
     model: str,
     event: str,
+    hold: bool = False,
     exit_code: int | None = None,
     wall_seconds: int | None = None,
     outcome: str | None = None,
@@ -195,11 +194,7 @@ def _ledger_record(
         record["outcome"] = outcome
     if supervisor_timeout is not None:
         record["supervisor_timeout"] = supervisor_timeout
-    with contextlib.suppress(OSError):
-        append_jsonl(_ledger_path(env), record)
-    # Returned even when the append fails: the receipt describes the transport,
-    # not the ledger write.
-    return record
+    return record if hold else ledger_repair.publish(env, record)
 
 
 def _receipts_enabled(env: Mapping[str, str]) -> bool:
@@ -1666,17 +1661,29 @@ class _LegacyDispatch:
                 workspace_result=self.workspace_result,
                 reason=pause_reason,
             )
+        code = result.exit_code
         try:
             self._write_terminal(state, outcome, terminal_event, wall_seconds)
-        except (OSError, RuntimeError, TypeError, ValueError) as exc:
-            print(f"{self.harness_id}-shim: cannot finalize run metadata: {exc}", file=sys.stderr)
+        except OSError, RuntimeError, TypeError, ValueError:
+            print(
+                f"{self.harness_id}-shim: cannot finalize run metadata, reconcile before retry",
+                file=sys.stderr,
+            )
+            if not self.store.artifact("result.json").is_file():
+                code = code or 74
+                if self._terminal_record is not None:
+                    self._terminal_record = {
+                        **self._terminal_record,
+                        "childExit": result.exit_code,
+                        "exit": code,
+                        "outcome": "error",
+                        "resultSaved": False,
+                    }
         finally:
             _emit_sentinel(
-                result.exit_code,
-                leading_newline=True,
-                receipt=self._terminal_record if self.receipts else None,
+                code, leading_newline=True, receipt=self._terminal_record if self.receipts else None
             )
-        return result.exit_code
+        return code
 
     def _failure_member(self, state: str) -> dict[str, Any] | None:
         """Clear the subject's rest on success, or record this attempt's failure class."""
@@ -1768,6 +1775,7 @@ class _LegacyDispatch:
             )
         self._terminal_record = self._ledger(
             "finished",
+            hold=True,
             profile=self.profile,
             exit_code=result.exit_code,
             wall_seconds=wall_seconds,
@@ -1778,6 +1786,14 @@ class _LegacyDispatch:
             usage=self.usage,
             usage_error=self.usage_error,
         )
+        try:
+            store.write_json(
+                f"ledger-{self._terminal_record['attempt']}-finished.json", self._terminal_record
+            )
+            staged = True
+        except OSError:
+            staged = False
+            print("pitwall agents: ledger staging failed", file=sys.stderr)
         self.lifecycle.soft_denial_reason = self.soft_denial_reason
         self.lifecycle.transition(state)
         # The run is terminal from here on, so the delivery prompt goes even if a later step
@@ -1845,6 +1861,7 @@ class _LegacyDispatch:
                 document["failure"] = failure
             validate_result(document)
             store.write_json("result.json", document)
+            self._terminal_record = ledger_repair.publish(env, self._terminal_record, staged=staged)
             if self.replay_snapshot and state in {"failed", "timed_out"}:
                 store.write_json(
                     "result.replay.json",
