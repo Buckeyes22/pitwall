@@ -785,6 +785,17 @@
   "database": false,
   "exit": 1
  },
+ "pitwall|agents runs repair-ledger": {
+  "argv": [
+   "agents",
+   "runs",
+   "repair-ledger",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1"
+  ],
+  "database": false,
+  "exit": 1,
+  "stderr_contains": "cannot reconcile ledger"
+ },
  "pitwall|agents runs show": {
   "argv": [
    "agents",
