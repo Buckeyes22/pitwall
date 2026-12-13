@@ -1740,7 +1740,9 @@ class _LegacyDispatch:
         now = datetime.now(UTC)
         try:
             if state == "succeeded":
-                rests.clear(env, subject)
+                rests.record_success(
+                    env, subject, started_at=datetime.fromisoformat(self.started_at)
+                )
                 return None
             failure = classify_run(self.store.path, now=now)
             rest = rests.record_failure(
@@ -1748,6 +1750,7 @@ class _LegacyDispatch:
                 subject,
                 failure,
                 now=now,
+                started_at=datetime.fromisoformat(self.started_at),
                 dispatch_id=self.dispatch_id,
                 harness=self.harness_id,
                 route=self.route.name if self.route is not None else None,
@@ -1764,7 +1767,7 @@ class _LegacyDispatch:
             "source": "output",
             "resetsAt": failure.resets_at.isoformat() if failure.resets_at is not None else None,
             "evidence": failure.evidence,
-            "failoverSafe": self._failover_safe(failure.kind),
+            "failoverSafe": failure.retryable and self._failover_safe(failure.kind),
             "rest": _rest_member(rest) if rest is not None else None,
         }
 
