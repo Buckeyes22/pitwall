@@ -458,9 +458,14 @@ def find_run(env: Mapping[str, str], dispatch_id: str) -> Path:
         for path in list_runs(env)
         if path.name == dispatch_id or path.name.startswith(dispatch_id)
     ]
+    if not matches:
+        raise FileNotFoundError(f"run {dispatch_id!r} not found")
     if len(matches) != 1:
-        qualifier = "not found" if not matches else "ambiguous"
-        raise FileNotFoundError(f"run {dispatch_id!r} {qualifier}")
+        names = sorted(path.name for path in matches)
+        listed = ", ".join(names[:10])
+        if len(names) > 10:
+            listed += f" (and {len(names) - 10} more)"
+        raise FileNotFoundError(f"run {dispatch_id!r} ambiguous: {listed}")
     return matches[0]
 
 

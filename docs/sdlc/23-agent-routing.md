@@ -106,6 +106,25 @@ gateway seat routes `gw/…` model ids through the loopback gateway, whose `mode
 serving provider. The seat is a routing label only: it grants no additional broker authority, and
 gateway consumption uses the same API-token contract as every other consumer route.
 
+## Project queue and delivery
+
+The [project queue](../agents/queue.md) shares a private store across a repository's linked
+worktrees. The foreground runner re-reads the task graph and dispatches ready tasks through
+the workflow scheduler. A parked task blocks its dependents until the operator resolves it
+(`src/pitwall/agents/queue_store.py`, `src/pitwall/agents/queue_runner.py`).
+Shared gate commands require explicit trust when syncing repository settings
+(`src/pitwall/agents/queue_shared_config.py`). The optional loopback board presents the
+same queue and decisions to a browser (`src/pitwall/agents/board.py`).
+
+[Verified delivery](../agents/delivery.md) records gate evidence against the commit under
+test and serializes task merges onto a dedicated integration branch
+(`src/pitwall/agents/gates.py`, `src/pitwall/agents/merge.py`).
+Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
+base health and gates a merge if the base advanced. It rejects tracked edits to the
+integration checkout and preserves recovery metadata when Git refuses cleanup
+(`src/pitwall/agents/landing.py`).
+Landing never pushes.
+
 ## Subscription usage
 
 `pitwall usage` reports one row per subscription plan and account
@@ -133,6 +152,41 @@ address other than loopback without a bearer token, and an interval under 30 sec
 (`pitwall.agents.usage.serve`). `GET /usage` keeps the
 payload the desk meter firmware reads: at most 7 rows, 3-character account tags, and five
 statuses (`pitwall.agents.usage.serve`).
+
+A resting account appears in this table too. It shows `limit` with
+`resting until <time> UTC (<kind>)` in place of its window reading, and a dispatch to that
+account refuses to start until the rest ends, as described under failure classes below.
+
+`pitwall usage --json` also reports `pace` for each window, a renewal hint in `detail` when a
+7d or 30d window renews within a day with room to spare, and `rank` and `band` for each plan.
+The routing skill tells the caller to take the lowest rank.
+
+The OpenCode Go row now reads the Zen usage endpoint, and a new DeepSeek row shows the account
+balance with no windows.
+
+## Failure classes and rests
+
+A dispatch that ends any way other than `succeeded` is classified from its harness output as
+`quota`, `rate`, `credit`, `auth`, `restricted`, or `other`; `auth` and `other` are reported but
+write no rest. The other four write a rest for the account at
+`<state root>/rests/<subject>.json` that lasts until the provider's reported reset, else the
+next rung of the ladder below. While an account rests every dispatch to it exits `69`, and the
+stderr line names the reset time and the rest file; a success clears the rest. `result.json`
+gains a `failure` member with the kind, source, reset, evidence, whether failover is safe, and
+the rest that was written. See [run records](../agents/run-records.md) and
+[subscription usage](../agents/usage.md).
+
+The route shim and queue both apply each member's environment before checking its account
+rest. This keeps the login directory and state root consistent with dispatch
+(`src/pitwall/agents/profiles_resolve.py:group_member_context`,
+`src/pitwall/agents/queue_runner.py:_first_free_member`).
+
+| Class | Ladder of rest lengths when no reset is reported |
+| --- | --- |
+| `quota` | 15 minutes |
+| `rate` | 1, 2, 5, 15, 30 minutes |
+| `credit` | 30 minutes, 2 hours, 8 hours, 24 hours, 3 days, 7 days |
+| `restricted` | 2 hours |
 
 ## Model facts
 

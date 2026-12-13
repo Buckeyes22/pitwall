@@ -10,7 +10,18 @@ from typing import Any
 from urllib import request
 
 from ..setup import environment_with_user_bins, resolve_harness_binary
-from . import accounts, cache, claude, codex, glm, minimax, model_studio, rows
+from . import (
+    accounts,
+    cache,
+    claude,
+    codex,
+    deepseek,
+    glm,
+    minimax,
+    model_studio,
+    opencode_go,
+    rows,
+)
 from .accounts import Account
 from .rows import (
     DETAIL_MAX,
@@ -33,6 +44,8 @@ READERS: dict[str, Reader] = {
     "glm": glm.read,
     "minimax": minimax.read,
     "model-studio": model_studio.read,
+    "opencode-go": opencode_go.read,
+    "deepseek": deepseek.read,
 }
 NO_SOURCE = "no usage source"
 
@@ -112,6 +125,24 @@ def _read(
     return row
 
 
+def _overlay_rest(
+    row: Row, account: Account, env: Mapping[str, str], home: Path, now: datetime
+) -> Row:
+    # Imported here: rests imports this package's accounts module, so a module-level import
+    # would close an import cycle when rests is imported first.
+    from .. import rests
+
+    for subject in rests.account_subjects(account, env, home):
+        rest = rests.active_rest(env, subject, now=now)
+        if rest is None:
+            continue
+        until = rest.until.astimezone(UTC).strftime("%Y-%m-%d %H:%M")
+        note = f"resting until {until} UTC ({rest.kind})"
+        detail = f"{row.detail}; {note}" if row.detail else note
+        return replace(row, status="limit", detail=detail)
+    return row
+
+
 def collect(
     env: Mapping[str, str],
     *,
@@ -135,7 +166,8 @@ def collect(
     for account in accounts.discover(routes_config, registry, env, home, installed=installed):
         reader = table.get(account.plan)
         if reader is None:
-            rows.append(_row(account, moment, status="unknown", detail=NO_SOURCE))
+            row = _row(account, moment, status="unknown", detail=NO_SOURCE)
         else:
-            rows.append(_read(account, reader, env, home, moment, opener))
+            row = _read(account, reader, env, home, moment, opener)
+        rows.append(_overlay_rest(row, account, env, home, moment))
     return rows

@@ -1,4 +1,4 @@
-"""Model Studio Token Plan usage: the provider package's stats read and the local lockout."""
+"""Model Studio Token Plan usage: the provider package's stats read and the endpoint rest."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from urllib import error
 
 from pitwall.providers.model_studio import catalog, openapi
 
-from .. import endpoints
+from .. import rests
 from .accounts import Account
-from .rows import Opener, ReadError, Reading, Unmeasured, Window, iso_utc, parse_instant, percent
+from .rows import Opener, ReadError, Reading, Unmeasured, Window, iso_utc, percent
 
 
 def read(
@@ -26,11 +26,11 @@ def read(
         "",
     )
     for name, _endpoint in account.endpoints:
-        until = endpoints.read_lockout(env, name, now=now)
-        if until is not None:
+        rest = rests.active_rest(env, rests.sanitize("endpoint-" + name), now=now)
+        if rest is not None:
             return Reading(
                 tier=tier,
-                windows=(Window("30d", 100, iso_utc(parse_instant(until))),),
+                windows=(Window("30d", 100, iso_utc(rest.until)),),
                 detail="Credits exhausted",
                 limit_reached=True,
             )

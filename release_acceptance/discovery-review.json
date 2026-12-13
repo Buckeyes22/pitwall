@@ -475,7 +475,7 @@
     {
       "issue_code": "dynamic_default",
       "domain": "config",
-      "source": "src/pitwall/config.py:496",
+      "source": "src/pitwall/config.py:504",
       "span_sha256": "7ddead5b17fefbf44f02aaf7044fb9f4b9ca67d449807ed554999a61e6c604c1",
       "reviewer": "root",
       "interpretation": "AgentsSettings.profiles defaults to default_factory=AgentProfilesSettings -> an empty profiles table; pitwall.toml [agents.profiles] overrides it.",
@@ -882,6 +882,42 @@
       "evidence": [
         "tests/release/test_console_views_journey.py::test_quit_bindings_end_the_console",
         "tests/tui/test_help_overlay.py::test_help_opens_and_closes_on_top_level_screens"
+      ]
+    },
+    {
+      "issue_code": "dynamic_default",
+      "domain": "config",
+      "source": "src/pitwall/config.py:498",
+      "span_sha256": "5e22d71e9d4d99c6bb52b93f1c7bbb8e59b0e0d51b8b6ba4863a3fcf74d365e1",
+      "reviewer": "root",
+      "interpretation": "AgentsQueueSettings.concurrency defaults to default_factory=dict -> {}; pitwall.toml [agents.queue.concurrency] overrides it.",
+      "evidence": [
+        "tests/config/test_agents_table.py::test_agents_table_validated",
+        "tests/config/test_agents_table.py::test_agents_table_optional"
+      ]
+    },
+    {
+      "issue_code": "dynamic_default",
+      "domain": "config",
+      "source": "src/pitwall/config.py:505",
+      "span_sha256": "d95647850e03331e0769ffaf880796b14d14a7183fd4c895ab4467471077f50a",
+      "reviewer": "root",
+      "interpretation": "AgentsSettings.queue defaults to default_factory=AgentsQueueSettings -> an empty queue table; pitwall.toml [agents.queue] overrides it.",
+      "evidence": [
+        "tests/config/test_agents_table.py::test_agents_table_validated",
+        "tests/config/test_agents_table.py::test_agents_table_optional"
+      ]
+    },
+    {
+      "issue_code": "dynamic_default",
+      "domain": "config",
+      "source": "src/pitwall/config.py:497",
+      "span_sha256": "e9ae3e18770d34706a7cafcd9995c0f1949ba98ad33686fa3894e8aae56742d2",
+      "reviewer": "root",
+      "interpretation": "AgentsQueueSettings.push defaults to default_factory=dict -> {}; pitwall.toml [agents.queue.push] overrides it.",
+      "evidence": [
+        "tests/config/test_agents_table.py::test_agents_table_validated",
+        "tests/config/test_agents_table.py::test_agents_table_optional"
       ]
     }
   ]

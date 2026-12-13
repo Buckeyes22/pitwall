@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +22,8 @@ from pitwall.cli import usage as usage_cli
 
 ROOT = Path(__file__).resolve().parents[2]
 
+NOW = datetime(2026, 9, 28, 12, 0, 0, tzinfo=UTC)
+
 ROWS = [
     Row(
         "claude",
@@ -28,7 +31,10 @@ ROWS = [
         (),
         "Claude",
         "Max 20x",
-        (Window("5h", 41, None), Window("7d", 63, None)),
+        (
+            Window("5h", 41, "2026-09-28T14:20:00Z"),
+            Window("7d", 63, "2026-09-28T21:00:00Z"),
+        ),
         "ok",
         "",
         "2026-09-28T12:00:00Z",
@@ -65,11 +71,67 @@ class UsageCliTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_json(self) -> None:
-        code, out, err = self.run_cli("usage", "--json", rows=ROWS)
+        clock = mock.Mock(wraps=datetime)
+        clock.now.return_value = NOW
+        with mock.patch.object(usage_cli, "datetime", clock):
+            code, out, err = self.run_cli("usage", "--json", rows=ROWS)
         self.assertEqual(0, code, err)
         payload = json.loads(out)
         self.assertEqual(["observed_at", "plans"], sorted(payload))
-        self.assertEqual([row.to_dict() for row in ROWS], payload["plans"])
+        self.assertEqual("2026-09-28T12:00:00Z", payload["observed_at"])
+        claude, kimi = payload["plans"]
+        self.assertEqual(ROWS[0].plan, claude["plan"])
+        self.assertEqual((1, 0), (claude["rank"], claude["band"]))
+        self.assertEqual((2, 1), (kimi["rank"], kimi["band"]))
+        self.assertEqual(["claude", "kimi"], [plan["plan"] for plan in payload["plans"]])
+        self.assertEqual([-12.3, -31.6], [window["pace"] for window in claude["windows"]])
+        self.assertEqual("7d renews in 9h with 37% unused", claude["detail"])
+        self.assertEqual(("kimi", "no usage source"), (kimi["plan"], kimi["detail"]))
+
+    def test_json_keeps_row_order_while_ranks_sort(self) -> None:
+        rows = [
+            Row(
+                "codex",
+                "",
+                (),
+                "Codex",
+                "",
+                (Window("7d", 20, "2026-10-04T12:00:00Z"),),
+                "ok",
+                "",
+                "2026-09-28T12:00:00Z",
+            ),
+            Row(
+                "claude",
+                "",
+                (),
+                "Claude",
+                "",
+                (Window("7d", 50, "2026-09-30T12:00:00Z"),),
+                "ok",
+                "",
+                "2026-09-28T12:00:00Z",
+            ),
+            Row(
+                "glm",
+                "",
+                (),
+                "GLM",
+                "",
+                (Window("5h", 95, "2026-09-28T15:00:00Z"),),
+                "warn",
+                "",
+                "2026-09-28T12:00:00Z",
+            ),
+        ]
+        clock = mock.Mock(wraps=datetime)
+        clock.now.return_value = NOW
+        with mock.patch.object(usage_cli, "datetime", clock):
+            code, out, err = self.run_cli("usage", "--json", rows=rows)
+        self.assertEqual(0, code, err)
+        plans = json.loads(out)["plans"]
+        self.assertEqual(["codex", "claude", "glm"], [plan["plan"] for plan in plans])
+        self.assertEqual([(2, 0), (1, 0), (3, 2)], [(p["rank"], p["band"]) for p in plans])
 
     def test_table(self) -> None:
         code, out, _err = self.run_cli("usage", rows=ROWS)

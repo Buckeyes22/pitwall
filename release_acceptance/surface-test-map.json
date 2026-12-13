@@ -506,6 +506,12 @@
       "proof_lane": "hermetic",
       "reviewed_oracle": "project_control is listed only for an opted-in orchestrator and answers acquire"
     },
+    "routing:mcp:orchestrator:queue": {
+      "test_node_id": "tests/agents/test_queue_cli.py::test_mcp_queue_add_validates_like_cli",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "the queue tool refuses tasks with caller-assigned ids and adds and shows a valid task through the MCP layer"
+    },
     "routing:mcp:orchestrator:steer_and_wait": {
       "test_node_id": "tests/agents/test_mcp_event_channel.py::ManagedEventChannelTests::test_steer_acknowledgement_is_returned",
       "framework": "unittest",

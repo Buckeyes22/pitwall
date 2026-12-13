@@ -34,6 +34,18 @@
         { "$ref": "#/$defs/manualRecipe" }
       ]
     },
+    "versionSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "npm": { "type": "string" },
+        "url": { "type": "string", "pattern": "^https://" }
+      },
+      "oneOf": [
+        { "required": ["npm"] },
+        { "required": ["url"] }
+      ]
+    },
     "manualRecipe": {
       "type": "object",
       "additionalProperties": false,
@@ -104,6 +116,7 @@
       ],
       "properties": {
         "documentationUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "latestVersionSource": { "$ref": "#/$defs/versionSource" },
         "platforms": {
           "type": "object",
           "additionalProperties": false,

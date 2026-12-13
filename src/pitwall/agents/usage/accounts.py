@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,7 @@ PLAN_ORDER = (
     "muse",
     "gemini",
     "opencode-go",
+    "deepseek",
 )
 LABELS = {
     "claude": "Claude",
@@ -37,6 +39,7 @@ LABELS = {
     "muse": "Muse",
     "gemini": "Gemini",
     "opencode-go": "OpenCode Go",
+    "deepseek": "DeepSeek",
 }
 # plan -> (harness, login directory variable, default directory name, credential file)
 LOGIN = {
@@ -47,6 +50,7 @@ LOGIN = {
 KEYED = {
     "glm": ("GLM_API_KEY", "zai-coding-plan"),
     "minimax": ("MINIMAX_API_KEY", "minimax-coding-plan"),
+    "deepseek": ("DEEPSEEK_API_KEY", "deepseek"),
 }
 # plan -> harness whose installation makes the plan present
 HARNESS_ONLY = {"kimi": "kimi", "grok": "grok", "muse": "muse", "gemini": "agy"}
@@ -79,8 +83,36 @@ def derived_label(plan: str, directory: Path) -> str:
     return _UNSAFE.sub("-", name).strip("-")[:16].strip("-") or "2"
 
 
+def _opencode_store_key(base: Path, entry: str) -> str | None:
+    """The active credential OpenCode v2 keeps in its database for one integration."""
+    path = base / "opencode" / "opencode.db"
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except OSError, sqlite3.Error, ValueError:
+        return None
+    try:
+        row = connection.execute(
+            "SELECT value FROM credential WHERE integration_id = ? AND active = 1 "
+            "ORDER BY time_updated DESC LIMIT 1",
+            (entry,),
+        ).fetchone()
+    except OSError, sqlite3.Error, ValueError:
+        return None
+    finally:
+        connection.close()
+    try:
+        record = json.loads(row[0]) if row is not None else None
+    except TypeError, ValueError:
+        return None
+    key = record.get("key") if isinstance(record, dict) else None
+    return key if isinstance(key, str) and key else None
+
+
 def opencode_key(env: Mapping[str, str], home: Path, entry: str) -> str | None:
     base = Path(env["XDG_DATA_HOME"]) if env.get("XDG_DATA_HOME") else home / ".local" / "share"
+    key = _opencode_store_key(base, entry)
+    if key is not None:
+        return key
     try:
         document = json.loads((base / "opencode" / "auth.json").read_text(encoding="utf-8"))
     except OSError, ValueError:

@@ -49,7 +49,7 @@ def test_modern_era_failure_alone_turns_the_channel_check_to_warn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     orchestrator = ["inbox", "answer_ask", "dispatch_and_wait"]
-    orchestrator += ["answer_and_wait", "wait_dispatch", "steer_and_wait"]
+    orchestrator += ["answer_and_wait", "wait_dispatch", "steer_and_wait", "queue"]
     subagent = ["ask_orchestrator", "read_steering", "ack_steer"]
 
     def probe(

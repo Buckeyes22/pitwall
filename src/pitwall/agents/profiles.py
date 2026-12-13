@@ -377,7 +377,15 @@ def entry_harness(
 def validate_profiles(data: Any, *, registry: Mapping[str, Any]) -> dict[str, Any]:
     _require(isinstance(data, dict), "agents.profiles must be a table")
     _require(data.get("schemaVersion", 1) == 1, "agents.profiles schemaVersion must be 1")
-    known_sections = {"schemaVersion", "defaults", "endpoints", "harnesses", "models", "pitwall"}
+    known_sections = {
+        "schemaVersion",
+        "defaults",
+        "endpoints",
+        "harnesses",
+        "models",
+        "groups",
+        "pitwall",
+    }
     _require(
         set(data) <= known_sections,
         f"agents.profiles has unknown fields: {', '.join(sorted(set(data) - known_sections))}",
@@ -641,6 +649,33 @@ def validate_profiles(data: Any, *, registry: Mapping[str, Any]) -> dict[str, An
                 harness=entry_harness(normalized, defaults, registry),
             )
         normalized_models[name] = normalized
+    raw_groups = data.get("groups", {})
+    _require(isinstance(raw_groups, dict), "agents.profiles.groups must be a table")
+    normalized_groups: dict[str, dict[str, Any]] = {}
+    for group_name in sorted(raw_groups):
+        _require(
+            isinstance(group_name, str)
+            and ROUTE_NAME.fullmatch(group_name) is not None
+            and "@" not in group_name,
+            f"invalid group name {group_name!r}: use [A-Za-z][A-Za-z0-9._-]{{0,63}} without '@'",
+        )
+        field = f"groups.{group_name}"
+        _require(group_name not in normalized_models, f"{field}: the name is already a route")
+        block = raw_groups[group_name]
+        _require(isinstance(block, dict), f"{field} must be an object")
+        unknown = sorted(set(block) - {"members"})
+        if unknown:
+            raise ProfilesError(f"{field}: unknown key {unknown[0]!r}")
+        members = block.get("members")
+        members_message = f"{field}: members must list 2 to 8 unique route names"
+        _require(
+            isinstance(members, list) and all(isinstance(member, str) for member in members),
+            members_message,
+        )
+        _require(2 <= len(members) <= 8 and len(set(members)) == len(members), members_message)
+        for member in members:
+            _require(member in normalized_models, f"{field}: unknown route {member!r}")
+        normalized_groups[group_name] = {"members": list(members)}
     normalized_document = {
         "schemaVersion": 1,
         "defaults": defaults,
@@ -648,6 +683,8 @@ def validate_profiles(data: Any, *, registry: Mapping[str, Any]) -> dict[str, An
         "harnesses": normalized_harnesses,
         "models": normalized_models,
     }
+    if "groups" in data:
+        normalized_document["groups"] = normalized_groups
     if normalized_pitwall is not None:
         normalized_document["pitwall"] = normalized_pitwall
     return normalized_document

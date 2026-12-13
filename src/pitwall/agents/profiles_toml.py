@@ -15,7 +15,7 @@ from typing import Any
 TABLE = ("agents", "profiles")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 _HEADER = re.compile(r"^\s*\[(?!\[)(?P<inner>.+?)\]\s*(?:#.*)?$")
-_SECTION_ORDER = ("defaults", "endpoints", "harnesses", "models", "pitwall")
+_SECTION_ORDER = ("defaults", "endpoints", "harnesses", "models", "groups", "pitwall")
 
 
 class ProfilesTomlError(ValueError):

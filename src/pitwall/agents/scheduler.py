@@ -16,17 +16,24 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from .delivery import deliver
 from .errors import ProfileConfigError, UsageError
+from .evidence import EvidenceStore, GateRunLog
 from .execution import ExecutionDescriptor, child_execution
+from .gate_config import DEFAULT_TIMEOUT_SECONDS, GateConfig, parse_gate_config
+from .gates import GateResult, run_gates
+from .git_guard import push_block_env
 from .harnesses import get_adapter
 from .mailbox import DEFAULT_MAX_ASKS
+from .merge import ensure_integration, merge_task
 from .process import run_bounded_capture
 from .profiles import ProfilesError, load_profiles
 from .profiles_resolve import resolve_profile
+from .queue_store import queue_directory
 from .run_store import (
     FILE_MODE,
     atomic_write_bytes,
@@ -36,8 +43,15 @@ from .run_store import (
     utc_now,
 )
 from .workflow import load_workflow, validate_workflow, workflow_digest
+from .workspace import (
+    RepositoryLock,
+    _load_workspace_metadata,
+    _run_git,
+    _run_store,
+    load_worktree_metadata,
+)
 
-TERMINAL_SUCCESS = {"succeeded", "verified"}
+TERMINAL_SUCCESS = {"succeeded", "verified", "merged"}
 TERMINAL_FAILURE = {"failed", "timed_out", "cancelled", "verification_failed", "blocked", "skipped"}
 TERMINAL_STATES = TERMINAL_SUCCESS | TERMINAL_FAILURE
 TERMINAL_WORKFLOW_STATES = {"succeeded", "failed", "cancelled"}
@@ -206,6 +220,38 @@ def _pid_alive(pid: Any) -> bool:
     return True
 
 
+def _dispatch_is_alive(env: Mapping[str, str], dispatch_id: Any) -> bool:
+    """True while a dispatch's supervisor process still watches its run.
+
+    A run is over once its ``run.json`` names a terminal state even if the
+    supervisor pid was reused; otherwise the supervisor pid decides. This is
+    the scheduler's own copy of ``queue_runner._dispatch_alive`` so the queue
+    runner does not depend on scheduler internals (or the reverse).
+    """
+
+    if not isinstance(dispatch_id, str) or not dispatch_id:
+        return False
+    run_path = state_root(env) / "runs" / dispatch_id / "run.json"
+    try:
+        document = json.loads(run_path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return False
+    if not isinstance(document, dict):
+        return False
+    if document.get("state") in {
+        "succeeded",
+        "failed",
+        "timed_out",
+        "cancelled",
+        "preflight_failed",
+        "paused",
+    }:
+        return False
+    supervisor = document.get("supervisor")
+    pid = supervisor.get("pid") if isinstance(supervisor, Mapping) else None
+    return _pid_alive(pid)
+
+
 class _WorkflowFileLock:
     def __init__(self, directory: Path, name: str, *, nonblocking: bool = False) -> None:
         self.path = directory / name
@@ -304,6 +350,14 @@ class _ProductionRunner:
         prompt_path = attempt_dir / "prompt.md"
         stdout_path = attempt_dir / "wrapper.stdout.log"
         stderr_path = attempt_dir / "wrapper.stderr.log"
+        fix_output = task.get("fixOutput")
+        if isinstance(fix_output, str) and fix_output:
+            prompt = (
+                b"## Fix round\n\nThe previous attempt failed:\n\n"
+                + fix_output.encode("utf-8", errors="replace")
+                + b"\n\n"
+                + prompt
+            )
         atomic_write_bytes(prompt_path, prompt)
         route = task["route"]
         harness = route["provider"]
@@ -316,6 +370,10 @@ class _ProductionRunner:
             )
             command_harness = harness
         args.extend(["--routing-workspace", task["workspace"], "--routing-task-mode", task["mode"]])
+        if task.get("base"):
+            args.extend(["--routing-base", str(task["base"])])
+        if task.get("adopt"):
+            args.extend(["--routing-adopt", str(task["adopt"])])
         if task.get("askSupport"):
             args.append("--routing-ask-support")
         else:
@@ -323,7 +381,9 @@ class _ProductionRunner:
         if task.get("maxAsks"):
             args.append(f"--routing-max-asks={task['maxAsks']}")
         command = [*self.execution.argv, "_shim", command_harness, *args]
-        child_env = self._child_env(task, env, dispatch_id, workflow_id, task_id, attempt)
+        child_env = self._child_env(
+            task, env, dispatch_id, workflow_id, task_id, attempt, repo_root=repo_root
+        )
         return self._launch(
             command,
             child_env,
@@ -354,7 +414,7 @@ class _ProductionRunner:
         child_env = {
             key: value
             for key, value in self._child_env(
-                task, env, dispatch_id, workflow_id, task_id, attempt
+                task, env, dispatch_id, workflow_id, task_id, attempt, repo_root=repo_root
             ).items()
             if key not in ("PITWALL_AGENTS_DISPATCH_ID", "PITWALL_AGENTS_ATTEMPT")
         }
@@ -376,6 +436,8 @@ class _ProductionRunner:
         workflow_id: str,
         task_id: str,
         attempt: int,
+        *,
+        repo_root: Path,
     ) -> dict[str, str]:
         child_env = dict(env)
         child_env.update(
@@ -389,6 +451,8 @@ class _ProductionRunner:
         )
         if task["route"].get("effort") is not None:
             child_env["PITWALL_AGENTS_EFFORT"] = str(task["route"]["effort"])
+        if _task_uses_delivery(task) and task["mode"] == "write":
+            child_env.update(push_block_env(env, state_dir=queue_directory(env, repo_root)))
         return child_env
 
     def _launch(
@@ -872,6 +936,643 @@ def _record_attempt_outcome(
     controller.mutate(finished)
 
 
+def _task_uses_delivery(task: Mapping[str, Any]) -> bool:
+    """A task opts into delivery when it declares gate commands or a merge."""
+
+    return bool(task.get("gates")) or task.get("merge") is True
+
+
+def _run_uses_merge(normalized: Mapping[str, Any]) -> bool:
+    return any(
+        isinstance(task, Mapping) and task.get("merge") is True
+        for task in normalized["tasks"].values()
+    )
+
+
+def _task_gate_config(normalized: Mapping[str, Any], task: Mapping[str, Any]) -> GateConfig:
+    """The task's effective gate snapshot: defaults plus its own extra commands."""
+
+    defaults = normalized.get("defaults")
+    raw = defaults.get("gates") if isinstance(defaults, Mapping) else None
+    config = parse_gate_config(raw if isinstance(raw, Mapping) else None)
+    extra = task.get("gates") or ()
+    if extra:
+        return config.with_extra(extra, timeout_seconds=DEFAULT_TIMEOUT_SECONDS)
+    return config
+
+
+def _merge_state_path(env: Mapping[str, str], repo_root: Path, task_id: str) -> Path:
+    return queue_directory(env, repo_root) / f"merge-state-{task_id}.json"
+
+
+def _merge_state_in_progress(env: Mapping[str, str], repo_root: Path, task_id: str) -> bool:
+    path = _merge_state_path(env, repo_root, task_id)
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, json.JSONDecodeError:
+        return False
+    return isinstance(value, dict) and value.get("status") == "in_progress"
+
+
+def _update_task(controller: _StateController, task_id: str, fields: Mapping[str, Any]) -> None:
+    def update(state: dict[str, Any]) -> None:
+        state["tasks"][task_id].update(fields)
+
+    controller.mutate(update)
+
+
+def _last_attempt_succeeded(record: Mapping[str, Any]) -> bool:
+    attempts = record.get("attempts") or []
+    if not attempts:
+        return False
+    latest = attempts[-1]
+    return (
+        isinstance(latest, Mapping)
+        and latest.get("status") == "succeeded"
+        and int(latest.get("exitCode", 1)) == 0
+    )
+
+
+def _interrupted_fix_attempt(
+    record: Mapping[str, Any], env: Mapping[str, str]
+) -> Mapping[str, Any] | None:
+    """The latest attempt when it is a fix round whose supervisor died.
+
+    A killed scheduler leaves the fix attempt ``running`` with no result; the
+    worktree was already handed to that dispatch, so recovery continues from
+    it instead of cancelling the task. A live supervisor keeps today's
+    behaviour: only the owning scheduler may touch the round.
+    """
+
+    attempts = record.get("attempts") or []
+    if not attempts:
+        return None
+    latest = attempts[-1]
+    if not isinstance(latest, Mapping):
+        return None
+    if latest.get("status") != "running" or latest.get("fixRound") is not True:
+        return None
+    dispatch_id = latest.get("dispatchId")
+    if not isinstance(dispatch_id, str) or not dispatch_id:
+        return None
+    if _dispatch_is_alive(env, dispatch_id):
+        return None
+    return latest
+
+
+def _append_gate_round(
+    controller: _StateController, task_id: str, record: Mapping[str, Any]
+) -> None:
+    def update(state: dict[str, Any]) -> None:
+        rounds = state["tasks"][task_id].setdefault("gateRounds", [])
+        rounds.append(dict(record))
+
+    controller.mutate(update)
+
+
+def _integration_tip(
+    env: Mapping[str, str],
+    repo_root: Path,
+    workflow_id: str,
+    base_sha: str,
+) -> str:
+    integration = ensure_integration(env, repo_root, queue_id=workflow_id, base_sha=base_sha)
+    return (
+        _run_git(["rev-parse", "HEAD"], cwd=integration.path)
+        .stdout.decode("utf-8", errors="replace")
+        .strip()
+    )
+
+
+def _task_base_sha(
+    controller: _StateController, env: Mapping[str, str], repo_root: Path
+) -> str | None:
+    """The commit a new deliverable worktree branches from.
+
+    A run that merges pins its base once; every write task starts from the
+    integration tip current at that moment so a dependent sees its merged
+    dependencies. A run without merges keeps today's implicit ``HEAD`` base.
+    """
+
+    pinned = controller.state.get("baseSha")
+    if not isinstance(pinned, str) or not pinned:
+        return None
+    return _integration_tip(env, repo_root, str(controller.state["workflowId"]), pinned)
+
+
+def _fix_outcome_state(outcome: AttemptOutcome) -> tuple[str, str | None]:
+    if outcome.status == "cancelled":
+        return "cancelled", None
+    return ("timed_out" if outcome.status == "timed_out" else "failed"), None
+
+
+def _dispatch_fix(
+    task_id: str,
+    task: Mapping[str, Any],
+    controller: _StateController,
+    env: Mapping[str, str],
+    repo_root: Path,
+    runner: TaskRunner,
+    cancel_event: threading.Event,
+    auto: _AutoAnswer,
+    prompt: bytes,
+    adopt_dispatch_id: str,
+    fix_output: str,
+) -> AttemptOutcome:
+    """Dispatch one fix round that adopts the task's existing worktree."""
+
+    with controller.lock:
+        attempt = len(controller.state["tasks"][task_id]["attempts"]) + 1
+    dispatch_id = str(uuid.uuid4())
+    fix_task = dict(task)
+    # Fix rounds are runtime-driven: the runner is told to proceed without asking, so a
+    # question cannot pause the round with nobody to answer it. The task itself (and its
+    # first attempt) keeps its ask settings.
+    fix_task["askSupport"] = False
+    fix_task.pop("maxAsks", None)
+    fix_task["adopt"] = adopt_dispatch_id
+    fix_task["fixOutput"] = fix_output
+    if task.get("fixRoute") is not None:
+        fix_task["route"] = task["fixRoute"]
+    started_at = utc_now()
+
+    def started(state: dict[str, Any]) -> None:
+        state["tasks"][task_id]["state"] = "running"
+        state["tasks"][task_id]["attempts"].append(
+            {
+                "attempt": attempt,
+                "dispatchId": dispatch_id,
+                "status": "running",
+                "startedAt": started_at,
+                "finishedAt": None,
+                "fixRound": True,
+            }
+        )
+
+    controller.mutate(started)
+    if cancel_event.is_set():
+        outcome = AttemptOutcome(dispatch_id, "cancelled", 130)
+    else:
+        outcome = _run_answering(
+            fix_task,
+            task_id,
+            dispatch_id,
+            controller,
+            env,
+            auto,
+            functools.partial(
+                runner,
+                task_id,
+                fix_task,
+                prompt,
+                attempt,
+                dispatch_id,
+                controller.state["workflowId"],
+                controller.directory,
+                env,
+                repo_root,
+            ),
+        )
+    _record_attempt_outcome(controller, task_id, outcome)
+    return outcome
+
+
+def _deliver_and_gate(
+    task_id: str,
+    task: Mapping[str, Any],
+    normalized: Mapping[str, Any],
+    controller: _StateController,
+    env: Mapping[str, str],
+    repo_root: Path,
+    runner: TaskRunner,
+    cancel_event: threading.Event,
+    auto: _AutoAnswer,
+    prompt: bytes,
+    dispatch_id: str,
+    *,
+    round_number: int = 0,
+) -> tuple[str, str | None]:
+    """Deliver, gate, fix and merge one task (spec 5.1-5.4).
+
+    Returns the same ``(state, path)`` shape as :func:`_run_verification`.
+    """
+
+    config = _task_gate_config(normalized, task)
+    state_directory = queue_directory(env, repo_root)
+    store = EvidenceStore(state_directory)
+    log = GateRunLog(state_directory)
+    slot_dir = state_directory / "gate-slots"
+    workflow_id = str(controller.state["workflowId"])
+    max_fix_rounds = int(task.get("maxFixRounds") or 0)
+    merge = task.get("merge") is True
+    evidence_path = str(store.path)
+
+    while True:
+        delivery = deliver(env, dispatch_id)
+        _update_task(controller, task_id, {"deliverySha": delivery.sha})
+        if delivery.sha is None:
+            # Nothing was delivered: no gates run and no merge is attempted.
+            return "succeeded", None
+        worktree = Path(load_worktree_metadata(env, dispatch_id).path)
+        result = run_gates(
+            env,
+            worktree=worktree,
+            config=config,
+            kind="quick",
+            store=store,
+            log=log,
+            task_id=task_id,
+            dispatch_id=dispatch_id,
+            round=round_number,
+            slot_dir=slot_dir,
+        )
+        _append_gate_round(
+            controller,
+            task_id,
+            {
+                "round": round_number,
+                "dispatchId": dispatch_id,
+                "green": result.green,
+                "evidencePath": evidence_path,
+                "exitCodes": [int(record.get("exitCode", -1)) for record in result.entry.commands],
+            },
+        )
+        if not result.green:
+            if round_number >= max_fix_rounds:
+                return "verification_failed", evidence_path
+            round_number += 1
+            outcome = _dispatch_fix(
+                task_id,
+                task,
+                controller,
+                env,
+                repo_root,
+                runner,
+                cancel_event,
+                auto,
+                prompt,
+                dispatch_id,
+                result.output_tail,
+            )
+            if outcome.status != "succeeded" or outcome.exit_code != 0:
+                return _fix_outcome_state(outcome)
+            dispatch_id = outcome.dispatch_id
+            continue
+        if not merge:
+            return "verified", evidence_path
+
+        delivery_sha = delivery.sha
+        # Persist the merge phase before calling it: a crash between the gate
+        # and the merge must resume without a second merge commit.
+        _update_task(
+            controller,
+            task_id,
+            {
+                "mergeState": {
+                    "status": "merging",
+                    "deliverySha": delivery_sha,
+                    "round": round_number,
+                }
+            },
+        )
+        resume = _merge_state_in_progress(env, repo_root, task_id)
+        merge_outcome = merge_task(
+            env,
+            repo_root,
+            queue_id=workflow_id,
+            task_id=task_id,
+            branch=delivery.branch,
+            delivery_sha=delivery_sha,
+            config=config,
+            store=store,
+            log=log,
+            dispatch_id=dispatch_id,
+            resume=resume,
+        )
+        if merge_outcome.status == "merged":
+            _update_task(
+                controller,
+                task_id,
+                {
+                    "mergeState": {
+                        "status": "merged",
+                        "mergedSha": merge_outcome.merged_sha,
+                        "tipSha": merge_outcome.tip_sha,
+                        "deliverySha": delivery_sha,
+                    }
+                },
+            )
+            return "merged", evidence_path
+        if merge_outcome.status in {"conflict", "red"}:
+            if round_number >= max_fix_rounds:
+                _update_task(
+                    controller,
+                    task_id,
+                    {
+                        "mergeState": {
+                            "status": merge_outcome.status,
+                            "detail": merge_outcome.detail,
+                            "deliverySha": delivery_sha,
+                        }
+                    },
+                )
+                return "verification_failed", evidence_path
+            if merge_outcome.status == "conflict":
+                fix_output = (
+                    f"The integration branch is at {merge_outcome.tip_sha}. "
+                    "Merge it into the task branch, resolve every conflict, and commit "
+                    "nothing yourself; the runtime makes the commit."
+                )
+            else:
+                fix_output = merge_outcome.detail
+            round_number += 1
+            outcome = _dispatch_fix(
+                task_id,
+                task,
+                controller,
+                env,
+                repo_root,
+                runner,
+                cancel_event,
+                auto,
+                prompt,
+                dispatch_id,
+                fix_output,
+            )
+            if outcome.status != "succeeded" or outcome.exit_code != 0:
+                return _fix_outcome_state(outcome)
+            dispatch_id = outcome.dispatch_id
+            continue
+        # ``refused`` and ``base_red`` cannot be repaired by a fix round.
+        _update_task(
+            controller,
+            task_id,
+            {
+                "mergeState": {
+                    "status": merge_outcome.status,
+                    "detail": merge_outcome.detail,
+                    "deliverySha": delivery_sha,
+                }
+            },
+        )
+        return "verification_failed", evidence_path
+
+
+def _return_worktree_ownership(env: Mapping[str, str], dispatch_id: str) -> str:
+    """Hand a dead fix dispatch's worktree claim back to the first dispatch.
+
+    ``adopt_worktree`` rewrites both dispatch records to name the fix dispatch
+    as owner. When that fix dispatch dies without delivering anything, the
+    recovery fix round must adopt the worktree from the dispatch that created
+    it, so the stale claim is rolled back under the repository lock.
+    """
+
+    metadata = load_worktree_metadata(env, dispatch_id)
+    root_dispatch = metadata.dispatchId
+    if metadata.ownerDispatchId == root_dispatch:
+        return root_dispatch
+    with RepositoryLock(env, Path(metadata.repositoryCommonDir)):
+        source_record = _run_store(env, dispatch_id).artifact("workspace.json")
+        root_record = _run_store(env, root_dispatch).artifact("workspace.json")
+        live = _load_workspace_metadata(source_record)
+        if live.ownerDispatchId != dispatch_id:
+            return live.dispatchId
+        restored = replace(live, ownerDispatchId=live.dispatchId)
+        atomic_write_json(root_record, restored.to_dict())
+        atomic_write_json(source_record, restored.to_dict())
+    return restored.dispatchId
+
+
+def _probe_gate(
+    task_id: str,
+    task: Mapping[str, Any],
+    normalized: Mapping[str, Any],
+    env: Mapping[str, str],
+    repo_root: Path,
+    dispatch_id: str,
+    round_number: int,
+) -> GateResult:
+    """Gate a worktree once to recover the real failure output for a fix round.
+
+    The probe result is diagnostic only: it is never appended to the task's
+    ``gateRounds``, because the round's verdict is the gate that runs after
+    the fix. It does leave an evidence entry for the pre-fix sha, which a red
+    row is expected to carry.
+    """
+
+    state_directory = queue_directory(env, repo_root)
+    worktree = Path(load_worktree_metadata(env, dispatch_id).path)
+    return run_gates(
+        env,
+        worktree=worktree,
+        config=_task_gate_config(normalized, task),
+        kind="quick",
+        store=EvidenceStore(state_directory),
+        log=GateRunLog(state_directory),
+        task_id=task_id,
+        dispatch_id=dispatch_id,
+        round=round_number,
+        slot_dir=state_directory / "gate-slots",
+    )
+
+
+def _resume_interrupted_fix_round(
+    task_id: str,
+    task: Mapping[str, Any],
+    normalized: Mapping[str, Any],
+    controller: _StateController,
+    env: Mapping[str, str],
+    repo_root: Path,
+    runner: TaskRunner,
+    cancel_event: threading.Event,
+    auto: _AutoAnswer,
+    prompt: bytes,
+    interrupted: Mapping[str, Any],
+    *,
+    round_number: int,
+    delivery_sha: Any,
+) -> tuple[str, str | None]:
+    """Continue a task whose fix dispatch died mid-round.
+
+    The interrupted attempt is recorded as cancelled, then the round it was
+    fixing is finished: the worktree it owned is delivered and gated as the
+    next round, with a further fix dispatched only when that gate is red. If
+    the fix delivered nothing there is no new work to gate, so the failing
+    gate is re-run for its output and a replacement fix round is dispatched.
+    """
+
+    dispatch_id = str(interrupted["dispatchId"])
+
+    def mark_cancelled(state: dict[str, Any]) -> None:
+        state["tasks"][task_id]["attempts"][-1].update(
+            {"status": "cancelled", "exitCode": 130, "finishedAt": utc_now()}
+        )
+
+    controller.mutate(mark_cancelled)
+    max_fix_rounds = int(task.get("maxFixRounds") or 0)
+    if round_number > max_fix_rounds:
+        return "verification_failed", str(EvidenceStore(queue_directory(env, repo_root)).path)
+
+    delivery = deliver(env, dispatch_id)
+    if delivery.sha is not None and delivery.sha != delivery_sha:
+        # The interrupted fix delivered work: gate it as the round it was fixing.
+        return _deliver_and_gate(
+            task_id,
+            task,
+            normalized,
+            controller,
+            env,
+            repo_root,
+            runner,
+            cancel_event,
+            auto,
+            prompt,
+            dispatch_id,
+            round_number=round_number,
+        )
+
+    # The interrupted fix delivered nothing, so its round has no work to gate.
+    # Re-run the failing gate for real output, then replace the dead fix round.
+    result = _probe_gate(task_id, task, normalized, env, repo_root, dispatch_id, round_number)
+    if result.green:
+        return _deliver_and_gate(
+            task_id,
+            task,
+            normalized,
+            controller,
+            env,
+            repo_root,
+            runner,
+            cancel_event,
+            auto,
+            prompt,
+            dispatch_id,
+            round_number=round_number,
+        )
+    adopt_from = _return_worktree_ownership(env, dispatch_id)
+    outcome = _dispatch_fix(
+        task_id,
+        task,
+        controller,
+        env,
+        repo_root,
+        runner,
+        cancel_event,
+        auto,
+        prompt,
+        adopt_from,
+        result.output_tail,
+    )
+    if outcome.status != "succeeded" or outcome.exit_code != 0:
+        return _fix_outcome_state(outcome)
+    return _deliver_and_gate(
+        task_id,
+        task,
+        normalized,
+        controller,
+        env,
+        repo_root,
+        runner,
+        cancel_event,
+        auto,
+        prompt,
+        outcome.dispatch_id,
+        round_number=round_number,
+    )
+
+
+def _resume_delivery(
+    task_id: str,
+    task: Mapping[str, Any],
+    normalized: Mapping[str, Any],
+    controller: _StateController,
+    env: Mapping[str, str],
+    repo_root: Path,
+    runner: TaskRunner,
+    cancel_event: threading.Event,
+    auto: _AutoAnswer,
+    prompt: bytes,
+) -> tuple[str, str | None] | None:
+    """Continue a task whose executor already succeeded before a scheduler death."""
+
+    with controller.lock:
+        record = controller.state["tasks"][task_id]
+        merge_state = record.get("mergeState") or {}
+        attempts = list(record.get("attempts") or [])
+        rounds = list(record.get("gateRounds") or [])
+        verification_path = record.get("verificationPath")
+        delivery_sha = record.get("deliverySha")
+        interrupted = _interrupted_fix_attempt(record, env)
+    if isinstance(merge_state, Mapping) and merge_state.get("status") == "merged":
+        return "merged", verification_path
+    if not attempts:
+        return None
+    latest = attempts[-1]
+    round_number = int(rounds[-1].get("round") or 0) if rounds else 0
+    if interrupted is not None:
+        return _resume_interrupted_fix_round(
+            task_id,
+            task,
+            normalized,
+            controller,
+            env,
+            repo_root,
+            runner,
+            cancel_event,
+            auto,
+            prompt,
+            interrupted,
+            round_number=round_number + 1,
+            delivery_sha=delivery_sha,
+        )
+    if latest.get("status") != "succeeded" or int(latest.get("exitCode", 1)) != 0:
+        return None
+    return _deliver_and_gate(
+        task_id,
+        task,
+        normalized,
+        controller,
+        env,
+        repo_root,
+        runner,
+        cancel_event,
+        auto,
+        prompt,
+        str(latest["dispatchId"]),
+        round_number=round_number,
+    )
+
+
+def _finish_executor_success(
+    task_id: str,
+    task: Mapping[str, Any],
+    normalized: Mapping[str, Any],
+    controller: _StateController,
+    env: Mapping[str, str],
+    repo_root: Path,
+    runner: TaskRunner,
+    cancel_event: threading.Event,
+    auto: _AutoAnswer,
+    prompt: bytes,
+    outcome: AttemptOutcome,
+) -> tuple[str, str | None]:
+    if _task_uses_delivery(task):
+        return _deliver_and_gate(
+            task_id,
+            task,
+            normalized,
+            controller,
+            env,
+            repo_root,
+            runner,
+            cancel_event,
+            auto,
+            prompt,
+            outcome.dispatch_id,
+        )
+    return _run_verification(task_id, task, outcome, controller.directory, env)
+
+
 def _execute_task(
     task_id: str,
     normalized: Mapping[str, Any],
@@ -884,6 +1585,21 @@ def _execute_task(
 ) -> tuple[str, str | None]:
     task = normalized["tasks"][task_id]
     prompt = _compose_prompt(controller.directory, controller.state, normalized, task_id, env)
+    if _task_uses_delivery(task):
+        resumed = _resume_delivery(
+            task_id,
+            task,
+            normalized,
+            controller,
+            env,
+            repo_root,
+            runner,
+            cancel_event,
+            auto,
+            prompt,
+        )
+        if resumed is not None:
+            return resumed
     with controller.lock:
         first_attempt = len(controller.state["tasks"][task_id]["attempts"]) + 1
         reentry_dispatch: str | None = (
@@ -905,6 +1621,12 @@ def _execute_task(
             attempt_in_run += 1
             attempt = first_attempt + attempt_in_run - 1
             started_at = utc_now()
+            launch_task: Mapping[str, Any] = task
+            if _task_uses_delivery(task) and task["mode"] == "write":
+                base_sha = _task_base_sha(controller, env, repo_root)
+                if base_sha:
+                    launch_task = dict(task)
+                    launch_task["base"] = base_sha
 
             def started(
                 state: dict[str, Any],
@@ -937,7 +1659,7 @@ def _execute_task(
                     functools.partial(
                         runner,
                         task_id,
-                        task,
+                        launch_task,
                         prompt,
                         attempt,
                         dispatch_id,
@@ -952,12 +1674,18 @@ def _execute_task(
             if cancel_event.is_set() or outcome.status == "cancelled":
                 return "cancelled", None
             if outcome.status == "succeeded" and outcome.exit_code == 0:
-                return _run_verification(
+                return _finish_executor_success(
                     task_id,
                     task,
-                    outcome,
-                    controller.directory,
+                    normalized,
+                    controller,
                     env,
+                    repo_root,
+                    runner,
+                    cancel_event,
+                    auto,
+                    prompt,
+                    outcome,
                 )
             if outcome.status != "paused":
                 if not _should_retry(task, outcome, attempt_in_run):
@@ -1044,12 +1772,18 @@ def _execute_task(
             if cancel_event.is_set() or outcome.status == "cancelled":
                 return "cancelled", None
             if outcome.status == "succeeded" and outcome.exit_code == 0:
-                return _run_verification(
+                return _finish_executor_success(
                     task_id,
                     task,
-                    outcome,
-                    controller.directory,
+                    normalized,
+                    controller,
                     env,
+                    repo_root,
+                    runner,
+                    cancel_event,
+                    auto,
+                    prompt,
+                    outcome,
                 )
         if outcome is not None and outcome.status == "paused":
             continue
@@ -1116,6 +1850,25 @@ def _run_state_machine(
             )
 
         controller.mutate(initialize)
+        if _run_uses_merge(normalized):
+            pinned = controller.state.get("baseSha")
+            if not isinstance(pinned, str) or not pinned:
+                pinned = (
+                    _run_git(["rev-parse", "HEAD"], cwd=repo_root)
+                    .stdout.decode("utf-8", errors="replace")
+                    .strip()
+                )
+
+                def pin(state: dict[str, Any], base: str = pinned) -> None:
+                    state["baseSha"] = base
+
+                controller.mutate(pin)
+            ensure_integration(
+                env,
+                repo_root,
+                queue_id=str(controller.state["workflowId"]),
+                base_sha=str(pinned),
+            )
     except BaseException:
         for restore_signum, handler in old_handlers.items():
             signal.signal(restore_signum, handler)
@@ -1246,7 +1999,18 @@ def _initial_state(
     warnings: list[str],
 ) -> dict[str, Any]:
     created = utc_now()
-    return {
+    task_records: dict[str, dict[str, Any]] = {}
+    for task_id, task in normalized["tasks"].items():
+        record: dict[str, Any] = {
+            "state": "pending",
+            "attempts": [],
+            "verificationPath": None,
+            "finishedAt": None,
+        }
+        if _task_uses_delivery(task):
+            record.update({"deliverySha": None, "gateRounds": [], "mergeState": None})
+        task_records[task_id] = record
+    value: dict[str, Any] = {
         "schemaVersion": 1,
         "workflowId": workflow_id,
         "name": normalized["name"],
@@ -1264,16 +2028,11 @@ def _initial_state(
         "cancellationRequested": False,
         "warnings": list(warnings),
         "promptSnapshots": dict(prompt_snapshots),
-        "tasks": {
-            task_id: {
-                "state": "pending",
-                "attempts": [],
-                "verificationPath": None,
-                "finishedAt": None,
-            }
-            for task_id in normalized["tasks"]
-        },
+        "tasks": task_records,
     }
+    if _run_uses_merge(normalized):
+        value["baseSha"] = None
+    return value
 
 
 def run_workflow(
@@ -1400,7 +2159,17 @@ def resume_workflow(
                         f"successful write task {task_id} is missing its retained worktree"
                     )
         elif record["state"] == "running":
-            record["state"] = "cancelled"
+            if _task_uses_delivery(normalized["tasks"][task_id]) and (
+                _last_attempt_succeeded(record) or _interrupted_fix_attempt(record, env) is not None
+            ):
+                # The scheduler died after the executor finished but before the
+                # delivery/gate/merge phase completed, or in the middle of a fix
+                # round whose supervisor is gone. Re-enter that phase; the
+                # executor is not dispatched again.
+                record["state"] = "pending"
+                record["finishedAt"] = None
+            else:
+                record["state"] = "cancelled"
         elif record["state"] == "waiting_for_answer":
             # A scheduler died mid-wait: keep the paused dispatch and re-enter
             # the wait loop on resume instead of dispatching fresh.

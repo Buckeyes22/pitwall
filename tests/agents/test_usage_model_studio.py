@@ -6,7 +6,8 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pitwall.agents import endpoints
+from pitwall.agents import rests
+from pitwall.agents.failure import Failure
 from pitwall.agents.usage import (
     model_studio,
 )
@@ -85,8 +86,16 @@ class ModelStudioReaderTests(ReaderCase):
             ("Pro", "45000 of 180000 Credits remaining"), (reading.tier, reading.detail)
         )
 
-    def test_a_local_lockout_is_a_limit_without_a_request(self) -> None:
-        endpoints.write_lockout(self.env, "ms", datetime(2026, 10, 21, tzinfo=UTC))
+    def test_a_resting_endpoint_is_a_limit_without_a_request(self) -> None:
+        rests.record_failure(
+            self.env,
+            rests.sanitize("endpoint-ms"),
+            Failure("quota", datetime(2026, 10, 21, tzinfo=UTC), "Credits exhausted"),
+            now=NOW,
+            dispatch_id="d",
+            harness="opencode",
+            route="flash",
+        )
         opener = FakeOpener()
         reading = model_studio.read(self.account(), self.env, self.home, NOW, opener)
         self.assertEqual((Window("30d", 100, "2026-10-21T00:00:00Z"),), reading.windows)

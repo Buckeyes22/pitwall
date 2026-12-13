@@ -2156,6 +2156,7 @@ def _channel_checks(env: Mapping[str, str], registry: Mapping[str, Any]) -> list
         "answer_and_wait",
         "wait_dispatch",
         "steer_and_wait",
+        "queue",
     }
     subagent_expected = {"ask_orchestrator", "read_steering", "ack_steer"}
     expected_tools = (

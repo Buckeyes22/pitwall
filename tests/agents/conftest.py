@@ -47,7 +47,9 @@ def isolated_host_environment(
     """Point HOME and XDG at a temporary tree and put failing host CLI stubs first on PATH.
 
     A test that stubs a harness puts its own directory earlier on the ``PATH`` it passes, so it is
-    unaffected; a test that forgets to stub one gets exit 97 instead of a real binary.
+    unaffected; a test that forgets to stub one gets exit 97 instead of a real binary. Git is given
+    the same treatment: its system layer and any prompt or editor it would open are switched off,
+    so a machine-wide ``/etc/gitconfig`` cannot change how a test's repository behaves.
     """
     home = tmp_path / "isolated-home"
     home.mkdir()
@@ -56,6 +58,9 @@ def isolated_host_environment(
     monkeypatch.setenv("XDG_STATE_HOME", str(home / ".local" / "state"))
     monkeypatch.setenv("XDG_DATA_HOME", str(home / ".local" / "share"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(home / ".cache"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_EDITOR", ":")
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
     monkeypatch.setenv("PATH", f"{host_cli_stubs}{os.pathsep}{os.environ.get('PATH', '')}")
     yield
 

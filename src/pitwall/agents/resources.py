@@ -52,6 +52,25 @@ def read_resource_json(relative: str) -> Any:
         ) from exc
 
 
+_BOARD_ASSETS = frozenset({"index.html", "board.css", "board.js"})
+
+
+def board_asset(name: str) -> bytes:
+    """Read one static board file from the package's ``resources/board`` directory.
+
+    Only the three page files are addressable; every other name, including traversal
+    and encoded forms, is refused before any resource is looked up.
+    """
+
+    if not isinstance(name, str) or name not in _BOARD_ASSETS:
+        raise ResourceError(f"invalid board asset name: {name!r}")
+    resource = files("pitwall.agents").joinpath("resources", "board", name)
+    try:
+        return resource.read_bytes()
+    except (OSError, UnicodeError) as exc:
+        raise ResourceError(f"cannot read board asset {name}: {exc}") from exc
+
+
 @contextmanager
 def resource_path(relative: str) -> Iterator[Path]:
     """Materialize one packaged resource for a path-only consumer."""

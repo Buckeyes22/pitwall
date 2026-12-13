@@ -304,6 +304,35 @@ PROJECT_CONTROL_TOOL = {
         "openWorldHint": True,
     },
 }
+QUEUE_TOOL = {
+    "name": "queue",
+    "title": "Project queue",
+    "description": (
+        "Show the repository's persistent project queue, or add tasks from a JSON-shaped list. "
+        "Add validates exactly like `pitwall agents queue add --file`."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "operation": {"type": "string", "enum": ["show", "add"]},
+            "tasks": {
+                "type": "array",
+                "items": {"type": "object"},
+                "minItems": 1,
+                "description": "Task objects for operation=add; the queue assigns ids.",
+            },
+        },
+        "required": ["operation"],
+        "additionalProperties": False,
+    },
+    "annotations": {
+        "title": "Project queue",
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+}
 
 
 def _answer_payload(ask: Mapping[str, Any], answer: Mapping[str, Any]) -> dict[str, Any]:
@@ -485,6 +514,7 @@ def build_server(env: Mapping[str, str], stdin: BinaryIO, stdout: BinaryIO) -> C
         server.register(ANSWER_AND_WAIT_TOOL, orchestrator.answer_and_wait)
         server.register(WAIT_DISPATCH_TOOL, orchestrator.wait_dispatch)
         server.register(STEER_AND_WAIT_TOOL, orchestrator.steer_and_wait)
+        server.register(QUEUE_TOOL, orchestrator.queue)
         if env.get("PITWALL_AGENTS_PROJECT_CONTROL") == "1":
             from .project_control import ProjectControl
 
@@ -855,6 +885,30 @@ class OrchestratorTools:
         if event.get("event") == "steer_ack":
             event["ack"] = event.get("ack")
         return event
+
+    def queue(
+        self, args: dict[str, Any], cancel: threading.Event, progress: Callable[[str], None]
+    ) -> dict[str, Any]:
+        from .queue_cli import add_tasks, show_payload
+        from .queue_store import QueueError
+
+        operation = args.get("operation")
+        try:
+            repo_root = Path.cwd()
+            if operation == "show":
+                return show_payload(self.env, repo_root)
+            if operation == "add":
+                tasks = args.get("tasks")
+                if not isinstance(tasks, list):
+                    raise ToolError("queue add requires a tasks array")
+                return {"ids": add_tasks(self.env, repo_root, tasks)}
+            raise ToolError("queue operation must be show or add")
+        except ToolError:
+            raise
+        except QueueError as exc:
+            raise ToolError(str(exc)) from exc
+        except (OSError, ValueError) as exc:
+            raise ToolError(str(exc)) from exc
 
     def inbox(
         self, args: dict[str, Any], cancel: threading.Event, progress: Callable[[str], None]
