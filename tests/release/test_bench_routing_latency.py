@@ -379,3 +379,221 @@ def test_render_markdown_contains_every_path_and_not_applicable_reason() -> None
     assert "| workflow |" in rendered
     assert "baseline exited 64: unknown route group" in rendered
     assert "not applicable" in rendered
+
+
+def test_default_paths_include_managed_and_queue_in_order() -> None:
+    assert bench.VALID_PATHS == ("direct", "group", "managed", "workflow", "queue")
+    args = bench._build_parser().parse_args(
+        ["--baseline", "base.whl", "--candidate", "cand.whl", "--out", "out"]
+    )
+    assert args.paths == "direct,group,managed,workflow,queue"
+    assert bench._parse_csv(args.paths, bench.VALID_PATHS, "--paths") == [
+        "direct",
+        "group",
+        "managed",
+        "workflow",
+        "queue",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        ("1 task(s); 0 failed; 0 parked; 0 held\n", True),
+        ("1 task(s); 0 failed; 1 parked; 0 held\nrun 'pitwall agents queue decide'\n", False),
+        ("1 task(s); 1 failed; 0 parked; 0 held\n", False),
+        ("1 task(s); 0 failed; 0 parked; 1 held\n", False),
+        ("2 task(s); 0 failed; 0 parked; 0 held\n", False),
+        ("", False),
+    ],
+)
+def test_queue_run_clean(stdout: str, expected: bool) -> None:
+    assert bench._queue_run_clean(stdout) is expected
+
+
+def _write_fake_mcp_cli(path: Path, mode: str) -> None:
+    script = f"""#!{sys.executable}
+import json
+import sys
+import time
+
+mode = {mode!r}
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    if method == "initialize":
+        sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": req_id, "result": {{"protocolVersion": "2025-06-18", "capabilities": {{}}, "serverInfo": {{"name": "fake", "version": "0"}}}}}}) + "\\n")
+        sys.stdout.flush()
+    elif method == "tools/call":
+        name = msg["params"]["name"]
+        if mode == "timeout":
+            time.sleep(2.0)
+            sys.exit(0)
+        if mode == "error":
+            sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": req_id, "result": {{"content": [{{"type": "text", "text": "no channel"}}], "isError": True}}}}) + "\\n")
+            sys.stdout.flush()
+            continue
+        if mode == "still_running" and name == "dispatch_and_wait":
+            sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": req_id, "result": {{"structuredContent": {{"event": "still_running", "dispatch_id": "00000000-0000-4000-8000-000000000001"}}, "isError": False}}}}) + "\\n")
+            sys.stdout.flush()
+            continue
+        sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "method": "notifications/progress", "params": {{"progressToken": 1, "progress": 1}}}}) + "\\n")
+        sys.stdout.write(json.dumps({{"jsonrpc": "2.0", "id": req_id, "result": {{"structuredContent": {{"event": "terminal", "status": "succeeded"}}, "isError": False}}}}) + "\\n")
+        sys.stdout.flush()
+"""
+    path.write_text(script, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_call_managed_mcp_happy_still_running_error_and_timeout(tmp_path: Path) -> None:
+    cli_ok = tmp_path / "pitwall-ok"
+    _write_fake_mcp_cli(cli_ok, "ok")
+    status, code, detail = bench._call_managed_mcp(
+        cli_ok, tmp_path, {}, 5.0, label="candidate", capture_error=True
+    )
+    assert (status, code, detail) == ("completed", 0, None)
+
+    cli_wait = tmp_path / "pitwall-wait"
+    _write_fake_mcp_cli(cli_wait, "still_running")
+    status, code, detail = bench._call_managed_mcp(
+        cli_wait, tmp_path, {}, 5.0, label="candidate", capture_error=True
+    )
+    assert (status, code, detail) == ("completed", 0, None)
+
+    cli_err = tmp_path / "pitwall-err"
+    _write_fake_mcp_cli(cli_err, "error")
+    status, code, detail = bench._call_managed_mcp(
+        cli_err, tmp_path, {}, 5.0, label="baseline", capture_error=True
+    )
+    assert status == "noncompletion"
+    assert detail is not None and "no channel" in detail
+
+    cli_slow = tmp_path / "pitwall-slow"
+    _write_fake_mcp_cli(cli_slow, "timeout")
+    status, code, detail = bench._call_managed_mcp(
+        cli_slow, tmp_path, {}, 0.2, label="baseline", capture_error=True
+    )
+    assert status == "timeout"
+    assert code is None
+    assert detail is not None and "timed out" in detail
+
+
+def _fake_build_env(tmp_path: Path, cli_path: Path, *, label: str = "candidate") -> Any:
+    root = tmp_path / label
+    home = root / "home"
+    venv = root / "venv"
+    fake_bin = root / "bin"
+    workdir = root / "workdir"
+    repo = root / "repo"
+    queue_repo = root / "queue_repo"
+    pkg_dir = root / "pkg"
+    runs_dir = home / ".local" / "state" / "pitwall" / "agents" / "runs"
+    queues_dir = home / ".local" / "state" / "pitwall" / "agents" / "queues"
+    for directory in (
+        home,
+        venv,
+        fake_bin,
+        workdir,
+        repo,
+        queue_repo,
+        pkg_dir,
+        runs_dir,
+        queues_dir,
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
+    prompt_file = root / "prompt.md"
+    prompt_file.write_text("bench prompt\n", encoding="utf-8")
+    workflow_file = root / "workflow.json"
+    workflow_file.write_text("{}", encoding="utf-8")
+    queue_file = root / "queue_tasks.json"
+    queue_file.write_text("[]", encoding="utf-8")
+    return bench.BuildEnv(
+        label=label,
+        wheel=tmp_path / f"{label}.whl",
+        sha256="a" * 64,
+        root=root,
+        home=home,
+        venv=venv,
+        fake_bin=fake_bin,
+        workdir=workdir,
+        repo=repo,
+        queue_repo=queue_repo,
+        prompt_file=prompt_file,
+        workflow_file=workflow_file,
+        queue_file=queue_file,
+        pitwall_pkg_dir=pkg_dir,
+        cli=cli_path,
+        python=Path(sys.executable),
+        env={"HOME": str(home), "PATH": ""},
+        runs_dir=runs_dir,
+        queues_dir=queues_dir,
+        version="0.3.0a2",
+        build_revision="deadbeef",
+    )
+
+
+def test_queue_probe_and_sample_reset_queue_and_read_timing(tmp_path: Path) -> None:
+    cli = tmp_path / "pitwall-queue"
+    cli.write_text(
+        f"""#!{sys.executable}
+import json
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+state_agents = Path(os.environ["HOME"]) / ".local" / "state" / "pitwall" / "agents"
+qdir = state_agents / "queues" / "repo1"
+qdir.mkdir(parents=True, exist_ok=True)
+if args[:3] == ["agents", "queue", "add"]:
+    assert not (qdir / "stale.marker").exists()
+    print("T-001")
+elif args[:3] == ["agents", "queue", "run"]:
+    import uuid
+    run_dir = state_agents / "runs" / f"run-q-{{uuid.uuid4().hex[:8]}}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "timing.json").write_text(json.dumps({{"endToEndMs": 12.5, "phasesMs": {{"cliStartup": 3.5}}}}))
+    print("1 task(s); 0 failed; 0 parked; 0 held")
+elif args[:3] == ["agents", "queue", "show"]:
+    print(json.dumps({{"tasks": [{{"id": "T-001", "state": "succeeded"}}]}}))
+""",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    build = _fake_build_env(tmp_path, cli, label="candidate")
+    stale_dir = build.queues_dir / "repo1"
+    stale_dir.mkdir(parents=True, exist_ok=True)
+    (stale_dir / "stale.marker").write_text("stale", encoding="utf-8")
+
+    assert bench._run_probe(build, "queue", 5.0) is None
+    (stale_dir / "stale.marker").write_text("stale-again", encoding="utf-8")
+    sample = bench._run_sample(build, "queue", "warm", 5.0)
+    assert sample["status"] == "completed"
+    assert sample["exitCode"] == 0
+    assert sample["timing"] is not None
+    assert sample["timing"] is not None
+    assert sample["timing"]["runId"].startswith("run-q-")
+    assert sample["timing"]["endToEndMs"] == 12.5
+    assert sample["timing"]["cliStartup"] == 3.5
+
+
+def test_managed_probe_reports_setup_mcp_failure_as_not_applicable_reason(tmp_path: Path) -> None:
+    cli = tmp_path / "pitwall-setup-fail"
+    cli.write_text(
+        f"""#!{sys.executable}
+import sys
+sys.stderr.write("pitwall is not on PATH\\n")
+sys.exit(2)
+""",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    build = _fake_build_env(tmp_path, cli, label="baseline")
+    reason = bench._run_probe(build, "managed", 5.0)
+    assert reason is not None
+    assert "baseline setup mcp exited 2" in reason
+    assert "pitwall is not on PATH" in reason
