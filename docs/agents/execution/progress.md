@@ -4,19 +4,17 @@
 
 ## Handoff
 
-Scope frozen on 13 December 2026. Planning complete. Product implementation has not started. No package is active or blocked. The last evidence is [B00](evidence.md#b00--historical-baseline), which predates this release.
-
-**Next action — R01.** Start from current public main on a focused branch. Record its SHA and reproduce B01–B08 in isolated temporary homes. Port sanitized fixtures using ShimSandbox. Leave production behavior unchanged. Close R01 when the controls and reproducible evidence are recorded. The product fixes belong to their own packages.
+Integration owner on feat/routing-reliability at a8ba450c. R01 controls passed. Next implement R03 (gemini, fix/r1-adapters), R04 (integrator) and R02 (minimuse, fix/r1-release). No PR yet.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
 | ID | Target | Depends on | State | Owner role | Evidence or blocker |
 |---|---|---|---|---|---|
-| [R01](scope.md#r01) | Capture the failures and establish a baseline | none | Ready | QA | — |
-| [R02](scope.md#r02) | Make the running build identifiable | R01 | Waiting | Release | — |
-| [R03](scope.md#r03) | Stop false provider cooldowns | R01 | Waiting | Adapters | — |
-| [R04](scope.md#r04) | Make replay safe across every retry path | R01 | Waiting | Runtime | — |
-| [R05](scope.md#r05) | Introduce compatible result readers and one acceptance predicate | R01 | Waiting | Runtime | — |
+| [R01](scope.md#r01) | Capture the failures and establish a baseline | none | Done | QA | E01 |
+| [R02](scope.md#r02) | Make the running build identifiable | R01 | Active | Release | — |
+| [R03](scope.md#r03) | Stop false provider cooldowns | R01 | Active | Adapters | — |
+| [R04](scope.md#r04) | Make replay safe across every retry path | R01 | Active | Runtime | — |
+| [R05](scope.md#r05) | Introduce compatible result readers and one acceptance predicate | R01 | Ready | Runtime | — |
 | [R06](scope.md#r06) | Validate provider outputs and identify what ran | R03, R05 | Waiting | Adapters | — |
 | [R07](scope.md#r07) | Enforce task expectations and dependency evidence | R05, R06 | Waiting | Scheduler | — |
 | [R08](scope.md#r08) | Separate stop, pause, cleanup and completion | R05 | Waiting | Channel | — |
