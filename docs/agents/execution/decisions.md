@@ -10,6 +10,7 @@ These decisions are settled. Append changes with evidence. Preserve earlier deci
 | D04 | 2026-12-13 | Cap concurrent packages at three. Reassess after two unsuccessful corrections for the same cause. | Limit context switching and repeated review cycles. |
 | D05 | 2026-12-13 | Preserve strict v1 records. Introduce compatible readers before changing writers. Keep the same shim entry points and retain uncertain work. | Current consumers reject unknown fields. Recovery must not replay or falsely accept old work. |
 | D06 | 2026-12-13 | Begin with R01 fixtures on public main. Existing audit results count as baseline observations only. | The fixture suite and product fixes have not shipped. |
+| D07 | 2026-12-13 | Run Release 2 controlled benchmarks on an idle existing homelab host from a disposable scratch directory, with pinned Python and uv. The integration workstation stays diagnostic only. | The workstation carried a one-minute load of 12–16 on 20 CPUs and full swap during planning, and a second candidate host was also loaded. The chosen host showed a load near 0.5 on 20 CPUs. No hardware purchase or production change. |
 
 ## Admission or reopening entry
 

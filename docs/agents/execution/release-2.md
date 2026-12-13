@@ -54,6 +54,25 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 
 **Benchmark protocol.** Paths: direct shim, route group, managed channel, workflow task, queue task, each with a synthetic local fixture harness. Conditions: warm (second and later invocation) and cold (fresh bytecode cache). Builds: baseline wheel from `16931f0f` and candidate wheel from the exact candidate SHA, installed in separate isolated environments with isolated homes. At least 30 alternating baseline/candidate pairs per path and condition. Report sample count, median, p95, timeouts, noncompletion and outliers; nothing is silently dropped. Record host, kernel, CPU, memory, load average before and after, Python and uv versions and both revisions. External caller latency is measured around each process and compared with `endToEndMs` and `cliStartup`. A run with one-minute load average above 25% of logical CPUs is diagnostic only. Regression gate: block an unexplained repeatable increase above 10% in median or 15% in p95.
 
+## R18 policy contract (frozen 2026-12-13)
+
+**Declaration.** A policy is optional. Without one, behaviour is unchanged. A policy document has `schemaVersion: 1` and any of these keys: `providers` (allowed harness IDs), `routes` (allowed route or account labels), `locality` (`local-only` or `any`), `maxAttempts`, `maxElapsedMs`, `maxConcurrency`, `tokens` and `spendUsd`. `tokens` and `spendUsd` take `{"limit": n, "mode": "hard" | "advisory"}`. It attaches to a whole task: a workflow task spec, a queue task spec, or a direct dispatch through `--routing-policy <file>`. Unknown keys and malformed values are refused before any launch.
+
+**Scope and state.** The first launch under a policy creates one policy scope keyed by the owning task (workflow and task ID, queue task ID or dispatch ID). Its state file lives under the agents state root, is updated only under an exclusive file lock, and records the policy digest, every reservation (attempt, route, start, state `reserved`, `settled`, `released` or `uncertain`) and consumed allowances. Children inherit the scope through `PITWALL_AGENTS_POLICY_SCOPE`. Resume and repeated resume reuse the same scope; a policy digest change for an existing scope is refused.
+
+**Single enforcement point.** Every child launch passes through the dispatch gate after route resolution and before workspace preparation and launch: direct shims, route group members and failover, workflow retries, queue fix rounds and reviews, auto-answer continuations and resumes. The gate refuses with exit 78 and a redacted reason when a rule fails. It reserves atomically before launch and settles at terminal persistence.
+
+| Rule | Enforcement |
+|---|---|
+| Provider, route, locality | Checked on the resolved route. An explicit selection gets no exception. Locality comes from the route's declared local endpoint; unknown locality is not local. A `local-only` task never reaches a hosted route, including fallback. |
+| Attempts, concurrency | Counted from reservations in the scope, including `uncertain` ones. The last allowance can be reserved once. |
+| Elapsed | Measured from the scope's first reservation. The child timeout is capped at the remaining time. |
+| Tokens, spend `hard` | Refused before launch unless the route guarantees a per-attempt ceiling. No current harness does, so a hard token or spend cap is refused with `policy.unsupported_hard_cap`. |
+| Tokens, spend `advisory` | Known consumption is summed after each attempt and the next launch is refused once it reaches the limit. Unknown consumption stays `unknown`, never zero, and blocks further launches under that limit. Estimates are labelled advisory. |
+| Interruption | A reservation whose process died without settlement becomes `uncertain` and stays counted until an operator settles it. |
+
+**Privacy and boundaries.** Reasons and state never include prompts, credentials, private URLs or account identifiers. Agent Routing keeps no private account accounting and calls the broker only over existing HTTP contracts. No payment provider, inferred spending authority or purchase.
+
 ## Assignments
 
 | Unit | Worker | Base | Checkpoint | Failing case / positive control | Tests | Exclusions | Result |
