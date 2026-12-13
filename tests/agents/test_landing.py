@@ -117,7 +117,7 @@ def record_evidence(
         sha=sha,
         clean=True,
         kind="quick",
-        commands=(),
+        commands=tuple({"argv": list(cmd.argv), "exitCode": 0} for cmd in config.quick),
         setup_hash=config.setup_hash(),
         writer="orchestrator",
         task_id=task_id,
@@ -701,3 +701,44 @@ def test_recovery_finishes_after_only_the_integration_worktree_was_removed(
     assert "cleanup incomplete" not in outcome.detail
     assert not git_ok(repo, "rev-parse", "--verify", integration_branch_name(QUEUE_ID))
     assert not (queue_directory(env, repo) / f"integration-{QUEUE_ID}.json").exists()
+
+
+def test_recovery_after_base_merge_rechecks_without_another_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    prepare_merged_task(env, repo, store, log, config)
+    base = commit_on_base(repo, "maintainer.txt", "important\n", "maintainer")
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(landing_module, "_gate", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            land_merge(env, repo, store, log, config)
+    tip = merged_tip(env)
+    assert git(repo, "rev-parse", "HEAD") == base
+    assert land_merge(env, repo, store, log, config).status == "landed"
+    assert git(repo, "rev-parse", "HEAD") == tip
+    proof = store.latest(tip, "quick")
+    assert proof and proof.approves(config, "land", QUEUE_ID)
+
+
+def test_failed_landing_gate_keeps_edits(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config(
+        quick="from pathlib import Path; p=Path('maintainer.txt'); p.exists() and p.write_text('retained')"
+    )
+    prepare_merged_task(env, repo, store, log, config)
+    base = commit_on_base(repo, "maintainer.txt", "important\n", "maintainer")
+    assert land_merge(env, repo, store, log, config).status == "refused"
+    assert git(repo, "rev-parse", "HEAD") == base
+    assert (integration_path(env) / "maintainer.txt").read_text() == "retained"

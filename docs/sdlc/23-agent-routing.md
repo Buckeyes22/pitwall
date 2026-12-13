@@ -136,7 +136,12 @@ same queue and decisions to a browser (`src/pitwall/agents/board.py`).
 [Verified delivery](../agents/delivery.md) records gate evidence against the commit under
 test and serializes task merges onto a dedicated integration branch
 (`src/pitwall/agents/gates.py`, `src/pitwall/agents/merge.py`).
-Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
+Gate reuse requires matching task, dispatch, commit, policy and command evidence
+(`src/pitwall/agents/evidence.py:135`). Gates require clean worktrees at both
+boundaries (`src/pitwall/agents/gates.py:317`). Resume compares the retained
+delivery inputs with the executor's artifacts and the verified commit
+(`src/pitwall/agents/scheduler.py:1224`). Same-user execution cannot isolate
+hostile code. Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
 base health and gates a merge if the base advanced. It rejects tracked edits to the
 integration checkout and preserves recovery metadata when Git refuses cleanup
 (`src/pitwall/agents/landing.py`).

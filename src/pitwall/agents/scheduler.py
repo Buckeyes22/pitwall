@@ -26,11 +26,11 @@ from .errors import ProfileConfigError, UsageError
 from .evidence import EvidenceStore, GateRunLog
 from .execution import ExecutionDescriptor, child_execution
 from .gate_config import DEFAULT_TIMEOUT_SECONDS, GateConfig, parse_gate_config
-from .gates import GateResult, run_gates
+from .gates import GateResult, _is_clean, run_gates
 from .git_guard import push_block_env
 from .harnesses import get_adapter
 from .mailbox import DEFAULT_MAX_ASKS
-from .merge import ensure_integration, merge_task
+from .merge import ensure_integration, integration_branch_name, merge_task
 from .process import run_bounded_capture
 from .profiles import ProfilesError, load_profiles
 from .profiles_resolve import resolve_profile
@@ -1063,7 +1063,13 @@ def _append_gate_round(
 ) -> None:
     def update(state: dict[str, Any]) -> None:
         rounds = state["tasks"][task_id].setdefault("gateRounds", [])
-        rounds.append(dict(record))
+        if rounds and (rounds[-1]["dispatchId"], rounds[-1]["round"]) == (
+            record["dispatchId"],
+            record["round"],
+        ):
+            rounds[-1] = dict(record)
+        else:
+            rounds.append(dict(record))
 
     controller.mutate(update)
 
@@ -1175,6 +1181,129 @@ def _dispatch_fix(
     return outcome
 
 
+def _delivery_input(
+    task: Mapping[str, Any],
+    task_id: str,
+    workflow_id: str,
+    env: Mapping[str, str],
+    dispatch_id: str,
+    config: GateConfig,
+    *,
+    production: bool,
+) -> dict[str, Any]:
+    """Pin what the executor supplied, separately from the independent gate."""
+    metadata = load_worktree_metadata(env, dispatch_id)
+    worktree = Path(metadata.path)
+    run = state_root(env) / "runs" / dispatch_id
+    patch = _capture_snapshot(worktree, metadata.baseSha, run / f"delivery-{uuid.uuid4()}.index")[0]
+    digest = hashlib.sha256(patch).hexdigest()
+    result = run / "result.json"
+    proof: dict[str, Any] = {
+        "policy": POLICY_VERSION,
+        "taskId": task_id,
+        "dispatchId": dispatch_id,
+        "setupHash": config.setup_hash(),
+        "patch": digest,
+    }
+    if production:
+        observed = _acceptance(task, task_id, workflow_id, env, dispatch_id, live=False)
+        if (
+            observed["decision"] not in {"usable", "needs-verification"}
+            or observed["outputs"].get("changes.patch") != digest
+        ):
+            raise WorkflowRunError("delivery does not match accepted executor output")
+        proof["executor"] = observed
+    elif result.exists():
+        raw = _load_json(result)
+        if (raw.get("workflowId"), raw.get("taskId"), raw.get("dispatchId"), raw.get("status")) != (
+            workflow_id,
+            task_id,
+            dispatch_id,
+            "succeeded",
+        ):
+            raise WorkflowRunError("stale delivery result")
+        proof["result"] = result_digest(raw)
+    return proof
+
+
+def _check_delivery(
+    task: Mapping[str, Any],
+    record: Mapping[str, Any],
+    task_id: str,
+    workflow_id: str,
+    env: Mapping[str, str],
+    normalized: Mapping[str, Any],
+    repo_root: Path,
+    *,
+    production: bool = True,
+) -> None:
+    """Do not trust a persisted terminal status without its matching proof."""
+    proof = record.get("deliveryInput")
+    dispatch_id = record["attempts"][-1]["dispatchId"]
+    config = _task_gate_config(normalized, task)
+    if not isinstance(proof, dict) or proof != _delivery_input(
+        task,
+        task_id,
+        workflow_id,
+        env,
+        dispatch_id,
+        config,
+        production=production or "executor" in proof,
+    ):
+        raise WorkflowRunError("delivery evidence changed since verification")
+    sha = record.get("deliverySha")
+    if not sha:
+        if record.get("mergeState") or record.get("gateRounds"):
+            raise WorkflowRunError("missing delivery commit")
+        return
+    worktree = Path(load_worktree_metadata(env, dispatch_id).path)
+    if (
+        not _is_clean(worktree, env)
+        or _run_git(["rev-parse", "HEAD"], cwd=worktree).stdout.decode().strip() != sha
+    ):
+        raise WorkflowRunError("delivery tip moved")
+    store = EvidenceStore(queue_directory(env, repo_root))
+
+    def check_gate(commit: str) -> None:
+        entry = store.latest(commit, "quick")
+        if not entry or not entry.approves(config, task_id, dispatch_id):
+            raise WorkflowRunError("missing or stale delivery gate evidence")
+
+    check_gate(sha)
+    merge = record.get("mergeState") or {}
+    if task.get("merge") and proof.get("executor", {}).get("expect") != "no-change":
+        tip = merge.get("mergedSha")
+        if not tip or merge.get("deliverySha") != sha or merge.get("status") != "merged":
+            raise WorkflowRunError("incomplete delivery merge proof")
+        check_gate(tip)
+        # Later tasks can legitimately advance the integration branch, but a
+        # manual or interrupted commit on top must never inherit their green.
+        branch = integration_branch_name(workflow_id)
+        current_tip = _run_git(["rev-parse", branch], cwd=repo_root).stdout.decode().strip()
+        if current_tip != tip:
+            later = store.latest(current_tip, "quick")
+            later_task = normalized["tasks"].get(later.task_id) if later else None
+            if (
+                not later
+                or not later_task
+                or not later.approves(
+                    _task_gate_config(normalized, later_task), later.task_id, later.dispatch_id
+                )
+            ):
+                raise WorkflowRunError("integration tip moved without current gate evidence")
+        for ancestor, descendant in ((sha, tip), (tip, branch)):
+            if _run_git(
+                ["merge-base", "--is-ancestor", ancestor, descendant], cwd=repo_root, check=False
+            ).returncode:
+                raise WorkflowRunError("merged delivery is no longer on the integration branch")
+    if "executor" in proof:
+        current = _acceptance(
+            task, task_id, workflow_id, env, dispatch_id, verified=True, live=False
+        )
+        if current != record.get("acceptance") or current["decision"] != "verified":
+            raise WorkflowRunError("stale accepted delivery")
+
+
 def _deliver_and_gate(
     task_id: str,
     task: Mapping[str, Any],
@@ -1205,12 +1334,43 @@ def _deliver_and_gate(
     merge = task.get("merge") is True
     evidence_path = str(store.path)
 
+    production = isinstance(runner, _ProductionRunner) or bool(
+        task.get("expect") or task.get("requireVerification") or task.get("strictIdentity")
+    )
     while True:
+        current = controller.state["tasks"][task_id]
+        prior = current.get("deliveryInput") or {}
+        proof = _delivery_input(
+            task, task_id, workflow_id, env, dispatch_id, config, production=production
+        )
+        if prior.get("dispatchId") == dispatch_id:
+            if prior != proof:
+                raise WorkflowRunError("executor artifacts or delivery changed before recovery")
+            if current.get("deliverySha"):
+                tree = Path(load_worktree_metadata(env, dispatch_id).path)
+                if (
+                    _run_git(["rev-parse", "HEAD"], cwd=tree).stdout.decode().strip()
+                    != current["deliverySha"]
+                ):
+                    raise WorkflowRunError("delivery tip moved before recovery")
+        else:
+            _update_task(
+                controller,
+                task_id,
+                {"deliveryInput": proof, "deliverySha": None, "mergeState": None},
+            )
         delivery = deliver(env, dispatch_id)
         _update_task(controller, task_id, {"deliverySha": delivery.sha})
         if delivery.sha is None:
-            # Nothing was delivered: no gates run and no merge is attempted.
-            return "succeeded", None
+            if not production:
+                return "succeeded", None
+            if proof["executor"]["expect"] != "no-change":
+                return "verification_failed", None
+            # An explicit no-change assertion still needs verification on the base.
+            delivery = replace(delivery, sha=load_worktree_metadata(env, dispatch_id).baseSha)
+            _update_task(controller, task_id, {"deliverySha": delivery.sha})
+            merge = False
+        assert delivery.sha is not None
         worktree = Path(load_worktree_metadata(env, dispatch_id).path)
         result = run_gates(
             env,
@@ -1224,6 +1384,18 @@ def _deliver_and_gate(
             round=round_number,
             slot_dir=slot_dir,
         )
+        if (
+            cancel_event.is_set()
+            or not result.entry.clean
+            or result.entry.tampered
+            or result.entry.sha != delivery.sha
+            or _run_git(["rev-parse", "HEAD"], cwd=worktree).stdout.decode().strip() != delivery.sha
+            or _delivery_input(
+                task, task_id, workflow_id, env, dispatch_id, config, production=production
+            )
+            != proof
+        ):
+            return "verification_failed", evidence_path
         _append_gate_round(
             controller,
             task_id,
@@ -1256,6 +1428,16 @@ def _deliver_and_gate(
                 return _fix_outcome_state(outcome)
             dispatch_id = outcome.dispatch_id
             continue
+        if production:
+            accepted = _acceptance(
+                task, task_id, workflow_id, env, dispatch_id, verified=True, live=False
+            )
+            if accepted["decision"] != "verified" or accepted != {
+                **proof["executor"],
+                "decision": "verified",
+            }:
+                return "verification_failed", evidence_path
+            _update_task(controller, task_id, {"acceptance": accepted})
         if not merge:
             return "verified", evidence_path
 
@@ -1299,6 +1481,16 @@ def _deliver_and_gate(
                         "deliverySha": delivery_sha,
                     }
                 },
+            )
+            _check_delivery(
+                task,
+                controller.state["tasks"][task_id],
+                task_id,
+                workflow_id,
+                env,
+                normalized,
+                repo_root,
+                production=production,
             )
             return "merged", evidence_path
         if merge_outcome.status in {"conflict", "red"}:
@@ -1542,12 +1734,25 @@ def _resume_delivery(
         delivery_sha = record.get("deliverySha")
         interrupted = _interrupted_fix_attempt(record, env)
     if isinstance(merge_state, Mapping) and merge_state.get("status") == "merged":
+        _check_delivery(
+            task,
+            record,
+            task_id,
+            controller.state["workflowId"],
+            env,
+            normalized,
+            repo_root,
+            production=isinstance(runner, _ProductionRunner),
+        )
         return "merged", verification_path
     if not attempts:
         return None
     latest = attempts[-1]
     round_number = int(rounds[-1].get("round") or 0) if rounds else 0
     if interrupted is not None:
+        if isinstance(runner, _ProductionRunner):
+            # Never turn an unconfirmed executor exit into a delivery.
+            return "verification_failed", None
         return _resume_interrupted_fix_round(
             task_id,
             task,
@@ -1796,7 +2001,17 @@ def _execute_task(
         for dep in task["dependsOn"]:
             record = controller.state["tasks"][dep]
             producer = record if "mode" in record else normalized["tasks"][dep]
-            if not _task_uses_delivery(producer):
+            if _task_uses_delivery(producer):
+                _check_delivery(
+                    producer,
+                    record,
+                    dep,
+                    controller.state["workflowId"],
+                    env,
+                    normalized,
+                    repo_root,
+                )
+            else:
                 _check_accepted(producer, record, dep, controller.state["workflowId"], env)
                 if record["acceptance"]["decision"] == "recorded":
                     raise WorkflowRunError("transport cannot satisfy a dependency")
@@ -2371,7 +2586,18 @@ def resume_workflow(
             ):
                 raise WorkflowRunError(f"successful task {task_id} result lineage/status mismatch")
             task = normalized["tasks"][task_id]
-            if not _task_uses_delivery(task) and (runner is None or record.get("acceptance")):
+            if _task_uses_delivery(task):
+                _check_delivery(
+                    task,
+                    record,
+                    task_id,
+                    state["workflowId"],
+                    env,
+                    normalized,
+                    Path(repo_root),
+                    production=runner is None or isinstance(runner, _ProductionRunner),
+                )
+            elif runner is None or record.get("acceptance"):
                 _check_accepted(task, record, task_id, state["workflowId"], env)
             if normalized["tasks"][task_id]["mode"] == "write":
                 workspace = latest.get("workspacePath")

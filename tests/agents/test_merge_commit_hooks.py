@@ -126,7 +126,7 @@ def record_evidence(store: EvidenceStore, sha: str, config: GateConfig) -> Evide
         sha=sha,
         clean=True,
         kind="quick",
-        commands=(),
+        commands=tuple({"argv": list(cmd.argv), "exitCode": 0} for cmd in config.quick),
         setup_hash=config.setup_hash(),
         writer="orchestrator",
         task_id=TASK_ID,

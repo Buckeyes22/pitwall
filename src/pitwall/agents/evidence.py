@@ -21,6 +21,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .gate_config import GateConfig
+from .result import POLICY_VERSION
 from .run_store import atomic_write_bytes, atomic_write_json, ensure_private_directory
 
 __all__ = [
@@ -128,10 +130,29 @@ class EvidenceEntry:
     changed_paths: tuple[str, ...]
     green: bool
     tampered: bool
+    policy_version: int = POLICY_VERSION
+
+    def approves(self, config: GateConfig, task_id: str, dispatch_id: str) -> bool:
+        """A cached verdict must describe this exact operation, including its commands."""
+        commands = config.full if self.kind == "full" else config.quick
+        actual = tuple(tuple(record["argv"]) for record in self.commands)
+        expected = tuple(command.argv for command in commands)
+        return (
+            self.green
+            and self.clean
+            and not self.tampered
+            and self.policy_version == POLICY_VERSION
+            and self.setup_hash == config.setup_hash()
+            and (self.task_id, self.dispatch_id) == (task_id, dispatch_id)
+            and bool(expected)
+            and actual in (expected, tuple(command.argv for command in config.setup) + expected)
+            and all(record["exitCode"] == 0 for record in self.commands)
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "sha": self.sha,
+            "policyVersion": self.policy_version,
             "clean": self.clean,
             "kind": self.kind,
             "commands": [dict(command) for command in self.commands],
@@ -164,6 +185,10 @@ class EvidenceEntry:
             "green",
             "tampered",
         }
+        policy = value.get("policyVersion", 1)
+        _require(type(policy) is int and policy > 0, "invalid gate policy")
+        if "policyVersion" in value:
+            expected.add("policyVersion")
         _require(
             set(value) == expected,
             f"evidence entry fields mismatch: missing={sorted(expected - set(value))} "
@@ -196,6 +221,7 @@ class EvidenceEntry:
         _require(_moment(value["at"]) is not None, "at must be an ISO timestamp")
         return cls(
             sha=value["sha"],
+            policy_version=policy,
             clean=value["clean"],
             kind=value["kind"],
             commands=_validate_commands(value["commands"]),

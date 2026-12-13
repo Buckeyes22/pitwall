@@ -468,9 +468,11 @@ def _state_mismatch(
     branch: str,
     delivery_sha: str,
     setup_hash: str,
+    dispatch_id: str,
 ) -> str | None:
     for field, expected in (
         ("queueId", queue_id),
+        ("dispatchId", dispatch_id),
         ("taskId", task_id),
         ("branch", branch),
         ("deliverySha", delivery_sha),
@@ -633,6 +635,7 @@ def merge_task(
             mismatch = _state_mismatch(
                 all_state,
                 queue_id=queue_id,
+                dispatch_id=dispatch_id,
                 task_id=task_id,
                 branch=branch,
                 delivery_sha=delivery_sha,
@@ -646,6 +649,32 @@ def merge_task(
                     f"stale merge state at {state_path}: {mismatch}",
                     f"pitwall agents runs merge {task_id} --abort to discard it, then merge again",
                 )
+            if all_state.get("status") in {"merged", "in_progress"}:
+                proof = store.latest(delivery_sha, "quick")
+                if (
+                    proof is None
+                    or not proof.approves(config, task_id, dispatch_id)
+                    or _rev(repo, branch) != delivery_sha
+                ):
+                    return MergeOutcome(
+                        "refused", None, None, "stale delivery proof or task branch"
+                    )
+            if all_state.get("status") == "merged":
+                tip = all_state.get("mergedSha")
+                evidence = store.latest(tip, "quick") if tip else None
+                _, active = _existing_integration(env, repo, queue_id)
+                if (
+                    not isinstance(tip, str)
+                    or not evidence
+                    or not evidence.approves(config, task_id, dispatch_id)
+                    or not active
+                    or _rev(active.path, "HEAD") != tip
+                    or not _tree_is_clean(active.path)
+                    or not _contains_commit(repo, delivery_sha, tip)
+                ):
+                    return MergeOutcome(
+                        "refused", None, tip, "stale merge-tip proof or integration worktree"
+                    )
             if all_state.get("status") in _TERMINAL_STATUSES:
                 return MergeOutcome(
                     str(all_state["status"]),
@@ -850,8 +879,8 @@ def _precheck(
     if not config.quick:
         return "no quick gate commands are configured; refusing to merge unchecked", None, None
 
-    entry = store.latest(delivery_sha, "quick", setup_hash=config.setup_hash())
-    if entry is None or not entry.green or entry.tampered:
+    entry = store.latest(delivery_sha, "quick")
+    if entry is None or not entry.approves(config, state["taskId"], state["dispatchId"]):
         return (
             "no green quick evidence for delivery sha "
             f"{delivery_sha} with setup hash {config.setup_hash()}",
@@ -866,6 +895,8 @@ def _precheck(
     if not _contains_commit(repo, delivery_sha, branch):
         return f"branch {branch!r} does not contain the delivery sha {delivery_sha}", None, None
 
+    if _rev(repo, branch) != delivery_sha:
+        return f"branch {branch!r} moved after delivery", None, None
     problem, integration = _existing_integration(env, repo, queue_id)
     if integration is None:
         return problem, None, None
@@ -1068,8 +1099,24 @@ def _merge_task_locked(
         state["tipSha"] = current
         entry = None
         if current is not None:
-            entry = store.latest(current, "quick", setup_hash=config.setup_hash())
-        gate_green = entry is not None and entry.green and not entry.tampered
+            entry = store.latest(current, "quick")
+        if (
+            current != merge_tip
+            or not _tree_is_clean(worktree)
+            or _worktree_for_branch(_common_dir(repo), integration.branch) != worktree
+        ):
+            return _refuse(
+                state_path,
+                state,
+                "verify",
+                "integration tip or worktree changed during gates",
+                tip_sha=current,
+            )
+        gate_green = (
+            entry is not None
+            and entry.approves(config, task_id, dispatch_id)
+            and state.get("gateGreen") is True
+        )
         contained = current is not None and _verify_contains_delivery(worktree, delivery_sha)
         if gate_green and contained and current is not None:
             detail = f"merged {delivery_sha} at {current}"
@@ -1087,6 +1134,14 @@ def _merge_task_locked(
                     round=int(state.get("gateRound") or 0),
                     slot_dir=state_directory / "gate-slots",
                 )
+                if not full_result.entry.clean or _rev(worktree, "HEAD") != current:
+                    return _refuse(
+                        state_path,
+                        state,
+                        "verify",
+                        "full gate changed the integration worktree",
+                        tip_sha=current,
+                    )
                 if full_result.green:
                     health.mark(current, red=False)
                 else:
@@ -1130,6 +1185,8 @@ def _merge_task_locked(
             and pre_merge_tip
             and red_tip is not None
             and pre_merge_tip != red_tip
+            and entry is not None
+            and entry.clean
             and _contains_commit(worktree, pre_merge_tip, red_tip)
         ):
             common_dir = _common_dir(worktree)

@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from pitwall.agents.delivery import Delivery, deliver
-from pitwall.agents.workspace import prepare_isolated_worktree
+from pitwall.agents.workspace import WorkspaceError, prepare_isolated_worktree
 
 DELIVERY_AUTHOR = ("pitwall-queue", "queue@pitwall.invalid")
 
@@ -78,6 +78,16 @@ class DeliveryTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.fixture.close()
+
+    def test_foreign_checkout_cannot_be_staged(self) -> None:
+        dispatch_id, worktree = self.fixture.worktree()
+        self.fixture.git("switch", "-c", "unrelated", cwd=worktree)
+        draft = worktree / "draft"
+        draft.write_text("keep")
+        with self.assertRaises(WorkspaceError):
+            deliver(self.fixture.env, dispatch_id)
+        self.assertEqual("keep", draft.read_text())
+        self.assertFalse(self.fixture.git("diff", "--cached", "--name-only", cwd=worktree).stdout)
 
     def test_new_modified_deleted_renamed_files_are_in_the_commit(self) -> None:
         dispatch_id, worktree = self.fixture.worktree()
