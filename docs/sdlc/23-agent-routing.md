@@ -43,6 +43,13 @@ copies. It checks the selected parser's supported sections without importing tha
 A configured groups table with a known older parser fails preflight even for a plain route
 (`src/pitwall/agents/doctor.py:2693`). See [build diagnostics](../agents/doctor.md#which-build-will-run-a-route).
 
+The offline upgrade starts with a staged wheel and an existing installation.
+It verifies installed hashes (`src/pitwall/agents/installation_upgrade.py:36`),
+checks the profile reader and host caches, and pins the proposed file changes.
+A private snapshot supports recovery. The executable symlink changes last.
+The workflow check prevents switching readers with pending work. See the
+[upgrade procedure](../agents/install.md#upgrade-an-existing-router-offline).
+
 ## Live process output
 
 The process pump forwards available stdout and stderr bytes to both private run logs and

@@ -2091,6 +2091,16 @@ def _add_dispatch_commands(subparsers: Any) -> None:
         "install",
         help="Write the shims, install the plugins, and register the channel MCP server.",
     )
+    upgrade = install.add_mutually_exclusive_group()
+    upgrade.add_argument(
+        "--preview", action="store_true", help="Preview offline upgrade from this staged wheel."
+    )
+    upgrade.add_argument(
+        "--upgrade", metavar="SHA256", help="Apply the pinned preview without provider commands."
+    )
+    upgrade.add_argument(
+        "--rollback", metavar="SHA256", help="Restore a previous upgrade snapshot."
+    )
     install.add_argument(
         "--harness",
         action="append",
@@ -2726,6 +2736,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "_steer-gate":
         return _steer_gate()
     if args.command == "install":
+        if args.preview or args.upgrade is not None or args.rollback is not None:
+            from .installation_upgrade import upgrade_cli
+
+            return upgrade_cli(args)
         return _install(args.harnesses, args.plugin_hosts)
     if args.command == "uninstall":
         return _uninstall()

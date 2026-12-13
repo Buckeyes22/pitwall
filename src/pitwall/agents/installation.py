@@ -315,13 +315,15 @@ def _read_manifest(locations: InstallLocations) -> dict[str, Any] | None:
     return document
 
 
-def _plan_writes(source: Path, locations: InstallLocations) -> dict[Path, bytes]:
+def _plan_writes(
+    source: Path, locations: InstallLocations, *, generated: Path | None = None
+) -> dict[Path, bytes]:
     """Every file ``install`` writes, mapped to its bytes."""
 
     planned: dict[Path, bytes] = {}
     for shim in shim_names():
         planned[locations.scripts / shim] = shim_script(shim).encode("utf-8")
-    generated = generated_source()
+    generated = generated or generated_source()
     for host in PLUGIN_HOSTS:
         host_source = source / host
         if not host_source.is_dir():
@@ -534,6 +536,9 @@ def install(
     document = {
         "schemaVersion": 1,
         "files": sorted({str(path) for path in [*result.files, *owned]}),
+        "fileHashes": {
+            str(path): hashlib.sha256(data).hexdigest() for path, data in planned.items()
+        },
         "directories": [str(path) for path in dict.fromkeys([*recorded_dirs, *created_dirs])],
         "mcpRegistrations": registrations,
         "pluginHosts": sorted(set(registered) | set(previous["pluginHosts"] if previous else ())),

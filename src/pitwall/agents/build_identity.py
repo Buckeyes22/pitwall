@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -167,9 +168,44 @@ def _plugins(
     return inventory, warnings
 
 
+def _mcode_version(env: Mapping[str, str], home: Path) -> str:
+    """Read only the package manifest, never invoke a client or open its account store."""
+    binary = (
+        env.get("MCODE_BIN")
+        or shutil.which("mcode", path=env.get("PATH", ""))
+        or home / ".minimax-code/bin/mcode"
+    )
+    path = Path(binary)
+    if not path.is_file():
+        return "absent"
+    for parent in path.resolve().parents[:4]:
+        for manifest in (
+            parent / "package.json",
+            parent / "lib/node_modules/@minimax-ai/code/package.json",
+        ):
+            try:
+                data = json.loads(_read(manifest))
+            except ValueError, RecursionError:
+                continue
+            if isinstance(data, dict) and data.get("name") == "@minimax-ai/code":
+                version = data.get("version")
+                if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+", version):
+                    return version
+    return UNKNOWN
+
+
 def inspect_build(env: Mapping[str, str]) -> tuple[dict[str, Any], list[str], bool]:
     locations = InstallLocations.for_home(default_home(env), env)
     plugins, warnings = _plugins(env, locations)
+    mcode = _mcode_version(env, locations.home)
+    if mcode == "0.6.12":
+        warnings.append(
+            "mcode 0.6.12 requires --model minimax/MiniMax-M3.1-Flash-Preview or a separate client upgrade to 0.6.13+ for Flash"
+        )
+    elif mcode == UNKNOWN:
+        warnings.append(
+            "check mcode version separately; 0.6.12 requires minimax/MiniMax-M3.1-Flash-Preview"
+        )
     commands = _candidates(env)
     entry = Path(sys.argv[0])
     executable = (
@@ -206,7 +242,13 @@ def inspect_build(env: Mapping[str, str]) -> tuple[dict[str, Any], list[str], bo
         "packageVersion": __version__ if __version__ != "0+unknown" else UNKNOWN,
         "executable": executable,
         "packagePath": str(_PACKAGE),
-        "schemaRange": {"profiles": [1, 1], "dispatchResult": [1, 1], "doctor": [1, 1]},
+        "mcodeVersion": mcode,
+        "schemaRange": {
+            "profiles": [1, 1],
+            "dispatchResult": [1, 1],
+            "outcome": [2, 2],
+            "doctor": [1, 1],
+        },
         "pathCandidates": commands,
         "pathBuild": active or UNKNOWN,
         "routeShim": str(shim),
