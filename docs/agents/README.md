@@ -20,6 +20,8 @@ see the [migration guide](../operator/agents-migration.md).
 
 ## Agent Routing
 
+- [Routing execution contract and release ledger](execution/README.md) — scope and handoff for the routing reliability work.
+
 - [`routing-readme.md`](routing-readme.md): what Agent Routing is, install, quickstart, day-to-day
   use, configuration, and the environment variables (`PITWALL_AGENTS_*`).
 - [`routes.md`](routes.md): agent profiles (`name@harness`) in the `[agents.profiles]` tables of
