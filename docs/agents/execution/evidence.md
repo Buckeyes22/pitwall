@@ -330,3 +330,29 @@ ambiguous version with an identified wheel and source installation.
 Run offline fixtures, static, release, fast and CI checks, require an
 independent review before merge and stop at the nine closure checks.
 No external release, credentials, paid dispatch or production operation.
+
+### E15 initial candidate and correction gate
+
+0b824026 and 7758f8f9 identify 0.3.0a2. The first candidate validation
+required dated notes and historical URL templates. The corrected validator
+passed. Offline wheel c56fc0dc0b9758b85b598d1b7af508760c39ff37bd62748e0c126786c2f999ea
+passed Minimuse's rehearsal from October and December. Grouped profile
+before upgrade gave 78 and 0 respectively. Both switched, routed plain and
+group, restored the old executable, 16 shims, profiles and three plugin
+caches, and retained four usable decisions via the newer reader. No paid calls.
+Gemini 16aa67c3 integrated at 11c7f0b9. Both Linux clean artifact installs
+passed smoke_agent_install with the exact revision and doctor. CLI exploration
+exposed a missing repair fixture and six additional parser surfaces. Both
+inventory checks passed after b15e16c1. Regeneration after the smoke script
+needed a workflow test binding. All 1,664 surfaces mapped at f1a23728.
+Offline smoke at 94bd81ad passed plain and group, provider error 77,
+blocked verifier, stop 130 and deferred reporting repaired twice with one launch.
+
+Independent reviewer November on fdbb3a4c..64682ec4 requested corrections.
+R15 holds release for three reproduced safety cases. R09 cleanup discarded
+staged rows. Minimuse fix/r1-retain e0b98e26 integrated at 94bd81ad with
+33 tests and 21 subtests. R04/R12 concurrent resume launched the same attempt
+twice. Gemini on fix/r1-resume-lease from 11c7f0b9 owns scheduler leasing
+and interleaving tests. R06 reused a failed turn's model and accepted duplicate
+error fields. Minimuse on fix/r1-turn-identity from 11c7f0b9 owns response
+parsing and tests. Require independent correction review.

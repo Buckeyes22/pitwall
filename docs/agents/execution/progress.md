@@ -4,7 +4,7 @@
 
 ## Handoff
 
-feat/routing-reliability b397e61c. Integrated example and plugin checks passed. R15 packaging and broad test reconciliation next. No PR.
+feat/routing-reliability 94bd81ad. Six offline scenarios passed. R15 correction gate with gemini on resume, minimuse on response, november reviewing. Resolve broad suite regressions and recheck fixes before release. No PR.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
@@ -24,7 +24,7 @@ Update this handoff at each transition with the owning branch, candidate commit,
 | [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Done | Delivery | E12 |
 | [R13](scope.md#r13) | Preflight and upgrade the installation as one unit | R02, R05 | Done | Release | E13 |
 | [R14](scope.md#r14) | Correct product claims and operator guidance | R02, R11 | Done | Documentation | E14 |
-| [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Active | Release | — |
+| [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Correction | Release | — |
 
 ## Release 1 closure
 
