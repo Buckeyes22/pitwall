@@ -111,18 +111,18 @@ gateway consumption uses the same API-token contract as every other consumer rou
 The [project queue](../agents/queue.md) shares a private store across a repository's linked
 worktrees. The foreground runner re-reads the task graph and dispatches ready tasks through
 the workflow scheduler. A parked task blocks its dependents until the operator resolves it
-(`src/pitwall/agents/queue_store.py:87`, `src/pitwall/agents/queue_runner.py:1002`).
+(`src/pitwall/agents/queue_store.py`, `src/pitwall/agents/queue_runner.py`).
 Shared gate commands require explicit trust when syncing repository settings
-(`src/pitwall/agents/queue_shared_config.py:120`). The optional loopback board presents the
-same queue and decisions to a browser (`src/pitwall/agents/board.py:236`).
+(`src/pitwall/agents/queue_shared_config.py`). The optional loopback board presents the
+same queue and decisions to a browser (`src/pitwall/agents/board.py`).
 
 [Verified delivery](../agents/delivery.md) records gate evidence against the commit under
 test and serializes task merges onto a dedicated integration branch
-(`src/pitwall/agents/gates.py:255`, `src/pitwall/agents/merge.py:569`).
+(`src/pitwall/agents/gates.py`, `src/pitwall/agents/merge.py`).
 Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
 base health and gates a merge if the base advanced. It rejects tracked edits to the
 integration checkout and preserves recovery metadata when Git refuses cleanup
-(`src/pitwall/agents/landing.py:365`, `src/pitwall/agents/landing.py:187`).
+(`src/pitwall/agents/landing.py`).
 Landing never pushes.
 
 ## Subscription usage
