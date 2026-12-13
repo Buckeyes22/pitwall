@@ -309,3 +309,24 @@ rationale. Two synthetic strings in doctor_build and group_result were
 audited as fixture values. The unchanged secret check passed 462 reviewed
 findings after e167a6a8. Full agent tests began at 8724493b and require
 failure reconciliation against the integrated delivery changes.
+
+### E14 results
+
+0b6ca2e2 integrated as b397e61c. Gemini passed 41 tests and 77 subtests,
+including the four example outcomes. Help, registry counts, generated
+content, links across 510 files and parity passed. The facts check reported
+180 pending warnings and no errors. Existing review debt remains deferred.
+Integration pytest on dispatch_decision_guide and test_no_line_references
+passed four after correcting the new delivery references at 93a1be6f.
+Plugin structure and native boundaries passed.
+
+## E15 · R15
+
+Start b397e61c. Integrator owns package version, build and mandatory
+gates, regression corrections, PR and deployment. Minimuse owns private
+October and December upgrade drills. Gemini on fix/r1-artifacts owns
+Linux and macOS candidate installation smoke coverage. Compare the old
+ambiguous version with an identified wheel and source installation.
+Run offline fixtures, static, release, fast and CI checks, require an
+independent review before merge and stop at the nine closure checks.
+No external release, credentials, paid dispatch or production operation.
