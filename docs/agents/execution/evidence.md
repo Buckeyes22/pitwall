@@ -382,3 +382,24 @@ selection on workflows, release policy, artifact build, DCO and install
 references passed 33. Secret check passed 463 reviewed findings including
 the new policy fixture digest. [PR 40](https://github.com/Buckeyes22/pitwall/pull/40)
 requires green CI before landing. No external release requested.
+
+### E15 first full CI
+
+At a98f184a the previously failing group passed locally with 167 tests
+and 15 subtests. Both upgrade drills passed on that revision, including
+retention through rollback, and the installed wheel passed six smoke cases.
+[CI 49160475396](https://github.com/Buckeyes22/pitwall/actions/runs/49160475396)
+passed 1,060 macOS tests and 986 subtests with four skips and 333 database
+tests with two skips. Linux fast reported 11,990 passed, 493 skipped and
+five failures. Do not merge that revision. Three tracked version references
+were missing. Updated the support table, release install example and
+generated SBOM using pinned uv at bc9d216a. Repeated generation is stable.
+All 1,038 new CycloneDX distribution digests matched the exact package,
+version and URL in the lockfile before baseline review at c23ef733.
+Secret scan passed 1,501 reviewed findings and nine related tests passed.
+
+Minimuse on fix/r1-gate-ci from a98f184a owns the two remaining CI failures,
+test_base_red_retry_resumes_delivery_without_new_executor_dispatch and
+test_runtime_commit_lands_with_queue_land. Preserve each actual gate run
+and validate the distinct proof for a guard commit. Require regression
+coverage, independent recheck and a new CI run.
