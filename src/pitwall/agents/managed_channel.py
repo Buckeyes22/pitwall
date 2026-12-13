@@ -271,13 +271,14 @@ def verify_child_channel(harness: str, env: Mapping[str, str], home: Path) -> No
     probe_env["PITWALL_AGENTS_CHANNEL_DISPATCH_ID"] = dispatch_id
     probe_env["PITWALL_AGENTS_CHANNEL_STATE_ROOT"] = str(state_root(env))
     probe_env["PITWALL_AGENTS_CHANNEL_ATTEMPT"] = "1"
+    protocol = "2025-06-18"
     messages = [
         {
             "jsonrpc": "2.0",
             "id": 1,
             "method": "initialize",
             "params": {
-                "protocolVersion": "2025-06-18",
+                "protocolVersion": protocol,
                 "capabilities": {},
                 "clientInfo": {"name": "pitwall-managed-preflight", "version": "1"},
             },
@@ -310,23 +311,39 @@ def verify_child_channel(harness: str, env: Mapping[str, str], home: Path) -> No
             message = json.loads(line)
         except json.JSONDecodeError, UnicodeDecodeError:
             continue
+        if not isinstance(message, Mapping) or "id" not in message:
+            continue
+        reply_id = message["id"]
+        result = message.get("result")
         if (
-            isinstance(message, Mapping)
-            and isinstance(message.get("id"), int)
-            and isinstance(message.get("result"), Mapping)
+            type(reply_id) is not int
+            or reply_id not in (1, 2)
+            or reply_id in replies
+            or message.get("jsonrpc") != "2.0"
+            or "error" in message
+            or not isinstance(result, Mapping)
         ):
-            replies[int(message["id"])] = message
-    tools = replies.get(2, {}).get("result", {}).get("tools") if replies.get(2) else None
-    names = (
-        {
-            str(tool.get("name"))
+            raise ManagedChannelError(f"{harness!r} child channel MCP handshake failed")
+        replies[reply_id] = result
+    initialized = replies.get(1, {})
+    if (
+        initialized.get("protocolVersion") != protocol
+        or not isinstance(initialized.get("capabilities"), Mapping)
+        or not isinstance(initialized.get("serverInfo"), Mapping)
+    ):
+        raise ManagedChannelError(f"{harness!r} child channel MCP handshake failed to initialize")
+    tools = replies.get(2, {}).get("tools")
+    if (
+        process.returncode != 0
+        or not isinstance(tools, list)
+        or len(tools) != len(CHILD_CHANNEL_TOOLS)
+        or {
+            tool["name"]
             for tool in tools
             if isinstance(tool, Mapping) and isinstance(tool.get("name"), str)
         }
-        if isinstance(tools, list)
-        else set()
-    )
-    if process.returncode != 0 or names != CHILD_CHANNEL_TOOLS:
+        != CHILD_CHANNEL_TOOLS
+    ):
         raise ManagedChannelError(
             f"{harness!r} child channel MCP handshake did not expose ask_orchestrator/read_steering/ack_steer"
         )
@@ -911,12 +928,26 @@ def _next_event(
             # run.json was read before result.json; the supervisor writes run.json's
             # terminal state (with softDenialReason) first, so read it again now.
             terminal_run_doc = _read_json(run_dir / "run.json") or run_doc or {}
+            from .result import inspect_decision
+
+            launch = _launch_path(env, dispatch_id)
+            if (
+                result.get("status") == "succeeded"
+                and not (run_dir / "completion.json").exists()
+                and time.monotonic() < deadline
+                and _launcher_alive(env, dispatch_id)
+            ):
+                time.sleep(min(POLL_INTERVAL_SECONDS, max(0.0, deadline - time.monotonic())))
+                continue
             payload = _terminal_payload(
                 dispatch_id,
                 result,
                 launcher=_launcher_record(_launch_path(env, dispatch_id)),
                 soft_denial_reason=terminal_run_doc.get("softDenialReason"),
                 artifacts=RunStore(state_root(env), dispatch_id).artifact_summary(),
+            )
+            payload["decision"] = inspect_decision(
+                run_dir, launch / "launcher.stdout.log" if launch.is_dir() else None
             )
             unacked = _unacked_steer_ids(run_dir, dispatch_id)
             if unacked is not None:

@@ -7,9 +7,8 @@ providers never do.
 
 Reads never raise: an unreadable or malformed file is no rest at all, because
 a broken file must not be a reason to refuse a dispatch. Writes are atomic
-renames, so a reader always sees a whole document. Two dispatches failing at
-the same moment can both read the same previous rest and write the same next
-rung; the worst case is one lost increment, which needs no lock.
+renames. A subject lock orders updates and a private start timestamp fences
+late completions without changing the v1 rest format.
 """
 
 from __future__ import annotations
@@ -18,7 +17,8 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,7 +28,7 @@ from .failure import Failure
 from .paths import codex_home, state_root
 from .profiles import EndpointReference, resolved_endpoint
 from .run_store import atomic_write_json, ensure_private_directory
-from .usage.accounts import KEYED, LOGIN, OPENCODE_GO_ENTRY, Account
+from .usage.accounts import KEYED, LOGIN, OPENCODE_GO_ENTRY, Account, expand
 
 __all__ = [
     "CREDIT_LADDER",
@@ -49,6 +49,7 @@ __all__ = [
     "prune",
     "read_rest",
     "record_failure",
+    "record_success",
     "rest_path",
     "sanitize",
     "subject_for",
@@ -160,7 +161,10 @@ def _count(value: Mapping[str, Any], key: str) -> int:
 
 
 def _moment(value: Mapping[str, Any], key: str) -> datetime:
-    return datetime.fromisoformat(_text(value, key))
+    instant = datetime.fromisoformat(_text(value, key))
+    if instant.tzinfo is None:
+        raise ValueError(f"{key} must include a timezone")
+    return instant
 
 
 def rest_path(env: Mapping[str, str], subject: str) -> Path:
@@ -189,7 +193,7 @@ def _login_directory(env: Mapping[str, str], home: Path, plan: str) -> Path:
     _harness, variable, default_name, _credential = LOGIN[plan]
     configured = env.get(variable)
     if configured:
-        return Path(os.path.expanduser(configured))
+        return expand(configured, home)
     return home / default_name
 
 
@@ -370,6 +374,47 @@ def _until(
     return now + RESTRICTED_DEFAULT, "default"
 
 
+@contextmanager
+def _subject_lock(path: Path) -> Iterator[None]:
+    """The lock survives rest replacement and removal."""
+    import fcntl
+
+    ensure_private_directory(path.parent)
+    fd = os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _admit_completion(path: Path, started_at: datetime) -> bool:
+    """Reject older attempts even after a success removed the rest."""
+    stamp = path.with_suffix(".started")
+    try:
+        previous = json.loads(stamp.read_bytes())
+    except FileNotFoundError:
+        pass
+    else:
+        if not isinstance(previous, dict) or "startedAt" not in previous:
+            raise ValueError("invalid rest attempt timestamp")
+        if _moment(previous, "startedAt") > started_at:
+            return False
+    atomic_write_json(stamp, {"startedAt": started_at.isoformat()})
+    return True
+
+
+def record_success(env: Mapping[str, str], subject: str, *, started_at: datetime) -> None:
+    """A success may clear only a ladder that had ended before this attempt."""
+    path = rest_path(env, subject)
+    with _subject_lock(path):
+        if not _admit_completion(path, started_at):
+            return
+        previous = _load(path)
+        if previous is not None and previous.until <= started_at:
+            path.unlink(missing_ok=True)
+
+
 def record_failure(
     env: Mapping[str, str],
     subject: str,
@@ -380,49 +425,59 @@ def record_failure(
     harness: str,
     route: str | None,
     quota_default: datetime | None = None,
+    started_at: datetime | None = None,
 ) -> Rest | None:
     """Record one failure and the rest it earns; None for a kind that earns none."""
     prune(env, now=now)
-    if failure.kind not in RESTING_KINDS:
+    if not failure.cooldown_eligible:
         return None
-    prev = read_rest(env, subject)
-    rung = _rung(prev, failure.kind, now)
-    failures = (prev.failures if prev is not None and prev.kind == failure.kind else 0) + 1
-    until, source = _until(
-        failure, kind=failure.kind, rung=rung, now=now, quota_default=quota_default
-    )
-    if (
-        prev is not None
-        and prev.kind == failure.kind
-        and prev.until > now
-        and (source == "ladder" or until < prev.until)
-    ):
-        # A ladder rung is fixed when it is set, so parallel dispatches that started before
-        # the rest cannot push its end out; any rest is never shortened by a new failure.
-        until, source = prev.until, prev.until_source
-    rest = Rest(
-        subject=subject,
-        kind=failure.kind,
-        until=until,
-        until_source=source,
-        rung=rung,
-        failures=failures,
-        dispatch_id=dispatch_id,
-        harness=harness,
-        route=route,
-        evidence=failure.evidence,
-        set_at=now,
-    )
     path = rest_path(env, subject)
-    ensure_private_directory(path.parent)
-    atomic_write_json(path, rest.to_dict())
-    return rest
+    with _subject_lock(path):
+        prev = read_rest(env, subject)
+        if prev is not None and (
+            prev.set_at > now or (prev.kind != failure.kind and prev.until > now)
+        ):
+            return None
+        if started_at is not None and not _admit_completion(path, started_at):
+            return None
+        rung = _rung(prev, failure.kind, now)
+        failures = (prev.failures if prev is not None and prev.kind == failure.kind else 0) + 1
+        until, source = _until(
+            failure, kind=failure.kind, rung=rung, now=now, quota_default=quota_default
+        )
+        if (
+            prev is not None
+            and prev.kind == failure.kind
+            and prev.until > now
+            and (source == "ladder" or until < prev.until)
+        ):
+            # A ladder rung is fixed when it is set, so parallel dispatches that started before
+            # the rest cannot push its end out; any rest is never shortened by a new failure.
+            until, source = prev.until, prev.until_source
+        rest = Rest(
+            subject=subject,
+            kind=failure.kind,
+            until=until,
+            until_source=source,
+            rung=rung,
+            failures=failures,
+            dispatch_id=dispatch_id,
+            harness=harness,
+            route=route,
+            evidence=failure.evidence,
+            set_at=now,
+        )
+        atomic_write_json(path, rest.to_dict())
+        return rest
 
 
 def clear(env: Mapping[str, str], subject: str) -> None:
     """Forget the subject's rest, and with it the ladder."""
     try:
-        rest_path(env, subject).unlink(missing_ok=True)
+        path = rest_path(env, subject)
+        with _subject_lock(path):
+            path.unlink(missing_ok=True)
+            path.with_suffix(".started").unlink(missing_ok=True)
     except OSError:
         # A rest that cannot be removed must not fail the success that clears it.
         return
@@ -442,7 +497,10 @@ def prune(env: Mapping[str, str], *, now: datetime) -> int:
         if rest is None or rest.until >= horizon:
             continue
         try:
-            path.unlink()
+            with _subject_lock(path):
+                if _load(path) != rest:
+                    continue
+                path.unlink()
         except OSError:
             continue
         removed += 1

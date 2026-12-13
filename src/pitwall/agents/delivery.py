@@ -13,7 +13,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from .workspace import GitCommandError, WorkspaceError, _run_git, load_worktree_metadata
+from .workspace import (
+    GitCommandError,
+    WorkspaceError,
+    _run_git,
+    _worktree_path_for_branch,
+    load_worktree_metadata,
+)
 
 DELIVERY_AUTHOR_NAME = "pitwall-queue"
 DELIVERY_AUTHOR_EMAIL = "queue@pitwall.invalid"
@@ -63,6 +69,11 @@ def deliver(env: Mapping[str, str], dispatch_id: str) -> Delivery:
     if not worktree.exists():
         raise WorkspaceError(f"isolated worktree {worktree} no longer exists")
 
+    if (
+        _worktree_path_for_branch(Path(metadata.repositoryCommonDir), metadata.branch)
+        != worktree.resolve()
+    ):
+        raise WorkspaceError("delivery worktree is no longer on the owned branch")
     _run_git(["add", "-A"], cwd=worktree)
 
     staged = _run_git(["diff", "--cached", "--quiet"], cwd=worktree, check=False)

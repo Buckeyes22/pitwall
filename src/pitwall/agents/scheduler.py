@@ -20,20 +20,22 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import replay
 from .delivery import deliver
 from .errors import ProfileConfigError, UsageError
 from .evidence import EvidenceStore, GateRunLog
 from .execution import ExecutionDescriptor, child_execution
 from .gate_config import DEFAULT_TIMEOUT_SECONDS, GateConfig, parse_gate_config
-from .gates import GateResult, run_gates
+from .gates import GateResult, _is_clean, run_gates
 from .git_guard import push_block_env
 from .harnesses import get_adapter
 from .mailbox import DEFAULT_MAX_ASKS
-from .merge import ensure_integration, merge_task
+from .merge import ensure_integration, integration_branch_name, merge_task
 from .process import run_bounded_capture
 from .profiles import ProfilesError, load_profiles
 from .profiles_resolve import resolve_profile
 from .queue_store import queue_directory
+from .result import POLICY_VERSION, read_evidence, result_digest, verdict
 from .run_store import (
     FILE_MODE,
     atomic_write_bytes,
@@ -45,6 +47,8 @@ from .run_store import (
 from .workflow import load_workflow, validate_workflow, workflow_digest
 from .workspace import (
     RepositoryLock,
+    WorkspaceError,
+    _capture_snapshot,
     _load_workspace_metadata,
     _run_git,
     _run_store,
@@ -126,6 +130,7 @@ class AttemptOutcome:
     transport_error: bool = False
     stdout_path: str | None = None
     stderr_path: str | None = None
+    not_started: bool = False
 
 
 class TaskRunner(Protocol):
@@ -370,6 +375,10 @@ class _ProductionRunner:
             )
             command_harness = harness
         args.extend(["--routing-workspace", task["workspace"], "--routing-task-mode", task["mode"]])
+        if task.get("expect"):
+            args.extend(["--routing-expect", str(task["expect"])])
+        if task.get("strictIdentity"):
+            args.append("--routing-strict-identity")
         if task.get("base"):
             args.extend(["--routing-base", str(task["base"])])
         if task.get("adopt"):
@@ -479,6 +488,7 @@ class _ProductionRunner:
                 "failed",
                 127,
                 transport_error=True,
+                not_started=True,
                 stdout_path=str(stdout_path),
                 stderr_path=str(stderr_path),
             )
@@ -502,6 +512,11 @@ class _ProductionRunner:
                 "timed_out" if exit_code == 124 else "cancelled" if exit_code == 130 else "failed"
             )
         )
+        if status == "succeeded":
+            from .result import completed
+
+            if exit_code or not completed(result_path.parent, exit_code, stdout_path):
+                status, exit_code = "failed", exit_code or 74
         if result is None:
             # A tier-4 pause writes no result document; classify it as paused
             # rather than a transport failure so the scheduler can wait on asks.
@@ -587,10 +602,29 @@ def _artifact_payload(
         "diffstat": "changeset.json",
     }
     path = run_dir / names[artifact]
+    proof = dep.get("acceptance")
+    if path.is_symlink() or run_dir.is_symlink() or not path.is_file():
+        raise WorkflowRunError("unsafe dependency artifact")
+    if proof and (
+        proof.get("dispatchId") != dispatch_id
+        or proof["decision"] not in {"usable", "verified"}
+        or (artifact == "stdout" and proof["expect"] != "answer")
+    ):
+        raise WorkflowRunError("dependency cannot provide this artifact")
     try:
         original_size = path.stat().st_size
         with path.open("rb") as handle:
             content = handle.read(maximum)
+            if proof:
+                if artifact == "result":
+                    if result_digest(_load_json(path)) != proof["result"]:
+                        raise WorkflowRunError("result changed after acceptance")
+                else:
+                    digest = hashlib.sha256(content)
+                    while chunk := handle.read(65536):
+                        digest.update(chunk)
+                    if proof["outputs"].get(names[artifact]) != digest.hexdigest():
+                        raise WorkflowRunError("dependency changed after acceptance")
     except OSError as exc:
         raise WorkflowRunError(f"cannot read dependency artifact {path}: {exc}") from exc
     if artifact == "diffstat":
@@ -692,6 +726,10 @@ def _run_verification(
 def _should_retry(task: Mapping[str, Any], outcome: AttemptOutcome, attempt_in_run: int) -> bool:
     retry = task["retry"]
     if attempt_in_run >= retry["maxAttempts"] or outcome.exit_code in {64, 66}:
+        return False
+    if not replay.can_retry(
+        outcome.result_path, outcome.dispatch_id, not_started=outcome.not_started
+    ):
         return False
     reasons = set(retry["on"])
     return (outcome.status == "timed_out" and "timeout" in reasons) or (
@@ -1025,6 +1063,8 @@ def _append_gate_round(
 ) -> None:
     def update(state: dict[str, Any]) -> None:
         rounds = state["tasks"][task_id].setdefault("gateRounds", [])
+        # A base-red retry reruns the gates for the same dispatch and fix round.
+        # Keep each actual gate execution without charging another fix attempt.
         rounds.append(dict(record))
 
     controller.mutate(update)
@@ -1137,6 +1177,129 @@ def _dispatch_fix(
     return outcome
 
 
+def _delivery_input(
+    task: Mapping[str, Any],
+    task_id: str,
+    workflow_id: str,
+    env: Mapping[str, str],
+    dispatch_id: str,
+    config: GateConfig,
+    *,
+    production: bool,
+) -> dict[str, Any]:
+    """Pin what the executor supplied, separately from the independent gate."""
+    metadata = load_worktree_metadata(env, dispatch_id)
+    worktree = Path(metadata.path)
+    run = state_root(env) / "runs" / dispatch_id
+    patch = _capture_snapshot(worktree, metadata.baseSha, run / f"delivery-{uuid.uuid4()}.index")[0]
+    digest = hashlib.sha256(patch).hexdigest()
+    result = run / "result.json"
+    proof: dict[str, Any] = {
+        "policy": POLICY_VERSION,
+        "taskId": task_id,
+        "dispatchId": dispatch_id,
+        "setupHash": config.setup_hash(),
+        "patch": digest,
+    }
+    if production:
+        observed = _acceptance(task, task_id, workflow_id, env, dispatch_id, live=False)
+        if (
+            observed["decision"] not in {"usable", "needs-verification"}
+            or observed["outputs"].get("changes.patch") != digest
+        ):
+            raise WorkflowRunError("delivery does not match accepted executor output")
+        proof["executor"] = observed
+    elif result.exists():
+        raw = _load_json(result)
+        if (raw.get("workflowId"), raw.get("taskId"), raw.get("dispatchId"), raw.get("status")) != (
+            workflow_id,
+            task_id,
+            dispatch_id,
+            "succeeded",
+        ):
+            raise WorkflowRunError("stale delivery result")
+        proof["result"] = result_digest(raw)
+    return proof
+
+
+def _check_delivery(
+    task: Mapping[str, Any],
+    record: Mapping[str, Any],
+    task_id: str,
+    workflow_id: str,
+    env: Mapping[str, str],
+    normalized: Mapping[str, Any],
+    repo_root: Path,
+    *,
+    production: bool = True,
+) -> None:
+    """Do not trust a persisted terminal status without its matching proof."""
+    proof = record.get("deliveryInput")
+    dispatch_id = record["attempts"][-1]["dispatchId"]
+    config = _task_gate_config(normalized, task)
+    if not isinstance(proof, dict) or proof != _delivery_input(
+        task,
+        task_id,
+        workflow_id,
+        env,
+        dispatch_id,
+        config,
+        production=production or "executor" in proof,
+    ):
+        raise WorkflowRunError("delivery evidence changed since verification")
+    sha = record.get("deliverySha")
+    if not sha:
+        if record.get("mergeState") or record.get("gateRounds"):
+            raise WorkflowRunError("missing delivery commit")
+        return
+    worktree = Path(load_worktree_metadata(env, dispatch_id).path)
+    if (
+        not _is_clean(worktree, env)
+        or _run_git(["rev-parse", "HEAD"], cwd=worktree).stdout.decode().strip() != sha
+    ):
+        raise WorkflowRunError("delivery tip moved")
+    store = EvidenceStore(queue_directory(env, repo_root))
+
+    def check_gate(commit: str) -> None:
+        entry = store.latest(commit, "quick")
+        if not entry or not entry.approves(config, task_id, dispatch_id):
+            raise WorkflowRunError("missing or stale delivery gate evidence")
+
+    check_gate(sha)
+    merge = record.get("mergeState") or {}
+    if task.get("merge") and proof.get("executor", {}).get("expect") != "no-change":
+        tip = merge.get("mergedSha")
+        if not tip or merge.get("deliverySha") != sha or merge.get("status") != "merged":
+            raise WorkflowRunError("incomplete delivery merge proof")
+        check_gate(tip)
+        # Later tasks can legitimately advance the integration branch, but a
+        # manual or interrupted commit on top must never inherit their green.
+        branch = integration_branch_name(workflow_id)
+        current_tip = _run_git(["rev-parse", branch], cwd=repo_root).stdout.decode().strip()
+        if current_tip != tip:
+            later = store.latest(current_tip, "quick")
+            later_task = normalized["tasks"].get(later.task_id) if later else None
+            if (
+                not later
+                or not later_task
+                or not later.approves(
+                    _task_gate_config(normalized, later_task), later.task_id, later.dispatch_id
+                )
+            ):
+                raise WorkflowRunError("integration tip moved without current gate evidence")
+        for ancestor, descendant in ((sha, tip), (tip, branch)):
+            if _run_git(
+                ["merge-base", "--is-ancestor", ancestor, descendant], cwd=repo_root, check=False
+            ).returncode:
+                raise WorkflowRunError("merged delivery is no longer on the integration branch")
+    if "executor" in proof:
+        current = _acceptance(
+            task, task_id, workflow_id, env, dispatch_id, verified=True, live=False
+        )
+        if current != record.get("acceptance") or current["decision"] != "verified":
+            raise WorkflowRunError("stale accepted delivery")
+
+
 def _deliver_and_gate(
     task_id: str,
     task: Mapping[str, Any],
@@ -1167,12 +1330,43 @@ def _deliver_and_gate(
     merge = task.get("merge") is True
     evidence_path = str(store.path)
 
+    production = isinstance(runner, _ProductionRunner) or bool(
+        task.get("expect") or task.get("requireVerification") or task.get("strictIdentity")
+    )
     while True:
+        current = controller.state["tasks"][task_id]
+        prior = current.get("deliveryInput") or {}
+        proof = _delivery_input(
+            task, task_id, workflow_id, env, dispatch_id, config, production=production
+        )
+        if prior.get("dispatchId") == dispatch_id:
+            if prior != proof:
+                raise WorkflowRunError("executor artifacts or delivery changed before recovery")
+            if current.get("deliverySha"):
+                tree = Path(load_worktree_metadata(env, dispatch_id).path)
+                if (
+                    _run_git(["rev-parse", "HEAD"], cwd=tree).stdout.decode().strip()
+                    != current["deliverySha"]
+                ):
+                    raise WorkflowRunError("delivery tip moved before recovery")
+        else:
+            _update_task(
+                controller,
+                task_id,
+                {"deliveryInput": proof, "deliverySha": None, "mergeState": None},
+            )
         delivery = deliver(env, dispatch_id)
         _update_task(controller, task_id, {"deliverySha": delivery.sha})
         if delivery.sha is None:
-            # Nothing was delivered: no gates run and no merge is attempted.
-            return "succeeded", None
+            if not production:
+                return "succeeded", None
+            if proof["executor"]["expect"] != "no-change":
+                return "verification_failed", None
+            # An explicit no-change assertion still needs verification on the base.
+            delivery = replace(delivery, sha=load_worktree_metadata(env, dispatch_id).baseSha)
+            _update_task(controller, task_id, {"deliverySha": delivery.sha})
+            merge = False
+        assert delivery.sha is not None
         worktree = Path(load_worktree_metadata(env, dispatch_id).path)
         result = run_gates(
             env,
@@ -1186,6 +1380,18 @@ def _deliver_and_gate(
             round=round_number,
             slot_dir=slot_dir,
         )
+        if (
+            cancel_event.is_set()
+            or not result.entry.clean
+            or result.entry.tampered
+            or result.entry.sha != delivery.sha
+            or _run_git(["rev-parse", "HEAD"], cwd=worktree).stdout.decode().strip() != delivery.sha
+            or _delivery_input(
+                task, task_id, workflow_id, env, dispatch_id, config, production=production
+            )
+            != proof
+        ):
+            return "verification_failed", evidence_path
         _append_gate_round(
             controller,
             task_id,
@@ -1218,6 +1424,16 @@ def _deliver_and_gate(
                 return _fix_outcome_state(outcome)
             dispatch_id = outcome.dispatch_id
             continue
+        if production:
+            accepted = _acceptance(
+                task, task_id, workflow_id, env, dispatch_id, verified=True, live=False
+            )
+            if accepted["decision"] != "verified" or accepted != {
+                **proof["executor"],
+                "decision": "verified",
+            }:
+                return "verification_failed", evidence_path
+            _update_task(controller, task_id, {"acceptance": accepted})
         if not merge:
             return "verified", evidence_path
 
@@ -1261,6 +1477,16 @@ def _deliver_and_gate(
                         "deliverySha": delivery_sha,
                     }
                 },
+            )
+            _check_delivery(
+                task,
+                controller.state["tasks"][task_id],
+                task_id,
+                workflow_id,
+                env,
+                normalized,
+                repo_root,
+                production=production,
             )
             return "merged", evidence_path
         if merge_outcome.status in {"conflict", "red"}:
@@ -1504,12 +1730,25 @@ def _resume_delivery(
         delivery_sha = record.get("deliverySha")
         interrupted = _interrupted_fix_attempt(record, env)
     if isinstance(merge_state, Mapping) and merge_state.get("status") == "merged":
+        _check_delivery(
+            task,
+            record,
+            task_id,
+            controller.state["workflowId"],
+            env,
+            normalized,
+            repo_root,
+            production=isinstance(runner, _ProductionRunner),
+        )
         return "merged", verification_path
     if not attempts:
         return None
     latest = attempts[-1]
     round_number = int(rounds[-1].get("round") or 0) if rounds else 0
     if interrupted is not None:
+        if isinstance(runner, _ProductionRunner):
+            # Never turn an unconfirmed executor exit into a delivery.
+            return "verification_failed", None
         return _resume_interrupted_fix_round(
             task_id,
             task,
@@ -1543,6 +1782,137 @@ def _resume_delivery(
     )
 
 
+def _artifact_hash(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise WorkflowRunError("missing or unsafe task artifact")
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _acceptance(
+    task: Mapping[str, Any],
+    task_id: str,
+    workflow_id: str,
+    env: Mapping[str, str],
+    dispatch_id: str,
+    *,
+    verified: bool = False,
+    live: bool = True,
+) -> dict[str, Any]:
+    run = state_root(env) / "runs" / dispatch_id
+    if run.is_symlink() or (run / "result.json").is_symlink():
+        raise WorkflowRunError("unsafe run path")
+    result = _load_json(run / "result.json")
+    if (result.get("dispatchId"), result.get("taskId"), result.get("workflowId")) != (
+        dispatch_id,
+        task_id,
+        workflow_id,
+    ):
+        raise WorkflowRunError("cross-attempt task result")
+    from .result import completed
+
+    if not completed(run, 0):
+        raise WorkflowRunError("missing wrapper completion")
+    facts = read_evidence(run, result)
+    expected = task.get("expect", "change" if task["mode"] == "write" else "answer")
+    if (
+        not facts
+        or facts["persistence"] == "failed"
+        or facts["expected"] != expected
+        or facts["strictIdentity"] != task.get("strictIdentity", False)
+    ):
+        raise WorkflowRunError("missing task evidence or policy mismatch")
+    outputs = {name: _artifact_hash(run / name) for name in ("stdout.log", "stderr.log")}
+    for channel in ("stdout", "stderr"):
+        if (
+            outputs[channel + ".log"] != result["output"][channel]["sha256"]
+            or (run / (channel + ".log")).stat().st_size != result["output"][channel]["bytes"]
+        ):
+            raise WorkflowRunError("output changed since dispatch")
+    answer = (run / "stdout.log").read_bytes()
+    decision = verdict(
+        result,
+        facts,
+        answer=answer,
+        verified=True if verified else None,
+        require_check=task.get("requireVerification", False),
+    )
+    if expected in ("change", "no-change"):
+        patch = run / "changes.patch"
+        outputs["changes.patch"] = _artifact_hash(patch)
+        outputs["changeset.json"] = _artifact_hash(run / "changeset.json")
+        changes = _load_json(run / "changeset.json")
+        workspace = result["workspace"]
+        if (
+            changes.get("dispatchId") != dispatch_id
+            or workspace["mode"] != "isolated"
+            or changes.get("baseSha") != workspace["baseSha"]
+            or changes.get("finalSha") != workspace["finalSha"]
+            or (patch.stat().st_size > 0) != (expected == "change")
+        ):
+            raise WorkflowRunError("expected isolated change evidence is missing")
+        if live:
+            repo = Path(workspace["path"])
+            current = _capture_snapshot(repo, workspace["baseSha"], run / "verification.index")[0]
+            if (
+                hashlib.sha256(current).hexdigest() != outputs["changes.patch"]
+                or _run_git(["rev-parse", "HEAD"], cwd=repo).stdout.decode().strip()
+                != workspace["finalSha"]
+            ):
+                raise WorkflowRunError("workspace changed after dispatch")
+    return {
+        "decision": decision,
+        "dispatchId": dispatch_id,
+        "policy": POLICY_VERSION,
+        "outputs": outputs,
+        "result": result_digest(result),
+        "expect": expected,
+        "strictIdentity": facts["strictIdentity"],
+        "evidence": _canonical_digest(facts),
+        "verify": _canonical_digest(task.get("verify", [])),
+    }
+
+
+def _check_accepted(
+    task: Mapping[str, Any],
+    record: Mapping[str, Any],
+    task_id: str,
+    workflow_id: str,
+    env: Mapping[str, str],
+) -> None:
+    """Reconcile proof with the original producer before resume or handoff."""
+    try:
+        latest = record["attempts"][-1]
+        proof = record.get("acceptance")
+        if not isinstance(proof, dict):
+            raise WorkflowRunError("missing task proof, reconcile before continuing")
+        observed = _acceptance(
+            task,
+            task_id,
+            workflow_id,
+            env,
+            latest["dispatchId"],
+            verified=proof.get("decision") == "verified",
+        )
+        if record.get("verificationPath"):
+            observed["verificationDigest"] = _artifact_hash(Path(record["verificationPath"]))
+        route = record.get("route")
+        if isinstance(route, Mapping) and route.get("group") and proof["expect"] == "answer":
+            from .group_result import group_path, selected_artifact
+
+            group = group_path(env, latest["dispatchId"])
+            if (
+                record.get("groupResultPath") != str(group)
+                or selected_artifact(group)
+                != state_root(env) / "runs" / latest["dispatchId"] / "stdout.log"
+            ):
+                raise WorkflowRunError("queue group answer changed, reconcile before continuing")
+        if observed != proof:
+            raise WorkflowRunError("task evidence changed, reconcile before continuing")
+    except (OSError, ValueError, TypeError, KeyError, IndexError, WorkspaceError) as exc:
+        raise WorkflowRunError("cannot confirm task evidence, reconcile before continuing") from exc
+
+
 def _finish_executor_success(
     task_id: str,
     task: Mapping[str, Any],
@@ -1556,21 +1926,60 @@ def _finish_executor_success(
     prompt: bytes,
     outcome: AttemptOutcome,
 ) -> tuple[str, str | None]:
-    if _task_uses_delivery(task):
-        return _deliver_and_gate(
-            task_id,
+    # Production runners must supply complete, local, dispatch-bound evidence.
+    # An injected TaskRunner owns its own process and artifact contract.
+    production = isinstance(runner, _ProductionRunner) or bool(
+        task.get("expect") or task.get("requireVerification") or task.get("strictIdentity")
+    )
+
+    def evidence(verified: bool = False) -> dict[str, Any]:
+        return _acceptance(
             task,
-            normalized,
-            controller,
+            task_id,
+            controller.state["workflowId"],
             env,
-            repo_root,
-            runner,
-            cancel_event,
-            auto,
-            prompt,
             outcome.dispatch_id,
+            verified=verified,
         )
-    return _run_verification(task_id, task, outcome, controller.directory, env)
+
+    try:
+        before = evidence() if production else {}
+        if production and before["decision"] not in {"usable", "needs-verification", "recorded"}:
+            return "failed", None
+        if _task_uses_delivery(task):
+            return _deliver_and_gate(
+                task_id,
+                task,
+                normalized,
+                controller,
+                env,
+                repo_root,
+                runner,
+                cancel_event,
+                auto,
+                prompt,
+                outcome.dispatch_id,
+            )
+        status, path = _run_verification(task_id, task, outcome, controller.directory, env)
+        if not production or status not in TERMINAL_SUCCESS:
+            return status, path
+        after = evidence(status == "verified")
+        if {**before, "decision": after["decision"]} != after or after["decision"] not in {
+            "usable",
+            "verified",
+            "recorded",
+        }:
+            return "verification_failed", path
+        if path:
+            after["verificationDigest"] = _artifact_hash(Path(path))
+
+        def accept(state: dict[str, Any]) -> None:
+            state["tasks"][task_id]["acceptance"] = after
+
+        controller.mutate(accept)
+        return status, path
+    except WorkflowRunError, ValueError, KeyError, TypeError, OSError, WorkspaceError:
+        return "verification_failed", None
 
 
 def _execute_task(
@@ -1584,6 +1993,24 @@ def _execute_task(
     auto: _AutoAnswer,
 ) -> tuple[str, str | None]:
     task = normalized["tasks"][task_id]
+    if isinstance(runner, _ProductionRunner):
+        for dep in task["dependsOn"]:
+            record = controller.state["tasks"][dep]
+            producer = record if "mode" in record else normalized["tasks"][dep]
+            if _task_uses_delivery(producer):
+                _check_delivery(
+                    producer,
+                    record,
+                    dep,
+                    controller.state["workflowId"],
+                    env,
+                    normalized,
+                    repo_root,
+                )
+            else:
+                _check_accepted(producer, record, dep, controller.state["workflowId"], env)
+                if record["acceptance"]["decision"] == "recorded":
+                    raise WorkflowRunError("transport cannot satisfy a dependency")
     prompt = _compose_prompt(controller.directory, controller.state, normalized, task_id, env)
     if _task_uses_delivery(task):
         resumed = _resume_delivery(
@@ -1688,7 +2115,7 @@ def _execute_task(
                     outcome,
                 )
             if outcome.status != "paused":
-                if not _should_retry(task, outcome, attempt_in_run):
+                if not _should_retry(task, outcome, attempt):
                     return ("timed_out" if outcome.status == "timed_out" else "failed"), None
                 if cancel_event.wait(float(task["retry"]["backoffSeconds"])):
                     return "cancelled", None
@@ -1787,7 +2214,7 @@ def _execute_task(
                 )
         if outcome is not None and outcome.status == "paused":
             continue
-        if not _should_retry(task, outcome, attempt_in_run):
+        if not _should_retry(task, outcome, attempt):
             return ("timed_out" if outcome.status == "timed_out" else "failed"), None
         if cancel_event.wait(float(task["retry"]["backoffSeconds"])):
             return "cancelled", None
@@ -1824,10 +2251,9 @@ def _run_state_machine(
     repo_root: Path,
     runner: TaskRunner,
     registry: Mapping[str, Any],
+    *,
+    resume_digest: str | None = None,
 ) -> dict[str, Any]:
-    runner_lease = _WorkflowFileLock(controller.directory, "runner.lock", nonblocking=True)
-    if not runner_lease.acquire():
-        raise WorkflowRunError("workflow already has an active scheduler")
     cancel_event = threading.Event()
     production = runner if isinstance(runner, _ProductionRunner) else None
     auto = _auto_answer(normalized, env, registry)
@@ -1838,7 +2264,24 @@ def _run_state_machine(
             production.cancel_active()
 
     old_handlers: dict[int, Any] = {}
+    runner_lease = _WorkflowFileLock(controller.directory, "runner.lock", nonblocking=True)
+    if not runner_lease.acquire():
+        raise WorkflowRunError("workflow already has an active scheduler")
     try:
+        if resume_digest is None:
+            controller.write()
+        else:
+            # A competing resume can finish after our first read but before
+            # we acquire the lease. Never publish a reset over its attempts
+            # or over a cancellation received while validating our snapshot.
+            path = controller.directory / "state.json"
+            with _WorkflowFileLock(controller.directory, "state.lock"):
+                if _canonical_digest(_load_json(path)) != resume_digest:
+                    raise WorkflowRunError(
+                        "workflow state changed during resume; reload before retrying"
+                    )
+                controller.state["updatedAt"] = utc_now()
+                atomic_write_json(path, controller.state)
         if threading.current_thread() is threading.main_thread():
             for signum in (signal.SIGINT, signal.SIGTERM):
                 old_handlers[signum] = signal.getsignal(signum)
@@ -2064,7 +2507,6 @@ def run_workflow(
         workflow_id, normalized, source_path, repo_root, registry, host, prompt_snapshots, warnings
     )
     controller = _StateController(directory, state)
-    controller.write()
     selected_runner: TaskRunner = runner or _ProductionRunner(registry, env)
     return _run_state_machine(
         normalized, controller, env, Path(repo_root).resolve(), selected_runner, registry
@@ -2083,6 +2525,7 @@ def resume_workflow(
     directory = _find_workflow_dir(env, workflow_id)
     normalized = _load_json(directory / "workflow.json")
     state = _load_json(directory / "state.json")
+    resume_digest = _canonical_digest(state)
     if declared_host is not None and state.get("host") != declared_host:
         raise WorkflowRunError(
             f"workflow host mismatch: stored {state.get('host')!r}, declared {declared_host!r}"
@@ -2093,6 +2536,10 @@ def resume_workflow(
         raise WorkflowRunError("persisted workflow ID is invalid") from exc
     if state.get("workflowId") != directory.name:
         raise WorkflowRunError("persisted workflow ID does not match its state directory")
+    if normalized.get("acceptancePolicy") != POLICY_VERSION:
+        raise WorkflowRunError(
+            "unknown or legacy workflow policy, reconcile retained attempts before resume"
+        )
     if state.get("workflowDigest") != workflow_digest(normalized):
         raise WorkflowRunError("workflow digest mismatch; refusing resume")
     if state.get("registryDigest") != _canonical_digest(registry):
@@ -2150,6 +2597,20 @@ def resume_workflow(
                 or result.get("status") != "succeeded"
             ):
                 raise WorkflowRunError(f"successful task {task_id} result lineage/status mismatch")
+            task = normalized["tasks"][task_id]
+            if _task_uses_delivery(task):
+                _check_delivery(
+                    task,
+                    record,
+                    task_id,
+                    state["workflowId"],
+                    env,
+                    normalized,
+                    Path(repo_root),
+                    production=runner is None or isinstance(runner, _ProductionRunner),
+                )
+            elif runner is None or record.get("acceptance"):
+                _check_accepted(task, record, task_id, state["workflowId"], env)
             if normalized["tasks"][task_id]["mode"] == "write":
                 workspace = latest.get("workspacePath")
                 if normalized["tasks"][task_id]["workspace"] in {"auto", "isolated"} and (
@@ -2181,19 +2642,20 @@ def resume_workflow(
             record["pausedDispatchId"] = latest_dispatch
             record["finishedAt"] = None
         elif record["state"] in TERMINAL_FAILURE | {"pending", "ready"}:
+            if record["attempts"] and not (
+                _task_uses_delivery(normalized["tasks"][task_id])
+                and _last_attempt_succeeded(record)
+            ):
+                prior = record["attempts"][-1]
+                if len(record["attempts"]) >= normalized["tasks"][task_id]["retry"][
+                    "maxAttempts"
+                ] or not replay.can_retry(prior.get("resultPath"), prior.get("dispatchId", "")):
+                    raise WorkflowRunError(f"task {task_id} needs reconciliation before replay")
             record["state"] = "pending"
             record["finishedAt"] = None
     state.update(
         {"status": "created", "runnerPid": None, "cancellationRequested": False, "finishedAt": None}
     )
-    # Persist the reset first: a previous `workflow cancel` left
-    # cancellationRequested in the file, and the controller re-reads it on every
-    # write to honour a cancel that lands mid-run. Writing the cleared state
-    # atomically before constructing the controller keeps that merge honest —
-    # a cancel arriving after this point still wins.
-    with _WorkflowFileLock(directory, "state.lock"):
-        state["updatedAt"] = utc_now()
-        atomic_write_json(directory / "state.json", state)
     controller = _StateController(directory, state)
     return _run_state_machine(
         normalized,
@@ -2202,6 +2664,7 @@ def resume_workflow(
         Path(repo_root).resolve(),
         runner or _ProductionRunner(registry, env),
         registry,
+        resume_digest=resume_digest,
     )
 
 

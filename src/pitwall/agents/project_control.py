@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import uuid
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +18,8 @@ from .managed_channel import answer_once_reporting
 from .managed_channel import start_dispatch as start_dispatch
 from .mcp_server import ToolError
 from .project_stop import project_stop
-from .run_store import atomic_write_json, ensure_private_directory, state_root
+from .run_store import atomic_write_json, state_root
+from .run_store import locked as locked
 
 
 def digest(value: Any) -> str:
@@ -39,19 +38,6 @@ def read(path: Path) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         raise ToolError("project control record is invalid")
     return value
-
-
-@contextmanager
-def locked(root: Path) -> Iterator[None]:
-    import fcntl
-
-    ensure_private_directory(root)
-    fd = os.open(root / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
 
 
 class ProjectControl:

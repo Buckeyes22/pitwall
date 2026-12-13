@@ -26,6 +26,7 @@ from .gate_config import (
     parse_gate_config,
 )
 from .harnesses import get_adapter
+from .result import POLICY_VERSION
 
 
 class WorkflowError(ValueError):
@@ -426,6 +427,9 @@ def _normalize_task(
             "prompt",
             "dependsOn",
             "contextFrom",
+            "expect",
+            "strictIdentity",
+            "requireVerification",
             "timeoutSeconds",
             "workspace",
             "retry",
@@ -456,6 +460,19 @@ def _normalize_task(
     mode = task_def.get("mode")
     if mode not in _MODES:
         _fail(f"tasks.{task_name}.mode must be one of {sorted(_MODES)}")
+
+    expected = task_def.get("expect", "change" if mode == "write" else "answer")
+    if expected not in ("change", "answer", "no-change", "transport") or (
+        mode == "read" and expected in ("change", "no-change")
+    ):
+        _fail(f"tasks.{task_name}.expect is incompatible with task mode")
+    for policy in ("strictIdentity", "requireVerification"):
+        if policy in task_def and type(task_def[policy]) is not bool:
+            _fail(f"tasks.{task_name}.{policy} must be boolean")
+    if (task_def.get("requireVerification") or expected == "no-change") and not (
+        task_def.get("verify") or task_def.get("gates") or task_def.get("merge")
+    ):
+        _fail(f"tasks.{task_name} requires an independent check")
 
     route = _normalize_route(
         task_def.get("route"),
@@ -563,6 +580,9 @@ def _normalize_task(
         "retry": retry,
         "verify": verify,
     }
+    for key in ("expect", "strictIdentity", "requireVerification"):
+        if key in task_def:
+            normalized_task[key] = task_def[key]
     if delivery_mode:
         normalized_task["gates"] = gates
         normalized_task["merge"] = merge
@@ -790,6 +810,10 @@ def validate_workflow(
             task_names=task_names,
         )
 
+    for task_name, task in normalized_tasks.items():
+        for dep in task["dependsOn"]:
+            if normalized_tasks[dep].get("expect") == "transport":
+                _fail(f"tasks.{task_name} cannot depend on transport-only work")
     deps_for_cycle = {name: task["dependsOn"] for name, task in normalized_tasks.items()}
     cycle = _find_cycle(deps_for_cycle)
     if cycle:
@@ -799,6 +823,7 @@ def validate_workflow(
     return (
         {
             "schemaVersion": 1,
+            "acceptancePolicy": POLICY_VERSION,
             "name": name,
             "defaults": defaults,
             "tasks": normalized_tasks,

@@ -146,6 +146,15 @@ class Failure:
     kind: str
     resets_at: datetime | None
     evidence: str
+    source: str = "provider"
+
+    @property
+    def retryable(self) -> bool:
+        return self.source != "hint" and self.kind in {"rate", "quota", "credit"}
+
+    @property
+    def cooldown_eligible(self) -> bool:
+        return self.source != "hint" and self.kind in {"rate", "quota", "credit", "restricted"}
 
 
 def failure_text(run_dir: Path) -> str:
@@ -183,12 +192,143 @@ def classify_text(text: str, *, now: datetime, local_tz: tzinfo | None = None) -
         kind=kind,
         resets_at=_reset_time(normalized, now=now, local_tz=local_tz),
         evidence=_evidence(normalized, match),
+        source="hint",
     )
 
 
+# Outside a provider envelope only complete, tested diagnostics are authoritative.
+_DIAGNOSTIC = re.compile(
+    r"(?:Error: |Error from provider \(Console\): |SessionStart Completed ERROR: )?"
+    r"(?:Rate limit (?:exceeded|reached(?: for requests)?)|Too many requests"
+    r"|You['’]ve hit your usage limit|You['’]ve reached your free Grok Build usage limit for now"
+    r"|Usage limit(?: reached)?|Quota (?:has been )?(?:exhausted|exceeded)"
+    r"|Your credit balance is too low to access the API|Insufficient (?:credit|balance)"
+    r"|Your account has been (?:suspended|disabled|banned)|Access has been restricted"
+    r"|Invalid API key|Authentication failed|Login required)"
+    r"(?:[.,] (?:Please try again later|(?:Please )?try again (?:at|in) .+|resets? at .+"
+    r"|Visit https://chatgpt\.com/.+|Get SuperGrok for .+))?\.?"
+    r"|ProviderBusinessError: \[1308\]\[Usage limit reached for \d+ hour\..+\]\[\w+\]"
+    r"|Error: Token Plan usage limit reached: .+\(2056\)"
+    r'|RATE_LIMIT: 429: \{.+"type":\s*"rate_limit_error".+\}',
+    re.I,
+)
+_STATUS = re.compile(
+    r"(?:HTTP(?:/[\d.]+)? )?(?:401 Unauthorized|402 Payment Required|429 Too Many Requests)"
+    r"|HTTP(?:/[\d.]+)? (?:401|402|429)",
+    re.I,
+)
+_STATUS_KIND = {"401": "auth", "402": "credit", "429": "rate"}
+
+
+def _event_failure(event: object, *, now: datetime, local_tz: tzinfo | None) -> Failure | None:
+    """Read only provider error fields. Prompt, tool and response payloads are untrusted."""
+    if not isinstance(event, dict):
+        return None
+    tag = event.get("type")
+    if not (
+        isinstance(tag, str)
+        and tag in _ERROR_EVENT_TYPES
+        or tag == "result"
+        and event.get("is_error") is True
+    ):
+        return None
+    error = event.get("error")
+    details = error if isinstance(error, dict) else event
+    message = error if isinstance(error, str) else details.get("message", event.get("result"))
+    text = message if isinstance(message, str) else ""
+    code = str(details.get("code", ""))
+    provider_type = details.get("type")
+    status = _STATUS_KIND.get(str(details.get("status", event.get("status"))))
+    if code in ("1310", "insufficient_quota") or provider_type == "provider.quota":
+        kind = "quota"
+    elif status in ("auth", "credit"):
+        kind = status
+    elif _DIAGNOSTIC.fullmatch(text) or text.startswith(
+        (
+            "Your token-plan 1-month quota has been exhausted.",
+            "Weekly/Monthly Limit Exhausted.",
+        )
+    ):
+        kind = classify_text(text, now=now, local_tz=local_tz).kind
+    elif code in ("1302", "rate_limit_exceeded") or provider_type in (
+        "provider.rate-limit",
+        "rate_limit_error",
+    ):
+        kind = "rate"
+    elif text.lower() in ("rate limit", "insufficient_quota"):
+        kind = "rate" if text.lower() == "rate limit" else "quota"
+    else:
+        kind = status or "other"
+    timing = {
+        key: value
+        for key, value in (
+            ("timestamp", event.get("timestamp")),
+            ("retryAfterMs", details.get("retryAfterMs", event.get("retryAfterMs"))),
+        )
+        if isinstance(value, int) and not isinstance(value, bool)
+    }
+    reset = (
+        _reset_time(text + " " + json.dumps(timing), now=now, local_tz=local_tz)
+        if kind != "other"
+        else None
+    )
+    return Failure(kind, reset, "", "transport" if status == kind else "event")
+
+
+def _terminal_event(raw: str) -> object:
+    """Accept a terminal JSON result, JSONL event or the final entry of a result array."""
+    try:
+        value = json.loads(raw)
+    except ValueError, RecursionError:
+        # A prompt or quoted fixture followed by an error-shaped object is
+        # not an event stream. Allow one partial first record in a capped tail.
+        lines = raw.splitlines()
+        if len(lines) < 2:
+            return None
+        if len(raw.encode()) >= TAIL_BYTES:
+            lines = lines[1:]
+        try:
+            for line in lines:
+                value = json.loads(line)
+                if not isinstance(value, dict) or not isinstance(value.get("type"), str):
+                    return None
+        except ValueError, RecursionError:
+            return None
+    return value[-1] if isinstance(value, list) and value else value
+
+
 def classify_run(run_dir: Path, *, now: datetime, local_tz: tzinfo | None = None) -> Failure:
-    """Classify the failure evidence found in a run directory."""
-    return classify_text(failure_text(run_dir), now=now, local_tz=local_tz)
+    """Keep provider events, terminal diagnostics and informational hints separate."""
+    # Rendered stdout can be an answer quoted verbatim from a successful event.
+    raw = run_dir / "harness-output.jsonl"
+    output = raw if raw.is_file() else run_dir / "stdout.log"
+    streams = (
+        (output.stem, _read_tail(output).strip()),
+        ("stderr", _read_tail(run_dir / "stderr.log").strip()),
+    )
+    for stream, text in streams:
+        if not text:
+            continue
+        signal = _event_failure(_terminal_event(text), now=now, local_tz=local_tz)
+        if signal is not None:
+            source = f"{stream}.{signal.source}"
+            return Failure(signal.kind, signal.resets_at, f"{source}.{signal.kind}", source)
+    for stream, text in reversed(streams):
+        if _STATUS.fullmatch(text) or _DIAGNOSTIC.fullmatch(text):
+            signal = classify_text(text, now=now, local_tz=local_tz)
+            source = stream + (".transport" if _STATUS.fullmatch(text) else ".diagnostic")
+            return Failure(signal.kind, signal.resets_at, f"{source}.{signal.kind}", source)
+    # Preserve stderr hints for diagnosis without granting retry or rest authority.
+    for stream, text in reversed(streams):
+        if text:
+            hint = classify_text(text, now=now, local_tz=local_tz)
+            return Failure(
+                hint.kind if stream == "stderr" else "other",
+                None,
+                f"{stream}.hint.{hint.kind}",
+                "hint",
+            )
+    return Failure("other", None, "", "hint")
 
 
 def _read_tail(path: Path) -> str:
@@ -271,6 +411,8 @@ def _codex_local_reset(text: str, *, zone: tzinfo | None) -> datetime | None:
     month = _MONTHS.get(match.group("mon").lower())
     if month is None:
         return None
+    if not 1 <= int(match.group("hour")) <= 12:
+        return None
     hour = int(match.group("hour")) % 12
     if match.group("ampm").upper() == "PM":
         hour += 12
@@ -342,6 +484,8 @@ def _retry_after_reset(text: str, *, now: datetime) -> datetime | None:
     match = _RETRY_AFTER_MS.search(text)
     if match is None:
         return None
+    if len(match.group(1)) > 10:
+        return None
     retry_ms = int(match.group(1))
     line_start = text.rfind("\n", 0, match.start()) + 1
     line_end = text.find("\n", match.end())
@@ -359,6 +503,8 @@ def _retry_after_reset(text: str, *, now: datetime) -> datetime | None:
 def _relative_reset(text: str, *, now: datetime) -> datetime | None:
     match = _RELATIVE_RESET.search(text)
     if match is None:
+        return None
+    if len(match.group(1)) > 7:
         return None
     amount = int(match.group(1))
     unit = match.group(2).lower()[0]

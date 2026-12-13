@@ -13,6 +13,19 @@ description: >-
 
 # Model Routing For Copilot
 
+## Before using a result
+
+Copilot ships skills without tool hooks. Follow routing and steering instructions and review results yourself.
+A channel registration or handshake cannot establish live delivery.
+Use `pitwall agents runs show <dispatch-id> --decision` after the wrapper finishes.
+Reconcile a missing sentinel. A zero exit alone cannot establish acceptance.
+An answer can be `usable` without verification. Check what a `verified` result actually tested.
+Require an isolated patch and passing verifier for a silent change. Preserve stops and failures.
+For groups use the selected artifact. Respect configured order and cooldowns.
+Never replay a failed shared attempt automatically, even in read mode.
+Check the reported model separately from the requested model. Missing identity is unknown.
+Treat capability cards as recommendations and distill observations manually.
+
 This is the Copilot-compatible companion to the Claude Code `pitwall` plugin. It uses the same local shim scripts, but not the Claude Code transport layer.
 
 Use it when the user wants Copilot to route work to external model harnesses through:
@@ -124,15 +137,15 @@ Per-model capability cards (excels-at / struggles-with / operational caveats / e
 
 Per-dispatch ceiling: the repo-installed shim enforces `PITWALL_AGENTS_TIMEOUT_SECS` (default 1140s, about 19 min) per run and emits a final `SHIM-DONE exit=<n>` sentinel; its absence in a captured blob signals clipped or still-running output. Long flat jobs (>~15 min expected wall): split the prompt into smaller units, or raise `PITWALL_AGENTS_TIMEOUT_SECS` (and your host agent's own command timeout) deliberately.
 
-Exit codes a dispatch reports (the last line is always `SHIM-DONE exit=<n>`):
+Exit codes a dispatch reports (the expected final line is `SHIM-DONE exit=<n>`):
 
 - `0` the harness finished. `75` the run paused on an ask: answer it, then `pitwall agents runs resume <dispatch-id>`.
 - `64` usage error, with no run and no ledger row: any invalid invocation, such as a flag where the prompt source or the model belongs, a `PITWALL_AGENTS_TIMEOUT_SECS` that is not a positive duration, or a dispatch ID that already exists. The prompt file (or `-` for stdin) comes first, and a file named `-x` is written `./-x`. `--help` or `-h` prints usage ending in the sentinel, exits `0`, and creates no run.
-- `77` the harness exited `0` without doing the work: Antigravity's `jetski: no output produced` soft denial, OpenCode exiting `0` with empty stdout, or Hermes exiting `0` after an HTTP failure line because it did not attach credentials for a non-loopback endpoint (run `pitwall agents profiles sync --harness hermes`). Treat it as a failed run. The reason is recorded as `softDenialReason` in `run.json`, the ledger row, and the terminal event, and as `soft_denial_reason` on a managed `terminal` result.
+- `77` the wrapper refused the response. Check for side effects. Examples include Antigravity's `jetski: no output produced` soft denial, OpenCode exiting `0` with empty stdout, or Hermes exiting `0` after an HTTP failure line because it did not attach credentials for a non-loopback endpoint (run `pitwall agents profiles sync --harness hermes`). Treat it as a failed run. The reason is recorded as `softDenialReason` in `run.json`, the ledger row, and the terminal event, and as `soft_denial_reason` on a managed `terminal` result.
 - `78` the route needs configuration: apply the remedy printed on stderr and never reroute silently.
 - `69` the account is resting after running out: stderr names the reset time and the rest file; pick another account or wait, and never delete the file unless the user asks.
 - `124` the run hit its timeout (`PITWALL_AGENTS_TIMEOUT_SECS`, or the managed dispatch's `timeout_seconds`).
-- `130` Ctrl+C. The supervisor stops the harness's whole process group before it exits, so no child is orphaned, and the run is recorded as cancelled. Lifecycle hooks still pending for that event are skipped, each leaving a status file `{"skipped": "interrupted"}`.
+- `130` Ctrl+C. The supervisor targets the process group. Inspect the run before retrying if cleanup remains uncertain. Lifecycle hooks still pending for that event are skipped, each leaving a status file `{"skipped": "interrupted"}`.
 - `143` an abort (a `stop` steer not honored in time, or SIGTERM or SIGHUP to the supervisor), reported even when the harness itself exited `0`; `137` when the grace period ended in SIGKILL.
 
 The shared runtime is the `pitwall agents` command group. Run `pitwall agents doctor` before first use or when provider/plugin drift is suspected; its default path performs no discovery. Use explicit `doctor --discover-models` only when a catalog refresh is actually needed, and `doctor --probe-routes` only when route reachability needs checking. When a dispatch needs recovery or audit, use `pitwall agents runs list`, `runs show <id>`, or `runs logs <id> --channel both`; use `workflow list|show|cancel|resume` for graphs. Check accumulated subagent usage with `pitwall agents runs usage --current`. Do not parse metadata after the sentinel because nothing may be printed there. Prompt bodies are not retained by default. Add `--routing-retain-prompt` only with explicit need and treat retained stdout/stderr/workflow context as sensitive artifacts.
@@ -396,7 +409,7 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - Give clear role, task, success criteria, constraints, and output shape.
 - Allow architect-style planning for coding prompts when useful.
 - Treat `--thinking` as a binary visibility toggle, not an effort dial.
-- A stall is opencode exiting `0` with empty stdout, recorded as exit `77`; retry the same model up to 3 times.
+- A stall is opencode exiting `0` with empty stdout, recorded as exit `77`; check for side effects before considering a retry.
 - Tools: if your CLI has MCP tools configured, prompts may direct their use.
 <!-- MODEL-FACTS:minimax START (generated from docs/agents/model-facts/families/minimax; edit facts.json, not this block) -->
 - **Models:** `minimax-m4`, `minimax-m3.1-flash`, `minimax-m3`, `minimax-m2.7`, `minimax-m3.1-flash-preview`

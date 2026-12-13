@@ -1,5 +1,8 @@
 # Codex
 
+Codex ships a steering gate. Launch choices and result review remain operator responsibilities.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 `pitwall mcp install codex` writes a managed TOML block that registers a `pitwall` MCP
 server launched over stdio. It forwards four environment variables by name, using Codex's
 own `env_vars` reference syntax: `RUNPOD_API_KEY`, `DATABASE_URL`, `REDIS_URL`, and

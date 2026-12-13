@@ -138,15 +138,23 @@ class SteerIntegrationTests(unittest.TestCase):
         ]
         self.assertLess(events.index("steer.sent"), events.index("steer.acked"))
 
-    def test_honored_stop_is_a_clean_finish(self) -> None:
+    def test_honored_stop_is_not_completion(self) -> None:
         process = self._start()
         self._cli("runs", "stop", DISPATCH_ID, "--grace", "30")
         out, err = process.communicate(timeout=HANG_GUARD_SECS)
-        self.assertEqual(0, process.returncode, err)
+        self.assertEqual(130, process.returncode, err)
         self.assertIn(b"stopping", out)
         self.assertEqual(
-            "succeeded", json.loads((self.run_dir / "result.json").read_text())["status"]
+            "cancelled", json.loads((self.run_dir / "result.json").read_text())["status"]
         )
+        control = json.loads((self.run_dir / "control.json").read_bytes())
+        self.assertEqual("stopped", control["control"])
+        from pitwall.agents.result import inspect_decision
+
+        self.assertEqual("stopped", inspect_decision(self.run_dir))
+        self.assertEqual(0, control["childExit"])
+        self.assertTrue(control["requested"])
+        self.assertEqual(["0001"], control["acknowledged"])
         self.assertFalse((self.run_dir / "abort.json").exists())
 
 
@@ -243,3 +251,17 @@ class EarlyChannelRecordTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_stop_without_cleanup_proof_protects_run(tmp_path):
+    from pitwall.agents.run_store import uncertain_stop
+
+    path = tmp_path / "control.json"
+    path.write_text(
+        json.dumps({"requested": True, "acknowledged": ["0001"], "cleanupConfirmed": False})
+    )
+    assert uncertain_stop(tmp_path)
+    path.write_text("broken")
+    assert uncertain_stop(tmp_path)
+    path.write_text(json.dumps({"requested": True, "cleanupConfirmed": True}))
+    assert not uncertain_stop(tmp_path)

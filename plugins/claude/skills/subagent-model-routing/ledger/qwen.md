@@ -1,6 +1,8 @@
 # Qwen — capability card (seed example)
 
 > Seed example — maintain via `/pitwall:distill` and your own ledger.
+> Review the reported model before attributing a result. A requested model alone
+> leaves identity unconfirmed. Update recommendations manually after review.
 
 - **Tier:** Local / experimental (unranked — pending benchmark) *(seed ranking)*
 - **Excels at:** local/experimental, unranked

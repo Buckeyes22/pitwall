@@ -1,5 +1,8 @@
 # Pitwall Agent Routing and agent install guide
 
+Check host controls and result evidence before acting on routed output.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 This directory holds the documentation for `pitwall agents` (Agent Routing) and the public guide for
 coding agents that install and operate Pitwall. Agent Routing dispatches work to external agent
 harnesses; the install guide gets a coding agent from a fresh clone to a working Pitwall with its own
@@ -8,7 +11,7 @@ harness registered.
 ## Install
 
 ```bash
-uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a2/pitwall-0.3.0a2-py3-none-any.whl
 pitwall agents install
 ```
 
@@ -19,6 +22,8 @@ stage. A workstation that ran the standalone Agent Routing tool runs `pitwall ag
 see the [migration guide](../operator/agents-migration.md).
 
 ## Agent Routing
+
+- [Routing execution contract and release ledger](execution/README.md) — scope and handoff for the routing reliability work.
 
 - [`routing-readme.md`](routing-readme.md): what Agent Routing is, install, quickstart, day-to-day
   use, configuration, and the environment variables (`PITWALL_AGENTS_*`).

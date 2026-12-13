@@ -59,7 +59,7 @@ answer = request(2, "ask_orchestrator", {{
     "options": [{{"id": "a", "text": "alpha"}}, {{"id": "b", "text": "beta"}}],
     "default": "a", "deadline_s": int(os.environ.get("FAKE_ASK_DEADLINE", "60"))
 }})
-print(json.dumps(answer["result"]["structuredContent"], sort_keys=True), flush=True)
+print("Answer:", json.dumps(answer["result"]["structuredContent"], sort_keys=True), flush=True)
 release = os.environ.get("FAKE_RELEASE_FILE")
 release_deadline = time.monotonic() + __HANG_GUARD__
 while release and not os.path.exists(release) and time.monotonic() < release_deadline:
@@ -98,7 +98,7 @@ while time.monotonic() < deadline:
     steers = reply.get("result", {}).get("structuredContent", {}).get("steers", [])
     if steers:
         ack = request(3, "ack_steer", {"steer_id": steers[0]["steer_id"]})
-        print(json.dumps(ack["result"]["structuredContent"], sort_keys=True), flush=True)
+        print("Ack:", json.dumps(ack["result"]["structuredContent"], sort_keys=True), flush=True)
         break
     time.sleep(0.05)
 server.stdin.close()
@@ -115,11 +115,11 @@ _ORDERED_HARNESS = _ASKING_HARNESS.replace(
 
 
 _TWO_ASK_HARNESS = _ASKING_HARNESS.replace(
-    'print(json.dumps(answer["result"]["structuredContent"], sort_keys=True), flush=True)',
+    'print("Answer:", json.dumps(answer["result"]["structuredContent"], sort_keys=True), flush=True)',
     'second = request(3, "ask_orchestrator", {{"question": "Again?", "blocked_on": "choice", '
     '"severity": "normal", "options": [{{"id": "a", "text": "alpha"}}, {{"id": "b", "text": "beta"}}], '
     '"default": "a", "deadline_s": 60}})\n'
-    "print(json.dumps(second, sort_keys=True), flush=True)",
+    "print('Second:', json.dumps(second, sort_keys=True), flush=True)",
 )
 assert _TWO_ASK_HARNESS != _ASKING_HARNESS
 
@@ -232,6 +232,7 @@ class ManagedEventChannelTests(unittest.TestCase):
         ]
         self.assertEqual("terminal", answered["event"])
         self.assertEqual("succeeded", answered["status"])
+        self.assertEqual("usable", answered["decision"])
         self.assertEqual("b", answered["answer"]["choice"])
         launcher_path = (
             self.sandbox.state / "pitwall" / "agents" / "runs" / dispatch_id / "launcher.json"

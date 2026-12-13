@@ -97,6 +97,21 @@ def test_required_lists_every_non_scheduled_job() -> None:
     assert "agents-macos" in gated
 
 
+@pytest.mark.parametrize("lane", ["test", "agents-macos"])
+def test_agent_artifacts_use_the_frozen_cache_in_required_jobs(lane: str) -> None:
+    job = _gated_jobs(_load("ci.yml"))[lane]
+    steps = job["steps"]
+    smoke = next(
+        step for step in steps if "scripts/release/smoke_agent_install.py" in step.get("run", "")
+    )
+    assert 0 < smoke["timeout-minutes"] <= 5
+    assert not smoke.get("if") and not smoke.get("continue-on-error")
+    assert any(
+        "uv sync --frozen --extra dev" in step.get("run", "")
+        for step in steps[: steps.index(smoke)]
+    )
+
+
 def test_coverage_combined_reuses_the_suites_coverage_data() -> None:
     jobs = _load("ci.yml")["jobs"]
     combined = jobs["coverage-combined"]

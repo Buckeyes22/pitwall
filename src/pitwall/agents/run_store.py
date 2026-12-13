@@ -45,6 +45,31 @@ MANAGED_LAUNCH_ENV = "PITWALL_AGENTS_MANAGED_LAUNCH"
 PIDLESS_ABANDON_SECONDS = 24 * 3600.0
 
 
+@contextlib.contextmanager
+def locked(root: Path) -> Iterator[None]:
+    import fcntl
+
+    ensure_private_directory(root)
+    fd = os.open(root / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def uncertain_stop(path: Path) -> bool:
+    try:
+        control = json.loads((path / "control.json").read_bytes())
+    except FileNotFoundError:
+        return (path / "project-stop.json").exists()
+    except OSError, ValueError:
+        return True
+    return not isinstance(control, dict) or (
+        control.get("requested") is not False and control.get("cleanupConfirmed") is not True
+    )
+
+
 def newest_mtime(run_dir: Path) -> float:
     """The latest modification time of a run directory or any file directly in it."""
     newest = 0.0
@@ -148,7 +173,6 @@ def _abandoned_cleanup_lock(env: Mapping[str, str], run_dir: Path) -> Iterator[N
 @contextlib.contextmanager
 def _abandoned_admission(run_dir: Path) -> Iterator[os.stat_result | None]:
     """Keep original age only when admission still names the same run document."""
-    from .project_control import locked
 
     snapshot = (run_dir / "run.json").read_bytes()
     before = run_dir.stat()
@@ -687,6 +711,8 @@ def _run_state_is_active(run_dir: Path) -> bool:
 
 def _retain_abandoned_run(path: Path) -> bool:
     """Keep evidence if a recorded harness may have survived its supervisor."""
+    if uncertain_stop(path):
+        return True
     try:
         receipt = json.loads((path / "abandoned.json").read_bytes())
     except FileNotFoundError:
@@ -700,6 +726,14 @@ def _retain_abandoned_run(path: Path) -> bool:
     if not isinstance(receipt, dict) or not isinstance(run, dict):
         return True
     return "harnessProcess" in run and receipt.get("harnessTerminated") is not True
+
+
+def _has_pending_ledger_events(path: Path) -> bool:
+    """Only successful delivery or repair can retire staged ledger events."""
+    try:
+        return any(entry.match("ledger-*-*.json") for entry in path.iterdir())
+    except OSError:
+        return True  # An unreadable outbox cannot be presumed empty.
 
 
 def cleanup_runs(
@@ -720,7 +754,7 @@ def cleanup_runs(
         if remove_all or (
             older_than_seconds is not None and now - path.stat().st_mtime >= older_than_seconds
         ):
-            if _retain_abandoned_run(path):
+            if _retain_abandoned_run(path) or _has_pending_ledger_events(path):
                 continue
             if _managed_run_is_live(env, path) or _standalone_run_may_be_alive(env, path):
                 continue
@@ -746,11 +780,13 @@ def cleanup_runs(
                 distill_before_cleanup(env, path)
             except OSError:
                 continue  # keep the run until its routing signal can be recorded
-            # Finalization can publish an abandonment receipt during distillation.
+            # Finalization can publish a receipt or stage a ledger event during distillation.
             with _abandoned_cleanup_lock(env, path):
                 if _retain_abandoned_run(path):
                     continue
                 if _standalone_run_may_be_alive(env, path) or _managed_run_is_live(env, path):
+                    continue
+                if _has_pending_ledger_events(path):
                     continue
                 shutil.rmtree(path)
             # The run itself has been removed. A stale sidecar is safe to

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 from types import ModuleType
 
@@ -130,3 +131,16 @@ def test_built_sdist_passes_artifact_policy(built_dist: Path) -> None:
     sdists = sorted(built_dist.glob("*.tar.gz"))
     assert len(sdists) == 1
     assert module.inspect_sdist(sdists[0]) == []
+
+
+def test_wheel_preserves_sdist_revision(built_dist: Path) -> None:
+    if not (ROOT / ".git").exists():
+        pytest.skip("requires a checkout with revision metadata")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).strip()
+    with tarfile.open(next(built_dist.glob("*.tar.gz"))) as archive:
+        stamp = archive.extractfile(
+            next(m for m in archive if m.name.endswith("/src/pitwall/REVISION"))
+        )
+        assert stamp and stamp.read().strip() == revision
+    with zipfile.ZipFile(next(built_dist.glob("*.whl"))) as wheel:
+        assert wheel.read("pitwall/REVISION").strip() == revision

@@ -6,6 +6,19 @@ description: Route work to non-Claude models (codex/GPT-6, Gemini through Antigr
 
 # Model Routing
 
+## Before using a result
+
+Claude's launch guard and Stop checkpoints cover specific routing violations. Review each result yourself.
+A channel registration or handshake cannot establish live delivery.
+Use `pitwall agents runs show <dispatch-id> --decision` after the wrapper finishes.
+Reconcile a missing sentinel. A zero exit alone cannot establish acceptance.
+An answer can be `usable` without verification. Check what a `verified` result actually tested.
+Require an isolated patch and passing verifier for a silent change. Preserve stops and failures.
+For groups use the selected artifact. Respect configured order and cooldowns.
+Never replay a failed shared attempt automatically, even in read mode.
+Check the reported model separately from the requested model. Missing identity is unknown.
+Treat capability cards as recommendations and distill observations manually.
+
 You are the orchestrator. This one skill covers both ways to delegate work to non-Claude models; section 0 picks the mechanism, and Picking the model picks the model. Both paths use the same standalone shim substrate and the same public ledger contract.
 
 - **Flat dispatch**: independent, one-shot units, no dependency edges. In Claude Code, launch a native `Agent` with `subagent_type: pitwall:<harness>-shim`; background runs are allowed. The `pitwall-asks` monitor connects child questions to this session.
@@ -160,7 +173,7 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Prompt shape:** use structured prompting: clear role, task, constraints, success criteria, and output shape.
 - **Coding behavior:** allow or request a planning phase when that helps the task.
 - **Thinking control:** `--thinking` is a binary visibility toggle for M3, not an effort dial.
-- **Gotcha:** MiniMax can stall: opencode exits `0` with empty stdout, which the shim records as exit `77`. Retry the same model up to 3 times; do not reroute without reporting it.
+- **Gotcha:** MiniMax can stall: opencode exits `0` with empty stdout, which the shim records as exit `77`. Check for side effects before considering a retry; do not reroute without reporting it.
 <!-- MODEL-FACTS:minimax START (generated from docs/agents/model-facts/families/minimax; edit facts.json, not this block) -->
 - **Models:** `minimax-m4`, `minimax-m3.1-flash`, `minimax-m3`, `minimax-m2.7`, `minimax-m3.1-flash-preview`
 - **Context:** `minimax-m4`: 1,000,000 tokens; `minimax-m3.1-flash`, `minimax-m3`: 1,048,576 tokens; `minimax-m2.7`: 204,800 tokens.
@@ -659,7 +672,7 @@ const replyText = (stdout) => stdout.split('\n').filter((line) => !/^SHIM-DONE e
 
 Prefer filesystem artifacts for anything structured. If a node should produce JSON, a patch, or a report, instruct it to write that artifact to disk and verify the file.
 
-A MiniMax stall is empty output before `SHIM-DONE exit=<n>`; opencode exiting `0` with empty stdout is recorded as `exit=77`. Retry the same model up to 3 times. Do not reroute without reporting it.
+A MiniMax stall is empty output before `SHIM-DONE exit=<n>`; opencode exiting `0` with empty stdout is recorded as `exit=77`. Check for side effects before considering a retry. Do not reroute without reporting it.
 
 ## Picking the model per node
 
@@ -687,7 +700,7 @@ A shim-routed DAG is wall-clock expensive: each node is both a Workflow agent an
 - Pilot N=1 before broad fan-out.
 - Log width caps and retry policy.
 - Failed nodes come back as `null`; filter, inspect, and re-dispatch only the failed units.
-- MiniMax stalls are retried on MiniMax up to 3 times.
+- Reconcile a stalled attempt before considering a retry.
 
 ## Resume & iteration
 
@@ -704,7 +717,7 @@ A shim-routed DAG is wall-clock expensive: each node is both a Workflow agent an
 | Workflow rejects `meta` | Non-literal or not first statement | Make `meta` the first pure literal. |
 | Date/RNG error | Disallowed runtime API | Pass values through `args`. |
 | `node --check` complains about top-level return | Checked raw script instead of transformed wrapper | Use the smoke-test wrapper. |
-| Node returns empty before `SHIM-DONE exit=<n>` (OpenCode: `exit=77`) | MiniMax stall or upstream empty result | Retry MiniMax same model up to 3 times; otherwise inspect artifacts and exit code. |
+| Node returns empty before `SHIM-DONE exit=<n>` (OpenCode: `exit=77`) | MiniMax stall or upstream empty result | Inspect artifacts and exit code before considering a retry. |
 | Missing `SHIM-DONE exit=<n>` | Clipped output or still-running child | Check the artifact on disk and split the unit or raise timeouts deliberately. |
 | Input file absent | Prompt read/write path mismatch | Enforce every read path has an upstream write path. |
 | Artifact missing or 0 bytes | Silent agent failure | Verify files and re-dispatch with tighter path instructions. |
@@ -957,7 +970,7 @@ MiniMax can stall: opencode exits `0` with no useful text. The shim records an e
 Policy:
 
 - A stall is empty text before the sentinel, normally with `exit=77`.
-- Re-dispatch the same MiniMax route up to 3 times.
+- Reconcile any changes and confirm replay safety before retrying.
 - If it still stalls, report the failure and stop; do not reroute without reporting it to GLM or Kimi.
 
 Check opencode's log directory only when you need provider diagnostics. The operational signal for dispatch is the text before `SHIM-DONE exit=<n>` plus the artifact on disk. Check accumulated subagent usage with `pitwall agents runs usage --current`.
@@ -1053,23 +1066,17 @@ The complete output ends with:
 SHIM-DONE exit=<n>
 ```
 
-The reply is everything before that final sentinel line:
+Use the recorded artifact for the accepted dispatch. A child can print lookalike sentinels.
 
-```js
-const replyText = (stdout) => stdout.split('\n').filter((line) => !/^SHIM-DONE exit=\d+$/.test(line)).join('\n').trimEnd()
-```
-
-If the sentinel is absent, treat the output as clipped or still running. Prefer artifacts on disk for structured data. For MiniMax, empty text before the sentinel is a stall (OpenCode records it as exit `77`); retry the same model up to 3 times.
-
-Exit codes a dispatch reports (the last line is always `SHIM-DONE exit=<n>`):
+Exit codes a dispatch reports (the expected final line is `SHIM-DONE exit=<n>`):
 
 - `0` the harness finished. `75` the run paused on an ask: answer it, then `pitwall agents runs resume <dispatch-id>`.
 - `64` usage error, with no run and no ledger row: any invalid invocation, such as a flag where the prompt source or the model belongs, a `PITWALL_AGENTS_TIMEOUT_SECS` that is not a positive duration, or a dispatch ID that already exists. The prompt file (or `-` for stdin) comes first, and a file named `-x` is written `./-x`. `--help` or `-h` prints usage ending in the sentinel, exits `0`, and creates no run.
-- `77` the harness exited `0` without doing the work: Antigravity's `jetski: no output produced` soft denial, OpenCode exiting `0` with empty stdout, or Hermes exiting `0` after an HTTP failure line because it did not attach credentials for a non-loopback endpoint (run `pitwall agents profiles sync --harness hermes`). Treat it as a failed run. The reason is recorded as `softDenialReason` in `run.json`, the ledger row, and the terminal event, and as `soft_denial_reason` on a managed `terminal` result.
+- `77` the wrapper refused the response. Check for side effects. Examples include Antigravity's `jetski: no output produced` soft denial, OpenCode exiting `0` with empty stdout, or Hermes exiting `0` after an HTTP failure line because it did not attach credentials for a non-loopback endpoint (run `pitwall agents profiles sync --harness hermes`). Treat it as a failed run. The reason is recorded as `softDenialReason` in `run.json`, the ledger row, and the terminal event, and as `soft_denial_reason` on a managed `terminal` result.
 - `78` the route needs configuration: apply the remedy printed on stderr and never reroute silently.
 - `69` the account is resting after running out: stderr names the reset time and the rest file; pick another account or wait, and never delete the file unless the user asks.
 - `124` the run hit its timeout (`PITWALL_AGENTS_TIMEOUT_SECS`, or the managed dispatch's `timeout_seconds`).
-- `130` Ctrl+C. The supervisor stops the harness's whole process group before it exits, so no child is orphaned, and the run is recorded as cancelled. Lifecycle hooks still pending for that event are skipped, each leaving a status file `{"skipped": "interrupted"}`.
+- `130` Ctrl+C. The supervisor targets the process group. Inspect the run before retrying if cleanup remains uncertain. Lifecycle hooks still pending for that event are skipped, each leaving a status file `{"skipped": "interrupted"}`.
 - `143` an abort (a `stop` steer not honored in time, or SIGTERM or SIGHUP to the supervisor), reported even when the harness itself exited `0`; `137` when the grace period ended in SIGKILL.
 
 ## codex-shim model / effort overrides

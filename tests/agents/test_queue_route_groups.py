@@ -134,7 +134,18 @@ class ScriptedRunner:
         if step.get("subject") is not None:
             failure["rest"] = {"until": step.get("until", UNTIL), "subject": step["subject"]}
         result = self.directory / f"{dispatch_id}.json"
-        result.write_text(json.dumps({"failure": failure}), encoding="utf-8")
+        if step.get("marker"):
+            (repo_root / "marker").write_text("retained")
+        result.write_text(
+            json.dumps(
+                {
+                    "failure": failure,
+                    "dispatchId": dispatch_id,
+                    "status": "failed" if step.get("marker") else "preflight_failed",
+                }
+            ),
+            encoding="utf-8",
+        )
         return AttemptOutcome(
             dispatch_id,
             str(step.get("status", "failed")),
@@ -482,3 +493,43 @@ def test_failover_uses_each_members_login_directory(fixture: QueueFixture) -> No
 
     assert result["tasks"]["T-001"]["state"] == "succeeded", result
     assert [call["route"]["name"] for call in runner.calls] == ["a", "b"]
+
+
+def test_shared_read_cannot_reuse_old_safe_flag(fixture: QueueFixture):
+    default_profiles(fixture)
+    fixture.store.add([queue_task(title="grouped", mode="read", route=GROUP)])
+    result, runner = run(
+        fixture,
+        [
+            {**limited("quota", subject=subject_of(fixture, "alpha/model-a")), "marker": True},
+            success(),
+        ],
+    )
+    assert result["tasks"]["T-001"]["state"] == "parked"
+    assert len(runner.calls) == 1
+    assert (fixture.store.repo_root / "marker").read_text() == "retained"
+
+
+def test_queue_selects_only_the_bound_answer(fixture: QueueFixture):
+    from pitwall.agents.group_result import selected_artifact
+
+    default_profiles(fixture)
+    binary = fixture.root / "fake"
+    binary.write_text("#!/bin/sh\nprintf 'selected answer\\n'\n")
+    binary.chmod(0o700)
+    fixture.env["OPENCODE_BIN"] = str(binary)
+    fixture.store.add([queue_task(title="grouped", mode="read", route=GROUP)])
+    result = run_queue(fixture.env, fixture.repo, max_concurrency=1)
+    task = result["tasks"]["T-001"]
+    assert task["state"] == "succeeded", task
+    path = Path(task["groupResultPath"])
+    answer = selected_artifact(path)
+    assert answer and answer.read_text().strip() == "selected answer"
+    from pitwall.agents.board_api import _queue
+    from pitwall.agents.result import inspect_decision
+
+    assert inspect_decision(answer.parent) == "usable"
+    assert _queue(fixture.env, fixture.repo)["tasks"][0]["decision"] == "usable"
+    answer.write_text("wrong")
+    assert _queue(fixture.env, fixture.repo)["tasks"][0]["decision"] == "awaiting-review"
+    assert selected_artifact(path) is None

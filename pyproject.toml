@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pitwall"
-version = "0.3.0a1"
+version = "0.3.0a2"
 description = "Self-hosted GPU workload broker, agent-harness routing, subscription usage, gateway, and workbench in one package"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -87,6 +87,9 @@ dev = [
     "jsonschema>=4.26,<5",
 ]
 
+[tool.hatch.build.hooks.custom]
+path = "src/build_hook.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pitwall"]
 
@@ -103,6 +106,7 @@ packages = ["src/pitwall"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/src/pitwall",
+    "/src/build_hook.py",
     "/db/migrations",
     "/config/gateway-catalog.json",
     "/config/gateway-catalog.lock.json",

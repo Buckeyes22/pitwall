@@ -101,7 +101,7 @@ def record_evidence(
         sha=sha,
         clean=True,
         kind=kind,
-        commands=(),
+        commands=tuple({"argv": list(cmd.argv), "exitCode": 0} for cmd in config.quick),
         setup_hash=config.setup_hash() if setup_hash is None else setup_hash,
         writer="orchestrator",
         task_id=task_id,
@@ -759,3 +759,47 @@ def test_merge_refused_base_red_for_fresh_merge_but_not_resume(
     resumed = merge(env, repo, store, log, config, delivery_sha=delivery_sha, resume=True)
     assert resumed.status == "merged"
     assert resumed.tip_sha == merge_tip
+
+
+@pytest.mark.parametrize("mutation", ["task", "dispatch", "policy", "commands", "dirty"])
+def test_unrelated_green_entry_cannot_authorize_merge(tmp_path: Path, mutation: str) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    sha = add_branch(repo, "task-a", {"a.txt": "a\n"})
+    entry = record_evidence(store, sha, config).to_dict()
+    if mutation == "task":
+        entry["taskId"] = OTHER_TASK_ID
+    elif mutation == "dispatch":
+        entry["dispatchId"] = "unrelated"
+    elif mutation == "policy":
+        entry.pop("policyVersion")
+    elif mutation == "commands":
+        entry["commands"][0]["argv"] = ["true"]
+    else:
+        entry["clean"] = False
+    store.append(EvidenceEntry.from_dict(entry))
+    prepare_integration(env, repo, git(repo, "rev-parse", "HEAD"))
+    worktree = integration_path(env)
+    outcome = merge(env, repo, store, log, config, delivery_sha=sha)
+    assert outcome.status == "refused"
+    assert merge_commit_count(worktree) == 0
+
+
+def test_merged_resume_refuses_moved_tip(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store = EvidenceStore(queue_directory(env, repo))
+    log = GateRunLog(queue_directory(env, repo))
+    config = make_config()
+    sha = add_branch(repo, "task-a", {"a.txt": "a\n"})
+    record_evidence(store, sha, config)
+    prepare_integration(env, repo, git(repo, "rev-parse", "HEAD"))
+    worktree = integration_path(env)
+    assert merge(env, repo, store, log, config, delivery_sha=sha).status == "merged"
+    git(worktree, "commit", "--allow-empty", "-m", "new operator tip")
+    tip = git(worktree, "rev-parse", "HEAD")
+    assert merge(env, repo, store, log, config, delivery_sha=sha, resume=True).status == "refused"
+    assert git(worktree, "rev-parse", "HEAD") == tip

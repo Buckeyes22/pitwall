@@ -36,6 +36,23 @@ doctor add physical checks for shims, plugin packages, prompts, capability cards
 reference anchors; the doctor's installation-only mode skips harness probing
 (`pitwall agents doctor --installation-only`).
 
+The build hook stamps the checkout commit into the source distribution and wheel
+(`build_hook:RevisionHook`). Installation-only doctor reports that revision when available,
+the registry and parser digests, schema ranges, PATH and shim targets, and host plugin
+copies. It checks the selected parser's supported sections without importing that package.
+A configured groups table with a known older parser fails preflight even for a plain route
+(`pitwall.agents.doctor:_check_build`). See [build diagnostics](../agents/doctor.md#which-build-will-run-a-route).
+
+The offline upgrade starts with a staged wheel and an existing installation.
+It verifies installed hashes (`pitwall.agents.installation_upgrade:_verify_wheel`),
+checks the profile reader and host caches, and pins the proposed file changes.
+Shared host files receive only a verified channel command substitution
+(`pitwall.agents.installation_upgrade:_retarget`). Legacy plugin caches and
+compatible Codex timeout overrides stay outside the upgrade's write set.
+A private snapshot supports recovery. The executable symlink changes last.
+The workflow check prevents switching readers with pending work. See the
+[upgrade procedure](../agents/install.md#upgrade-an-existing-router-offline).
+
 ## Live process output
 
 The process pump forwards available stdout and stderr bytes to both private run logs and
@@ -119,7 +136,12 @@ same queue and decisions to a browser (`src/pitwall/agents/board.py`).
 [Verified delivery](../agents/delivery.md) records gate evidence against the commit under
 test and serializes task merges onto a dedicated integration branch
 (`src/pitwall/agents/gates.py`, `src/pitwall/agents/merge.py`).
-Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
+Gate reuse requires matching task, dispatch, commit, policy and command evidence
+(`pitwall.agents.evidence:approves`). Gates require clean worktrees at both
+boundaries (`pitwall.agents.gates:run_gates`). Resume compares the retained
+delivery inputs with the executor's artifacts and the verified commit
+(`pitwall.agents.scheduler:_delivery_input`). Same-user execution cannot isolate
+hostile code. Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
 base health and gates a merge if the base advanced. It rejects tracked edits to the
 integration checkout and preserves recovery metadata when Git refuses cleanup
 (`src/pitwall/agents/landing.py`).
@@ -164,17 +186,36 @@ The routing skill tells the caller to take the lowest rank.
 The OpenCode Go row now reads the Zen usage endpoint, and a new DeepSeek row shows the account
 balance with no windows.
 
+## Response acceptance
+
+A direct read defaults to an answer. Empty answers, invalid structured responses
+and terminal provider errors fail with wrapper exit 77 after a zero child exit.
+The original exit and the observed identity remain in the versioned outcome.
+The v1 model fields describe selection. Only provider evidence can establish
+a match. Use `--routing-strict-identity` to require one. For a quiet write,
+`--routing-expect=change` records execution pending artifact verification.
+Explicit `--routing-expect=transport` does not provide dependency evidence.
+Raw diagnostics remain available for inspection. See the [run record guide](../agents/run-records.md).
+
 ## Failure classes and rests
 
-A dispatch that ends any way other than `succeeded` is classified from its harness output as
-`quota`, `rate`, `credit`, `auth`, `restricted`, or `other`; `auth` and `other` are reported but
-write no rest. The other four write a rest for the account at
-`<state root>/rests/<subject>.json` that lasts until the provider's reported reset, else the
-next rung of the ladder below. While an account rests every dispatch to it exits `69`, and the
-stderr line names the reset time and the rest file; a success clears the rest. `result.json`
-gains a `failure` member with the kind, source, reset, evidence, whether failover is safe, and
-the rest that was written. See [run records](../agents/run-records.md) and
-[subscription usage](../agents/usage.md).
+The failure classifier reads terminal provider error events and transport statuses before
+considering a complete diagnostic from a text stream. When the raw event stream is available,
+the classifier skips rendered stdout. A pattern in an answer, prompt, stack trace or quoted
+fixture can supply a diagnostic hint only. It cannot authorize another attempt or rest the
+account (`pitwall.agents.failure:classify_run`). The v1 failure record uses short evidence
+codes to identify the stream, signal and class without copying the message.
+
+Confirmed `quota`, `rate`, `credit` and `restricted` failures rest the affected subject.
+Only the first three can qualify for failover, subject to replay safety checks. The subject
+is an endpoint, a login directory or a plan. The rest records its expiry source as a
+provider reset, a default or a ladder step (`pitwall.agents.rests:subject_for`,
+`pitwall.agents.rests:_until`). Active rests at `<state root>/rests/<subject>.json`
+refuse dispatch with exit `69`. A subject lock and the latest attempt start time protect
+updates from late completions. A success clears a ladder only if the rest had already
+ended when that attempt started (`pitwall.agents.rests:record_success`,
+`pitwall.agents.rests:record_failure`). See [run records](../agents/run-records.md)
+and [subscription usage](../agents/usage.md).
 
 The route shim and queue both apply each member's environment before checking its account
 rest. This keeps the login directory and state root consistent with dispatch

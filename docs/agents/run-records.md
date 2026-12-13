@@ -1,5 +1,8 @@
 # Run records
 
+For new runs the wrapper writes `completion.json` after flushing output. Use `pitwall agents runs show <dispatch-id> --decision` to inspect the evidence.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 Every accepted dispatch receives a UUID before provider preflight and writes a private run directory:
 
 ```text
@@ -46,7 +49,7 @@ these keys:
 - `kind`: one of `quota`, `rate`, `credit`, `auth`, `restricted`, `other`.
 - `source`: `output` for a class read from the run's own logs, or `rest` when dispatch refused to start because the subject was resting.
 - `resetsAt`: the provider reset time as an ISO 8601 string, or `null`.
-- `evidence`: the scrubbed line that named the failure.
+- `evidence` records the stream and reason code, for example `harness-output.event.quota`. A `hint` code cannot trigger failover or a rest. Older records can contain a scrubbed diagnostic line.
 - `failoverSafe`: `true` only for `quota`, `rate`, or `credit` when nothing was left behind: a `read` task, or an isolated workspace with no changed files and no commits.
 - `rest`: `null`, or an object with `subject`, `until`, `rung`, and `untilSource` describing the rest the failure wrote.
 
@@ -170,3 +173,32 @@ Legacy asymmetries remain deliberate:
 - legacy outcome still treats exit `124` as timeout, while `supervisor_timeout` distinguishes whether the Python supervisor actually fired.
 
 Application is not a lifecycle state. Worktree integration records `applied`, `conflicted`, or `discarded` under `result.json.integration` without transitioning a terminal dispatch.
+
+## Reading acceptance evidence
+
+The v1 dispatch document remains the transport view. Its exact fields are
+consumed by run inspection, workspace integration and reporting, scheduler,
+queue, route groups and managed channels. Hooks consume lifecycle events.
+The board and host clients receive summaries. None needs a new field added
+to the v1 document or the final sentinel.
+
+An optional sibling `outcome.json` uses the `outcome` definition in the
+dispatch result schema. The shared reader checks the dispatch ID and a
+digest of the immutable result fields. Landing may update integration state.
+A historical successful process without this evidence is recorded only.
+Keep the original files when evidence is missing, stale or from a newer
+policy. Reconcile the work using a compatible reader before attempting
+another launch. The normalized workflow includes the acceptance policy
+alongside task mode and checks so a changed policy invalidates resume.
+
+## Reporting failures
+
+A receipt describes the wrapper exit. It cannot establish a ledger append.
+On a failed append, look for a warning and the receipt's `persistence` field.
+A deferred event has a private pending file. After restoring storage access,
+run `pitwall agents runs repair-ledger DISPATCH_ID`. The command serializes
+repairs and checks dispatch, attempt and event before appending. It launches
+no harness and leaves malformed historical rows for inspection. A failed
+event without a pending file needs manual reconciliation. If the private
+result itself cannot be saved, a normal child exit becomes wrapper exit 74.
+Keep the work and investigate before considering another launch.

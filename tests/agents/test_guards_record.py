@@ -356,12 +356,15 @@ def test_retire_unknown_id_and_already_retired(tmp_path: Path) -> None:
     assert registry_document(env, store)["guards"][0]["state"] == "active"
 
 
-def test_runtime_commit_lands_with_queue_land(tmp_path: Path) -> None:
+@pytest.mark.parametrize("retire", [False, True])
+def test_runtime_commit_lands_with_queue_land(tmp_path: Path, retire: bool) -> None:
     repo = make_repo(tmp_path / "repo")
     env = make_env(tmp_path)
     store, task_id = make_queue(env, repo)
     write_report(store, task_id)
     record_guard(env, repo, task_id)
+    if retire:
+        retire_guard(env, repo, f"guard-{task_id}")
     integration = integration_path(env, store)
     tip = git(integration, "rev-parse", "HEAD")
 
@@ -380,6 +383,51 @@ def test_runtime_commit_lands_with_queue_land(tmp_path: Path) -> None:
     assert git(repo, "rev-parse", "HEAD") == tip
     landed = json.loads(git(repo, "show", f"HEAD:{REGISTRY}"))
     assert [entry["taskId"] for entry in landed["guards"]] == [task_id]
+    assert landed["guards"][0]["state"] == ("retired" if retire else "active")
+
+
+@pytest.mark.parametrize(
+    "change", ["stale_commit", "incomplete", "policy", "missing_tip", "parent", "blob", "path"]
+)
+def test_landing_requires_matching_guard_proof(tmp_path: Path, change: str) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store, task_id = make_queue(env, repo)
+    write_report(store, task_id)
+    record_guard(env, repo, task_id)
+    base = git(repo, "rev-parse", "HEAD")
+    evidence = EvidenceStore(store.directory)
+    path = store.directory / f"guard-state-{task_id}.json"
+    state = json.loads(path.read_bytes())
+    if change == "stale_commit":
+        state["commitSha"] = base
+    elif change == "parent":
+        state["parentSha"] = "0" * 40
+    elif change == "blob":
+        state["registryBlob"] = "0" * 40
+    elif change == "path":
+        state["registryPath"] = "unrelated.txt"
+    elif change == "incomplete":
+        state["steps"]["gates"] = "started"
+    elif change == "policy":
+        store.set_config("gates", {"quick": [[sys.executable, "-c", "pass"]]})
+    else:
+        document = json.loads(evidence.path.read_bytes())
+        document["entries"] = [e for e in document["entries"] if e["kind"] != "merge-tip"]
+        evidence.path.write_text(json.dumps(document))
+    path.write_text(json.dumps(state))
+
+    outcome = land(
+        env,
+        repo,
+        queue_id=queue_id(store),
+        base_branch=BASE_BRANCH,
+        config=parse_gate_config(store.config()["gates"]),
+        store=evidence,
+        log=GateRunLog(store.directory),
+    )
+    assert outcome.status == "refused"
+    assert git(repo, "rev-parse", "HEAD") == base
 
 
 def test_record_without_the_state_file_does_not_duplicate_the_entry(tmp_path: Path) -> None:
@@ -391,9 +439,12 @@ def test_record_without_the_state_file_does_not_duplicate_the_entry(tmp_path: Pa
     integration = integration_path(env, store)
 
     (store.directory / f"guard-state-{task_id}.json").unlink()
+    git(integration, "commit", "--allow-empty", "-m", "unrelated")
+    tip = git(integration, "rev-parse", "HEAD")
 
     record_guard(env, repo, task_id)
 
+    assert EvidenceStore(store.directory).latest(tip, "quick") is None
     document = registry_document(env, store)
     assert [entry["taskId"] for entry in document["guards"]].count(task_id) == 1
     assert len(guard_commits(integration)) == 1
@@ -548,3 +599,71 @@ def test_killed_runtime_commit_recovers_without_a_second_commit(tmp_path: Path) 
         row.get("kind") == "merge-tip" and row.get("sha") == tip and row.get("green") is True
         for row in rows(store)
     )
+
+
+@pytest.mark.parametrize("interloper", [None, "later", "amended"])
+def test_commit_recovery_checks_exact_guard_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interloper: str | None
+) -> None:
+    from pitwall.agents import guards
+
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store, task_id = make_queue(env, repo)
+    write_report(store, task_id)
+    base = git(repo, "rev-parse", "HEAD")
+    with monkeypatch.context() as fault:
+
+        def interrupt(*args: Any, **kwargs: Any) -> None:
+            raise InterruptedError
+
+        fault.setattr(guards, "_finish_guard_step", interrupt)
+        with pytest.raises(InterruptedError):
+            record_guard(env, repo, task_id)
+    tree = integration_path(env, store)
+    tip = git(tree, "rev-parse", "HEAD")
+    if interloper:
+        (tree / "unrelated.txt").write_text("preserve me")
+        git(tree, "add", "unrelated.txt")
+        amend = ["--amend"] if interloper == "amended" else []
+        git(tree, "commit", *amend, "-m", f"pitwall: record guard {task_id}")
+        with pytest.raises(GuardsError):
+            record_guard(env, repo, task_id)
+        assert (tree / "unrelated.txt").read_text() == "preserve me"
+    else:
+        record_guard(env, repo, task_id)
+        assert git(tree, "rev-parse", "HEAD") == tip
+
+    outcome = land(
+        env,
+        repo,
+        queue_id=queue_id(store),
+        base_branch=BASE_BRANCH,
+        config=parse_gate_config(store.config()["gates"]),
+        store=EvidenceStore(store.directory),
+        log=GateRunLog(store.directory),
+    )
+    assert outcome.status == ("refused" if interloper else "landed")
+    assert git(repo, "rev-parse", "HEAD") == (base if interloper else tip)
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_retire_refuses_unrelated_work(tmp_path: Path, staged: bool) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    store, task_id = make_queue(env, repo)
+    write_report(store, task_id)
+    record_guard(env, repo, task_id)
+    tree = integration_path(env, store)
+    tip = git(tree, "rev-parse", "HEAD")
+    registry = (tree / REGISTRY).read_bytes()
+    (tree / "unrelated.txt").write_text("preserve me")
+    if staged:
+        git(tree, "add", "unrelated.txt")
+    before = git(tree, "status", "--porcelain")
+    with pytest.raises(GuardsError):
+        retire_guard(env, repo, f"guard-{task_id}")
+    assert git(tree, "status", "--porcelain") == before
+    assert git(tree, "rev-parse", "HEAD") == tip
+    assert (tree / "unrelated.txt").read_text() == "preserve me"
+    assert (tree / REGISTRY).read_bytes() == registry

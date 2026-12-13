@@ -114,18 +114,29 @@ def json_lines(raw: bytes) -> list[dict[str, Any]]:
             continue
         try:
             value = json.loads(line)
-        except json.JSONDecodeError, UnicodeDecodeError:
+        except ValueError, RecursionError:
             continue
         if isinstance(value, dict):
             values.append(value)
     return values
 
 
+def without_warnings(raw: bytes) -> bytes:
+    """Skip only a leading block of explicit CLI warnings before the response."""
+    raw = raw.removeprefix(b"\xef\xbb\xbf").lstrip()
+    offset = 0
+    while raw[offset : offset + 8].lower() == b"warning:":
+        offset = raw.find(b"\n", offset) + 1
+        if not offset:
+            return b""
+    return raw[offset:].lstrip()
+
+
 def json_document(raw: bytes) -> Any | None:
     """Parse a whole-buffer JSON document, returning None for invalid JSON."""
     try:
-        return json.loads(raw)
-    except json.JSONDecodeError, UnicodeDecodeError:
+        return json.loads(without_warnings(raw))
+    except ValueError, RecursionError:
         return None
 
 

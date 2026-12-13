@@ -381,6 +381,10 @@ jobs:
       - name: Install frozen dependencies
         run: uv sync --frozen --extra dev
 
+      - name: Check offline Agent Routing wheel and source installs
+        timeout-minutes: 5
+        run: .venv/bin/python scripts/release/smoke_agent_install.py
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.22.1"
@@ -502,6 +506,10 @@ jobs:
 
       - name: Install frozen dependencies
         run: uv sync --frozen --extra dev
+
+      - name: Check offline Agent Routing wheel and source installs
+        timeout-minutes: 5
+        run: .venv/bin/python scripts/release/smoke_agent_install.py
 
       - name: Run the portable agent runtime and source-install coverage
         env:

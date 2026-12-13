@@ -365,6 +365,56 @@ class DeliverySchedulerTests(SchedulerFixture):
         self.assertNotIn("mergeState", record)
         self.assertNotIn("baseSha", state)
 
+    def test_merged_resume_rechecks_stale_executor_artifacts(self) -> None:
+        runner = DeliveryRunner(self.env, self.repo)
+        state = self.execute(self.workflow({"a": delivery_task()}, green_gates()), runner)
+        self.assertEqual("merged", state["tasks"]["a"]["state"], state)
+        resumed = resume_workflow(
+            state["workflowId"],
+            repo_root=self.repo,
+            env=self.env,
+            registry=self.registry,
+            runner=runner,
+        )
+        self.assertEqual("merged", resumed["tasks"]["a"]["state"], resumed)
+        path = Path(state["tasks"]["a"]["attempts"][-1]["resultPath"])
+        value = json.loads(path.read_bytes())
+        value["workspace"]["path"] = "/wrong"
+        atomic_write_json(path, value)
+        with self.assertRaisesRegex(scheduler_module.WorkflowRunError, "delivery evidence"):
+            resume_workflow(
+                state["workflowId"],
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+        self.assertEqual(1, len(runner.calls))
+
+    def test_gate_generated_files_never_become_a_delivery_on_resume(self) -> None:
+        runner = DeliveryRunner(self.env, self.repo)
+        state = self.execute(
+            self.workflow(
+                {"a": delivery_task(max_fix_rounds=1)},
+                gate_script("from pathlib import Path;Path('draft').write_text('keep')"),
+            ),
+            runner,
+        )
+        self.assertEqual("verification_failed", state["tasks"]["a"]["state"], state)
+        worktree = runner.calls[0]["worktree"]
+        sha = git(worktree, "rev-parse", "HEAD").stdout
+        resumed = resume_workflow(
+            state["workflowId"],
+            repo_root=self.repo,
+            env=self.env,
+            registry=self.registry,
+            runner=runner,
+        )
+        self.assertNotEqual("succeeded", resumed["status"])
+        self.assertEqual(sha, git(worktree, "rev-parse", "HEAD").stdout)
+        self.assertEqual("keep", (worktree / "draft").read_text())
+        self.assertEqual(1, len(runner.calls))
+
     def test_resume_after_scheduler_death_between_gate_and_merge_does_not_merge_twice(
         self,
     ) -> None:

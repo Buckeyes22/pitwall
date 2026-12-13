@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from pitwall.agents import scheduler
 from pitwall.agents.harnesses import get_adapter
 from pitwall.agents.profiles import save_profiles, validate_profiles
 from pitwall.agents.registry import (
@@ -302,7 +303,7 @@ class ContextRetryVerificationTests(SchedulerFixture):
             self.env,
             self.repo,
             {
-                "flaky": [("timed_out", 124, False), ("succeeded", 0, False)],
+                "flaky": [("preflight_failed", 127, True), ("succeeded", 0, False)],
                 "usage": [("failed", 64, True)],
             },
         )
@@ -356,10 +357,130 @@ class ContextRetryVerificationTests(SchedulerFixture):
 
 
 class ResumeAndStorageTests(SchedulerFixture):
-    def test_resume_skips_completed_task_and_retries_incomplete_task(self) -> None:
-        first_runner = FakeRunner(self.env, self.repo, {"b": [("failed", 1, False)]})
+    def test_old_policy_needs_reconciliation_without_replay(self):
+        from pitwall.agents.workflow import workflow_digest
+
+        runner = FakeRunner(self.env, self.repo)
+        state = self.execute(self.workflow({"done": task()}), runner)
+        path = next(self.root.rglob("workflow.json"))
+        doc = json.loads(path.read_text())
+        del doc["acceptancePolicy"]
+        path.write_text(json.dumps(doc))
+        state["workflowDigest"] = workflow_digest(doc)
+        path.with_name("state.json").write_text(json.dumps(state))
+        with self.assertRaisesRegex(WorkflowRunError, "reconcile"):
+            resume_workflow(
+                state["workflowId"],
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+        self.assertEqual(1, len(runner.calls))
+
+    def test_resume_preserves_failed_shared_read(self) -> None:
+        runner = FakeRunner(self.env, self.repo, {"a": [("failed", 1, False)]})
         first = self.execute(
-            self.workflow({"a": task(), "b": task()}, {"failurePolicy": "continue"}), first_runner
+            self.workflow(
+                {"a": task(retry={"maxAttempts": 2, "on": ["timeout"], "backoffSeconds": 0})}
+            ),
+            runner,
+        )
+        marker = self.repo / "marker"
+        marker.write_text("retained")
+        with self.assertRaisesRegex(WorkflowRunError, "reconciliation"):
+            resume_workflow(
+                first["workflowId"],
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+        self.assertEqual(1, len(runner.calls))
+        self.assertEqual("retained", marker.read_text())
+
+    def test_stale_resume_cannot_repeat_or_overwrite_a_completed_retry(self) -> None:
+        runner = FakeRunner(
+            self.env, self.repo, {"a": [("preflight_failed", 1, False), ("succeeded", 0, False)]}
+        )
+        first = self.execute(
+            self.workflow(
+                {"a": task(retry={"maxAttempts": 2, "on": ["timeout"], "backoffSeconds": 0})}
+            ),
+            runner,
+        )
+        workflow_id = first["workflowId"]
+        self.assertEqual(1, len(runner.calls))
+
+        def resume():
+            return resume_workflow(
+                workflow_id,
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+
+        # Suspend A precisely after its state read. Let B complete the retry
+        # before returning the old snapshot to A, without timing or sleeps.
+        load = scheduler._load_json
+        winner = None
+
+        def interleave(path):
+            nonlocal winner
+            snapshot = load(path)
+            if path.name == "state.json" and winner is None:
+                with mock.patch.object(scheduler, "_load_json", load):
+                    winner = resume()
+            return snapshot
+
+        with (
+            mock.patch.object(scheduler, "_load_json", interleave),
+            self.assertRaisesRegex(WorkflowRunError, "changed"),
+        ):
+            resume()
+        self.assertEqual([1, 2], [call["attempt"] for call in runner.calls])
+        self.assertEqual(winner, show_workflow(self.env, workflow_id))
+        recovered = resume()
+        self.assertEqual("succeeded", recovered["status"])
+        self.assertEqual(
+            [call["dispatch"] for call in runner.calls],
+            [a["dispatchId"] for a in recovered["tasks"]["a"]["attempts"]],
+        )
+        self.assertEqual(2, len(runner.calls))
+
+    def test_resume_losing_runner_lease_never_publishes_a_reset(self) -> None:
+        runner = FakeRunner(self.env, self.repo)
+        completed = self.execute(self.workflow({"a": task()}), runner)
+        workflow_id = completed["workflowId"]
+        directory = state_root(self.env) / "workflows" / workflow_id
+        # Another scheduler acquires the lease after the advisory probe.
+        with (
+            mock.patch.object(scheduler, "_runner_active", return_value=False),
+            scheduler._WorkflowFileLock(directory, "runner.lock"),
+            self.assertRaisesRegex(WorkflowRunError, "active scheduler"),
+        ):
+            resume_workflow(
+                workflow_id,
+                repo_root=self.repo,
+                env=self.env,
+                registry=self.registry,
+                runner=runner,
+            )
+        self.assertEqual(completed, show_workflow(self.env, workflow_id))
+        self.assertEqual(1, len(runner.calls))
+
+    def test_resume_skips_completed_task_and_retries_incomplete_task(self) -> None:
+        first_runner = FakeRunner(self.env, self.repo, {"b": [("preflight_failed", 1, False)]})
+        first = self.execute(
+            self.workflow(
+                {
+                    "a": task(),
+                    "b": task(retry={"maxAttempts": 2, "on": ["timeout"], "backoffSeconds": 0}),
+                },
+                {"failurePolicy": "continue"},
+            ),
+            first_runner,
         )
         second_runner = FakeRunner(self.env, self.repo)
         resumed = resume_workflow(
@@ -763,3 +884,19 @@ class ProductionRunnerTests(ProductionEnvMixin, SchedulerFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_uncertain_launch_is_not_retryable(tmp_path):
+    from pitwall.agents.scheduler import _should_retry
+
+    policy = {"retry": {"maxAttempts": 2, "on": ["timeout", "transport-error"]}}
+    for status in ("failed", "timed_out"):
+        result = tmp_path / "result.json"
+        outcome = AttemptOutcome("abc", status, 124, result_path=str(result), transport_error=True)
+        assert not _should_retry(policy, outcome, 1)
+        result.write_text('{"status":"failed","dispatchId":"abc","workspace":{"mode":"shared"}}')
+        assert not _should_retry(policy, outcome, 1)
+        result.unlink()
+    assert _should_retry(
+        policy, AttemptOutcome("abc", "failed", 127, transport_error=True, not_started=True), 1
+    )

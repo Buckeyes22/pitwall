@@ -178,3 +178,76 @@ related checks; `fix` is the suggested remedy. Where the check prints a `next:` 
 | `spend.burn_rate` | spend | Registry mode only. Whether spend to date and its forecast stay under budget. | Reduce spend, or raise the budget. |
 | `api.health` | services | Registry mode only. Whether the Pitwall API answers `/v1/health`. | Run `uv run pitwall-api`. |
 | `canary.dry_run` | canary | Registry mode only, and only with `--canary <capability>`. Whether a dry-run inference against that embedding capability succeeded. | Confirm the capability name is enabled and the API is healthy. |
+
+## Upgrade an existing router offline
+
+Stop dispatches and exit the plugin hosts. Keep both installations available.
+This flow requires the working `$HOME/.local/bin/pitwall` symlink first on
+PATH, a prior install manifest, and a separate environment containing the
+staged, stamped release wheel. Verify the wheel against its release SHA-256
+before staging. Use the absolute path of the staged executable for every step.
+Do not activate its environment or override imports with `PYTHONPATH`.
+
+With `CANDIDATE` set to that absolute path, inspect both builds and the
+proposed changes. Neither command updates the installation.
+
+```bash
+"$CANDIDATE" agents doctor --installation-only --json
+"$CANDIDATE" agents install --preview
+```
+
+Check `build.pathBuild`, `build.shimTarget`, the three plugin inventories,
+`shims`, `pendingWorkflows`, `changes` and `blockers`. A group-aware candidate
+can repair a known older PATH parser. Keep a private copy of your profiles
+without the groups table for use with that older parser after rollback.
+The preview validates the candidate's installed RECORD hashes and profiles.
+A missing managed plugin file can be restored. Unknown local changes,
+duplicate Pitwall caches, broken launcher links and unfinished workflows block
+the switch. An older standalone plugin can appear alongside Pitwall. Doctor
+warns about the duplicate, but the upgrade leaves the legacy cache untouched.
+
+The upgrade checks each managed channel against its expected settings, including
+Claude's `mcpServers.pitwall-channel`. It replaces only the single old command
+path and verifies the updated entry. Unrelated settings, comments and line
+endings remain intact. A changed channel or ambiguous executable path blocks
+the switch. The upgrade never invokes a host CLI.
+
+Review `preservedHooks` before applying. Codex steering timeouts may be longer
+than the packaged defaults, up to 75 seconds for the outer hook and 60 seconds
+for its subprocess, with a margin of at least five seconds. The upgrade
+preserves these overrides only if the rest of the steering logic matches.
+The preserved files remain user-owned, including during uninstall.
+
+For MiniMax Code 0.6.12 explicitly select
+`minimax/MiniMax-M3.1-Flash-Preview` in profiles and direct calls, or upgrade
+the client separately to 0.6.13 or later for Flash. If npm metadata is
+unavailable, confirm the version separately. See [MiniMax Code](mcode.md).
+
+Set `PIN` to the successful preview's `sha256`, a digest of the candidate
+and plan. It differs from the wheel archive hash. Keep it for recovery.
+
+```bash
+"$CANDIDATE" agents install --upgrade "$PIN"
+pitwall agents doctor --installation-only --json
+```
+
+The upgrade checks the pin again, saves the previous contents and modes of
+only affected files under the routing state root in `upgrades/<pin>.json`
+(mode 0600), and replaces each file atomically before switching the symlink
+last. A failed write triggers restoration. This is a sequence of atomic
+replacements, so keep other writers stopped. The backup can contain private
+channel configuration. Keep it private. Restart the hosts only after checking
+the CLI, shim target and cached skills.
+
+For rollback or recovery after interruption, stop the hosts and use the
+same candidate and pin. If the old parser lacks group support, first set
+`PITWALL_AGENTS_PROFILES` to the absolute path of the plain copy.
+
+```bash
+"$CANDIDATE" agents install --rollback "$PIN"
+pitwall agents doctor --installation-only --json
+```
+
+Rollback refuses to overwrite later edits or switch readers with pending
+workflows. Keep the candidate to inspect v2 outcomes. Profiles, run evidence
+and provider packages are never rewritten by this flow.

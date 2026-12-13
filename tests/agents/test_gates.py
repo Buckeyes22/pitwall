@@ -726,3 +726,17 @@ def test_path_counts_recorded_and_old_rows_read_as_empty(tmp_path: Path) -> None
 
     assert len(found) == 1
     assert found[0].area is None
+
+
+@pytest.mark.parametrize("name", ["file.txt", "unexpected.out"])
+def test_successful_gate_leaving_edits_is_red(tmp_path: Path, name: str) -> None:
+    repo = make_repo(tmp_path / "repo")
+    config = config_of(
+        py("from pathlib import Path; Path(" + repr(name) + ").write_text('gate edit')")
+    )
+    result, store, _ = run(tmp_path, config)
+    assert result.entry.commands[0]["exitCode"] == 0
+    assert not result.green and not result.entry.clean
+    assert not result.entry.approves(config, TASK_ID, DISPATCH_ID)
+    assert (repo / name).read_text() == "gate edit"
+    assert store.latest(result.entry.sha, "quick") == result.entry

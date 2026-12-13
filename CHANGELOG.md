@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0a2] - 2026-12-13
+
+### Agent Routing reliability
+
+- Check response content, completion, reported identity and independent verification
+  before handing off answers or changes. Preserve legacy run inspection.
+- Restrict replay and cooldowns to supported evidence. Record one selected group
+  answer, retain stopped work and repair missing ledger entries without redispatch.
+- Bind gate reuse to delivery evidence. Preview a versioned installation and
+  restore affected files with the recorded rollback snapshot.
+
 ### Added
 
 - Queue configuration can now be shared through a committed `.pitwall/queue.json`:

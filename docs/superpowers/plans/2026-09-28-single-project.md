@@ -1005,7 +1005,7 @@ findings, except the audit constraint row (intended behaviour) and doc drift (Ta
 - The steer-gate hook fails closed (decision 5). When the gate cannot be evaluated (CLI missing,
   timeout, or error), the hook blocks the tool call. Its block message states:
   - the cause;
-  - that recovery must not go through a tool call: type `! uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl` at the prompt, or
+  - that recovery must not go through a tool call: type `! uv tool install --python 3.14.7 https://github.com/Buckeyes22/pitwall/releases/download/${TAG}/pitwall-${VERSION}-py3-none-any.whl` at the prompt, or
     disable the plugin with `/plugin`;
   - how to check the install with `pitwall doctor`.
 - `pitwall agents uninstall` removes the hook registrations first, before any other file, so an

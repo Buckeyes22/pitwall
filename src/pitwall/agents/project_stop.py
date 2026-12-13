@@ -148,7 +148,9 @@ def _project_stop_locked(
         # Fence resume before publishing controller intent, all under the shared
         # admission lock. A crash cannot leave a durable stop with resume allowed.
         record["terminal_observation"] = (
-            run.get("state") in TERMINAL_STATES or run.get("state") == "paused"
+            run.get("state") in TERMINAL_STATES
+            or run.get("state") == "paused"
+            or (run_dir / "control.json").exists()
         )
         atomic_write_json(
             run_dir / "project-stop.json",
@@ -299,7 +301,11 @@ def _observe(
                 "stop_state": "unknown",
                 "reason": "recorded process identity changed",
             }
-        if run.get("state") in TERMINAL_STATES or run.get("state") == "paused":
+        if (
+            run.get("state") in TERMINAL_STATES
+            or run.get("state") == "paused"
+            or (run_dir / "control.json").exists()
+        ):
             cleanup = read(run_dir / "cleanup.json")
             harness = record.get("process_identity")
             supervisor = record.get("supervisor")

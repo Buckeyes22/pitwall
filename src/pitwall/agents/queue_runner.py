@@ -25,12 +25,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import rests
+from . import replay, rests
 from .broker import PitwallError
 from .decisions import park, record_inspection_guard
 from .errors import ProfileConfigError, UsageError
 from .evidence import GateRunLog
 from .gates import NoGatesConfigured
+from .group_result import publish_queue_group, selected_artifact
 from .landing import BaseHealth, upstream_position
 from .merge import ensure_integration, integration_branch_name
 from .profiles import ProfilesError, load_profiles
@@ -516,6 +517,9 @@ def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
         "merge": bool(record.get("merge", False)),
         "maxFixRounds": record.get("maxFixRounds", _DEFAULT_MAX_FIX_ROUNDS),
     }
+    for key in ("expect", "strictIdentity", "requireVerification"):
+        if key in record:
+            definition[key] = record[key]
     if record.get("fixRoute") is not None:
         definition["fixRoute"] = record["fixRoute"]
     if record.get("askSupport"):
@@ -1076,7 +1080,10 @@ def _route_failover_available(
     except ProfilesError:
         return False
     members = _group_members(name, routes)
-    if not members:
+    if not members or len(record.get("attempts", [])) >= len(members):
+        return False
+    latest = _last_attempt(record)
+    if not replay.can_retry(latest.get("resultPath"), latest.get("dispatchId", "")):
         return False
     subject = _failure_rest_subject(failure)
     exclude = frozenset({subject}) if subject is not None else frozenset()
@@ -1424,6 +1431,27 @@ def run_queue(
                         _fail_over(store, task_id, record)
                         controller.refresh()
                         continue
+                    summary = None
+                    if _group_route_name(record):
+                        try:
+                            summary = publish_queue_group(env, record, task_state)
+                            if (
+                                isinstance(selected_runner, _ProductionRunner)
+                                and task_state in ("succeeded", "verified")
+                                and record.get("acceptance", {}).get("expect") == "answer"
+                                and (
+                                    summary is None
+                                    or selected_artifact(summary)
+                                    != state_root(env)
+                                    / "runs"
+                                    / _last_attempt(record)["dispatchId"]
+                                    / "stdout.log"
+                                )
+                            ):
+                                raise WorkflowRunError("missing authoritative group answer")
+                        except (OSError, ValueError, WorkflowRunError) as exc:
+                            failure = exc
+                            task_state = "failed"
                     if reason is not None:
                         detail = _park_detail(
                             reason,
@@ -1459,10 +1487,13 @@ def run_queue(
                         state: dict[str, Any],
                         task_id: str = task_id,
                         task_state: str = task_state,
+                        summary: Path | None = summary,
                         verification_path: str | None = verification_path,
                     ) -> None:
                         record = state["tasks"][task_id]
                         record["state"] = task_state
+                        if summary is not None:
+                            record["groupResultPath"] = str(summary)
                         record["verificationPath"] = verification_path
                         record["finishedAt"] = utc_now()
                         if task_state in _FAILURE_STATES or task_state == "cancelled":

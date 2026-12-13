@@ -27,7 +27,7 @@ The distribution includes five components:
 | Component | Interface | Responsibilities |
 | --- | --- | --- |
 | **Broker** | REST API, CLI, Textual console, broker MCP | Capability-based inference, embeddings, and compute; cost admission, provider routing and fallbacks, pod leases, audit records, and an emergency kill switch. |
-| **Agent Routing** | `pitwall agents` | Dispatch individual prompts or dependency-ordered workflows to 14 agent harnesses; manage profiles, isolated worktrees, and run records. |
+| **Agent Routing** | `pitwall agents` | Dispatch individual prompts or dependency-ordered workflows to 15 agent harnesses. Manage profiles, isolated worktrees, and run records. |
 | **MCP servers** | `pitwall mcp serve broker` and `pitwall mcp serve channel` | Expose 81 broker tools and a separate orchestrator channel for subagent questions, answers, and steering. Both servers use local stdio. |
 | **Pi workbench** | `pitwall workbench` | Launch the pinned Pi coding agent with configured profiles and isolated state. |
 | **Free-tier gateway** | `pitwall gateway` | Provide a quota-aware catalog and loopback sidecar for free model pools configured with the operator's credentials. |
@@ -87,9 +87,11 @@ Its shim and hook entry points do not load the broker's web, database, or queue 
 The HTTP connection shown above does not make a broker deployment a prerequisite for installing
 Agent Routing.
 
-There are **15 dispatch harnesses** and **14 channel registrations**. Channel support includes
+There are **15 dispatch harnesses** and **14 supported channel registrations**. Channel support includes
 the dispatch harnesses other than Pi and dsh, which have no MCP client, plus GitHub Copilot CLI.
-The channel connection in the diagram applies only to supported MCP clients.
+Registration, a successful handshake and a demonstrated exchange are separate checks.
+See [host enforcement](docs/agents/host-enforcement.md) and
+[dispatch decisions](docs/agents/dispatch-decisions.md) before relying on a result.
 
 | Term | Meaning |
 | --- | --- |
@@ -132,11 +134,15 @@ See [Agent Routing](docs/agents/routing-readme.md),
 
 ### Install Pitwall
 
-Install the release wheel with [`uv`](https://docs.astral.sh/uv/) 0.13.15 or newer to add
+The routing changes on main target 0.3.0a2. Until that wheel is published,
+use the source instructions below with branch `main`. The v0.3.0a1 tag
+provides the previous release.
+
+After publication, install the release wheel with [`uv`](https://docs.astral.sh/uv/) 0.13.15 or newer to add
 `pitwall` and the service commands to your `PATH`:
 
 ```bash
-uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a1/pitwall-0.3.0a1-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a2/pitwall-0.3.0a2-py3-none-any.whl
 ```
 
 If uv warns that `~/.local/bin` is not on your `PATH`, run `uv tool update-shell` and restart

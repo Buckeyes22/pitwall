@@ -3,7 +3,7 @@
 The workflow document gains optional ``gates``, ``merge``, ``fixRoute`` and
 ``maxFixRounds`` per task, and ``gates``/``maxFixRounds`` under ``defaults``.
 A document that uses none of them must normalize and digest exactly as it did
-before the additions.
+before the additions, apart from the explicit acceptance policy.
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ from tests.agents.test_workflow import minimal_task, validate
 # gate/merge keys existed. It must not change for documents without them.
 LEGACY_DIGEST = "c99cf7a0836047d4be7d9944f71bd3902c40dd20bde2de0569fc6e21618eb648"
 
+POLICY_V2_DIGEST = "63e01eec3cd878316dfd63fae4a2d63d0eeb54dac367a881b8e96b59748e7a13"
+
 GATES_DEFAULTS = {"gates": {"quick": [["pytest", "-q"]]}}
 
 
@@ -41,7 +43,10 @@ def test_documents_without_new_keys_normalize_and_digest_as_before():
     with tempfile.TemporaryDirectory() as td:
         normalized, _warnings = validate(legacy_document(), tmp_path=Path(td))
 
-    assert workflow_digest(normalized) == LEGACY_DIGEST
+    assert normalized["acceptancePolicy"] == 2
+    legacy = {k: v for k, v in normalized.items() if k != "acceptancePolicy"}
+    assert workflow_digest(legacy) == LEGACY_DIGEST
+    assert workflow_digest(normalized) == POLICY_V2_DIGEST
     recomputed = hashlib.sha256(
         json.dumps(
             normalized,
@@ -50,7 +55,7 @@ def test_documents_without_new_keys_normalize_and_digest_as_before():
             ensure_ascii=False,
         ).encode("utf-8")
     ).hexdigest()
-    assert recomputed == LEGACY_DIGEST
+    assert recomputed == POLICY_V2_DIGEST
 
 
 def test_gates_must_be_argv_arrays():

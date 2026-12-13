@@ -16,10 +16,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from . import ledger_repair, replay
+
 if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
 
-import contextlib
 
 from pitwall.providers.model_studio import catalog as model_studio
 from pitwall.security.redaction import secret_findings
@@ -51,16 +52,24 @@ from .mailbox import DEFAULT_MAX_ASKS, MAX_DEADLINE_S, derive_deadline_s
 from .pids import process_identity
 from .process import ProcessResult, run_process
 from .profiles import resolved_endpoint
-from .result import validate_group, validate_result
+from .result import (
+    EVIDENCE_FILE,
+    POLICY_VERSION,
+    response_issue,
+    result_digest,
+    validate_evidence,
+    validate_group,
+    validate_result,
+)
 from .run_store import (
     FILE_MODE,
     MANAGED_LAUNCH_ENV,
     OWNED_CLEANUP_ENV,
     TERMINAL_STATES,
     RunStore,
-    append_jsonl,
     find_run,
     ledger_path,
+    locked,
     state_root,
     utc_now,
 )
@@ -138,6 +147,7 @@ def _ledger_record(
     harness: str,
     model: str,
     event: str,
+    hold: bool = False,
     exit_code: int | None = None,
     wall_seconds: int | None = None,
     outcome: str | None = None,
@@ -193,11 +203,7 @@ def _ledger_record(
         record["outcome"] = outcome
     if supervisor_timeout is not None:
         record["supervisor_timeout"] = supervisor_timeout
-    with contextlib.suppress(OSError):
-        append_jsonl(_ledger_path(env), record)
-    # Returned even when the append fails: the receipt describes the transport,
-    # not the ledger write.
-    return record
+    return record if hold else ledger_repair.publish(env, record)
 
 
 def _receipts_enabled(env: Mapping[str, str]) -> bool:
@@ -246,6 +252,8 @@ class RoutingOptions:
     adopt: str | None = None
     ask_support: bool | None = None
     max_asks: int | None = None
+    expected: str | None = None
+    strict_identity: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -295,12 +303,17 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             options.ask_support = True
             index += 1
             continue
+        if argument == "--routing-strict-identity":
+            options.strict_identity = True
+            index += 1
+            continue
         if argument == "--routing-no-ask-support":
             options.ask_support = False
             index += 1
             continue
         matched = False
         for flag, field, choices in (
+            ("--routing-expect", "expected", {"answer", "change", "no-change", "transport"}),
             ("--routing-workspace", "workspace", {"shared", "isolated", "auto"}),
             ("--routing-task-mode", "task_mode", {"read", "write"}),
             ("--routing-base", "base", None),
@@ -402,7 +415,6 @@ class Lifecycle:
         attempt is recorded in ``run.json`` and the state moves
         ``paused -> preflighting``. Anything but a paused run is a caller bug.
         """
-        from .project_control import locked
 
         # A project stop publishes project-stop.json under this same lock, so a crash can
         # never leave a durable stop with resume still allowed. Leaving "paused" happens under
@@ -927,6 +939,7 @@ def _dispatch_legacy(
     run.launch_child()
     run.render_output()
     run.apply_soft_denial()
+    run.check_response()
     return run.finish()
 
 
@@ -968,6 +981,7 @@ class _LegacyDispatch:
         self.ledger_started = False
         self.ledger_started_monotonic = time.monotonic()
         self.worktree_metadata: Any = None
+        self.replay_snapshot: str | None = None
         self.workspace_result: dict[str, Any] = {}
         self._terminal_record: dict[str, Any] | None = None
         # The subject this dispatch's account rests on, computed once by check_rest.
@@ -1388,6 +1402,16 @@ class _LegacyDispatch:
                     "baseSha": self.worktree_metadata.baseSha,
                     "finalSha": self.worktree_metadata.baseSha,
                 }
+                base = env.get(replay.POLICY)
+                if (
+                    base
+                    and base == self.worktree_metadata.baseSha
+                    and routing.base == base
+                    and not routing.adopt
+                    and not self.resume_mode
+                    and self.request.source != "-"
+                ):
+                    self.replay_snapshot = replay.clean_snapshot(self.workspace_path, base)
             self.lifecycle.transition("workspace_ready")
             self.emitter.emit(
                 "dispatch.workspace_ready",
@@ -1481,7 +1505,9 @@ class _LegacyDispatch:
                     terminal_stdout_fd=None if managed or json_mode else 1,
                     terminal_stderr_fd=None if managed else 2,
                     on_start=self.lifecycle.record_harness,
-                    capture_cleanup=_owned_cleanup(env, store),
+                    capture_cleanup=_owned_cleanup(env, store)
+                    or self.replay_snapshot is not None
+                    or (store.path / "channel.json").exists(),
                 )
         except OSError as exc:
             print(f"{self.harness_id}-shim: cannot execute {self.binary}: {exc}", file=sys.stderr)
@@ -1490,6 +1516,7 @@ class _LegacyDispatch:
             self.process_result = ProcessResult(127, None, False, False, 0, 0, 0)
 
     def render_output(self) -> None:
+        self.child_exit = self.process_result.exit_code
         self.usage: TokenUsage | None = None
         self.usage_error: str | None = None
         mode = self.adapter.output_mode
@@ -1551,6 +1578,14 @@ class _LegacyDispatch:
         if (
             soft_denial is None
             and self.adapter.empty_stdout_is_failure
+            and (
+                not hasattr(self, "routing")
+                or (
+                    self.routing.expected
+                    or ("change" if self.routing.task_mode == "write" else "answer")
+                )
+                == "answer"
+            )
             and _stdout_is_blank(result.stdout_bytes, output_tails[1])
         ):
             soft_denial = "exited 0 without writing anything to stdout; recording exit 77"
@@ -1558,6 +1593,54 @@ class _LegacyDispatch:
             print(f"{self.harness_id}-shim: {soft_denial}", file=sys.stderr)
             self.soft_denial_reason = soft_denial
             self.process_result = replace(result, exit_code=EX_NOPERM)
+
+    def check_response(self) -> None:
+        from .response import inspect_response
+
+        self.expected = self.routing.expected or (
+            "change" if self.routing.task_mode == "write" else "answer"
+        )
+        self.answer_digest: str | None = None
+        try:
+            answer = self.store.artifact("stdout.log").read_bytes()
+            raw = (
+                self.store.artifact("harness-output.jsonl").read_bytes()
+                if self.adapter.output_mode == "json"
+                else answer
+            )
+            self.response, self.reported_model, self.identity = inspect_response(
+                self.harness_id,
+                raw,
+                answer,
+                self.request.model,
+                usage_report=self.store.artifact("harness-usage.json").read_bytes()
+                if self.adapter.output_mode == "usage-file"
+                and self.store.artifact("harness-usage.json").is_file()
+                else None,
+            )
+        except ValueError, OSError:
+            answer = b""
+            self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
+        if self.response == "valid" and answer.strip():
+            self.answer_digest = hashlib.sha256(answer).hexdigest()
+        if self.identity == "mismatch":
+            print(
+                f"{self.harness_id}-shim: reported model differs from requested target",
+                file=sys.stderr,
+            )
+        if self.process_result.exit_code != 0:
+            return
+        reason = response_issue(
+            self.response,
+            self.expected,
+            self.answer_digest is not None,
+            self.identity,
+            self.routing.strict_identity,
+        )
+        if reason:
+            print(f"{self.harness_id}-shim: {reason}, recording exit 77", file=sys.stderr)
+            self.soft_denial_reason = reason
+            self.process_result = replace(self.process_result, exit_code=EX_NOPERM)
 
     def _classify(self) -> tuple[str, str, str]:
         result = self.process_result
@@ -1633,7 +1716,49 @@ class _LegacyDispatch:
             if byte_count:
                 self.emitter.emit("dispatch.output", {"channel": channel, "bytes": byte_count})
         state, outcome, terminal_event = self._classify()
-        pause_reason = self._pause_reason(state)
+        with locked(store.path / "stop-resume-admission"):
+            box = store.mailbox_if_present()
+            stops = (
+                [r["steer_id"] for r in box.steers() if r["kind"] == "stop"]
+                if box is not None
+                else []
+            )
+            stopped = bool(stops) or store.artifact("project-stop.json").exists()
+            pause_reason = None if stopped else self._pause_reason(state)
+            if not pause_reason:
+                cleanup = result.cleanup or {}
+                confirmed = (
+                    all(
+                        cleanup.get(k) is True
+                        for k in ("identity_bound_cleanup", "group_absent", "leader_reaped")
+                    )
+                    and cleanup.get("known_escaped_descendants") is False
+                )
+                acked = {a["steer_id"] for a in box.acks()} if stops and box is not None else set()
+                self.control = (
+                    "stopped"
+                    if stopped
+                    else {"cancelled": "cancelled", "timed_out": "timed-out"}.get(
+                        state, "completed"
+                    )
+                )
+                store.write_json(
+                    "control.json",
+                    {
+                        "schemaVersion": 1,
+                        "dispatchId": self.dispatch_id,
+                        "attempt": self.context.attempt,
+                        "requested": stopped,
+                        "delivered": stops,
+                        "acknowledged": [k for k in stops if k in acked],
+                        "childExit": self.child_exit,
+                        "control": self.control,
+                        "cleanupConfirmed": confirmed,
+                    },
+                )
+                if stopped:
+                    self.process_result = result = replace(result, exit_code=self.child_exit or 130)
+                    state, outcome, terminal_event = "cancelled", "cancelled", "dispatch.cancelled"
         if pause_reason is not None:
             return _finish_paused(
                 env=env,
@@ -1653,17 +1778,40 @@ class _LegacyDispatch:
                 workspace_result=self.workspace_result,
                 reason=pause_reason,
             )
+        code = result.exit_code
         try:
             self._write_terminal(state, outcome, terminal_event, wall_seconds)
-        except (OSError, RuntimeError, TypeError, ValueError) as exc:
-            print(f"{self.harness_id}-shim: cannot finalize run metadata: {exc}", file=sys.stderr)
+        except OSError, RuntimeError, TypeError, ValueError:
+            print(
+                f"{self.harness_id}-shim: cannot finalize run metadata, reconcile before retry",
+                file=sys.stderr,
+            )
+            if (
+                not self.store.artifact("result.json").is_file()
+                or not self.store.artifact(EVIDENCE_FILE).is_file()
+            ):
+                code = code or 74
+                if self._terminal_record is not None:
+                    self._terminal_record = {
+                        **self._terminal_record,
+                        "childExit": self.child_exit,
+                        "exit": code,
+                        "outcome": "error",
+                        "resultSaved": self.store.artifact("result.json").is_file(),
+                    }
         finally:
             _emit_sentinel(
-                result.exit_code,
-                leading_newline=True,
-                receipt=self._terminal_record if self.receipts else None,
+                code, leading_newline=True, receipt=self._terminal_record if self.receipts else None
             )
-        return result.exit_code
+            if store.artifact(EVIDENCE_FILE).is_file():
+                from .result import completion
+
+                try:
+                    store.write_json("completion.json", completion(store.path, code))
+                except OSError:
+                    print("cannot confirm wrapper completion, reconcile this run", file=sys.stderr)
+                    code = code or 74
+        return code
 
     def _failure_member(self, state: str) -> dict[str, Any] | None:
         """Clear the subject's rest on success, or record this attempt's failure class."""
@@ -1674,7 +1822,9 @@ class _LegacyDispatch:
         now = datetime.now(UTC)
         try:
             if state == "succeeded":
-                rests.clear(env, subject)
+                rests.record_success(
+                    env, subject, started_at=datetime.fromisoformat(self.started_at)
+                )
                 return None
             failure = classify_run(self.store.path, now=now)
             rest = rests.record_failure(
@@ -1682,6 +1832,7 @@ class _LegacyDispatch:
                 subject,
                 failure,
                 now=now,
+                started_at=datetime.fromisoformat(self.started_at),
                 dispatch_id=self.dispatch_id,
                 harness=self.harness_id,
                 route=self.route.name if self.route is not None else None,
@@ -1698,7 +1849,7 @@ class _LegacyDispatch:
             "source": "output",
             "resetsAt": failure.resets_at.isoformat() if failure.resets_at is not None else None,
             "evidence": failure.evidence,
-            "failoverSafe": self._failover_safe(failure.kind),
+            "failoverSafe": failure.retryable and self._failover_safe(failure.kind),
             "rest": _rest_member(rest) if rest is not None else None,
         }
 
@@ -1720,8 +1871,8 @@ class _LegacyDispatch:
         """Whether another account can take this attempt over without losing any work."""
         if kind not in {"quota", "rate", "credit"}:
             return False
-        if self.routing.task_mode == "read":
-            return True
+        if self.replay_snapshot is None:
+            return False
         changeset = self.changeset
         return (
             self.workspace_result.get("mode") != "shared"
@@ -1749,12 +1900,15 @@ class _LegacyDispatch:
                 channel_fields = {}
             if abort_reason:
                 channel_fields["abortReason"] = abort_reason
+        elif self.control == "stopped":
+            ledger_outcome = "cancelled"
         else:
             ledger_outcome = (
                 "timeout" if result.exit_code == 124 else "ok" if result.exit_code == 0 else "error"
             )
         self._terminal_record = self._ledger(
             "finished",
+            hold=True,
             profile=self.profile,
             exit_code=result.exit_code,
             wall_seconds=wall_seconds,
@@ -1765,6 +1919,14 @@ class _LegacyDispatch:
             usage=self.usage,
             usage_error=self.usage_error,
         )
+        try:
+            store.write_json(
+                f"ledger-{self._terminal_record['attempt']}-finished.json", self._terminal_record
+            )
+            staged = True
+        except OSError:
+            staged = False
+            print("pitwall agents: ledger staging failed", file=sys.stderr)
         self.lifecycle.soft_denial_reason = self.soft_denial_reason
         self.lifecycle.transition(state)
         # The run is terminal from here on, so the delivery prompt goes even if a later step
@@ -1813,11 +1975,53 @@ class _LegacyDispatch:
                 group=self.group,
             )
             document["timeout"] = {"seconds": self.timeout_seconds, "expired": result.timed_out}
+            if (
+                self.replay_snapshot
+                and state != "succeeded"
+                and (
+                    not replay.safe_execution(
+                        self.replay_snapshot,
+                        self.workspace_path,
+                        env[replay.POLICY],
+                        result.cleanup,
+                    )
+                    or _read_prompt(self.request.source) != self.prompt
+                )
+            ):
+                self.replay_snapshot = None
             failure = self._failure_member(state)
             if failure is not None:
                 document["failure"] = failure
             validate_result(document)
             store.write_json("result.json", document)
+            self._terminal_record = ledger_repair.publish(env, self._terminal_record, staged=staged)
+            evidence = {
+                "schemaVersion": 2,
+                "policyVersion": POLICY_VERSION,
+                "dispatchId": self.dispatch_id,
+                "resultDigest": result_digest(document),
+                "answerDigest": self.answer_digest,
+                "childExit": self.child_exit,
+                "response": self.response,
+                "identity": self.identity,
+                "reportedModel": self.reported_model,
+                "strictIdentity": self.routing.strict_identity,
+                "expected": self.expected,
+                "control": self.control,
+                "persistence": self._terminal_record.get("persistence", "appended"),
+            }
+            validate_evidence(document, evidence)
+            store.write_json(EVIDENCE_FILE, evidence)
+            if self.replay_snapshot and state in {"failed", "timed_out"}:
+                store.write_json(
+                    "result.replay.json",
+                    {
+                        "snapshot": self.replay_snapshot,
+                        "sha256": hashlib.sha256(
+                            store.artifact("result.json").read_bytes()
+                        ).hexdigest(),
+                    },
+                )
             unacked = self.watcher.report_unacked_at_exit()
             terminal_data: dict[str, Any] = {"exitCode": result.exit_code, "outcome": outcome}
             if unacked:
@@ -1826,6 +2030,11 @@ class _LegacyDispatch:
                 terminal_data["softDenialReason"] = self.soft_denial_reason
             if failure is not None:
                 terminal_data["failureKind"] = failure["kind"]
+            terminal_data["decision"] = (
+                self.control
+                if self.control != "completed"
+                else ("failed" if result.exit_code else "awaiting-review")
+            )
             self.emitter.emit(terminal_event, terminal_data)
         finally:
             if not self.routing.retain_prompt:

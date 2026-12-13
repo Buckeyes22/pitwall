@@ -197,6 +197,105 @@
     }
   },
   "$defs": {
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "response",
+        "identity",
+        "control",
+        "persistence",
+        "expected",
+        "schemaVersion",
+        "policyVersion",
+        "dispatchId",
+        "resultDigest",
+        "answerDigest",
+        "reportedModel",
+        "childExit",
+        "strictIdentity"
+      ],
+      "properties": {
+        "response": {
+          "enum": [
+            "valid",
+            "empty",
+            "incomplete",
+            "provider-error",
+            "unparseable",
+            "none"
+          ]
+        },
+        "identity": {
+          "enum": [
+            "match",
+            "mismatch",
+            "unknown"
+          ]
+        },
+        "control": {
+          "enum": [
+            "completed",
+            "paused",
+            "stopped",
+            "cancelled",
+            "timed-out",
+            "uncertain"
+          ]
+        },
+        "persistence": {
+          "enum": [
+            "appended",
+            "deferred",
+            "failed"
+          ]
+        },
+        "expected": {
+          "enum": [
+            "answer",
+            "change",
+            "no-change",
+            "transport"
+          ]
+        },
+        "schemaVersion": {
+          "const": 2
+        },
+        "policyVersion": {
+          "const": 2
+        },
+        "dispatchId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "resultDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "answerDigest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "reportedModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "childExit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "strictIdentity": {
+          "type": "boolean"
+        }
+      }
+    },
     "outputDigest": {
       "type": "object",
       "additionalProperties": false,

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import uuid
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from .failure import KINDS as FAILURE_KINDS
@@ -331,3 +334,246 @@ def parse_shim_receipt(stdout: str) -> dict[str, Any]:
     if receipt.get("exit") != int(sentinel.group(1)):
         raise ResultError("receipt exit does not match SHIM-DONE")
     return receipt
+
+
+POLICY_VERSION = 2
+EVIDENCE_FILE = "outcome.json"
+CHOICES = {
+    "response": ("valid", "empty", "incomplete", "provider-error", "unparseable", "none"),
+    "identity": ("match", "mismatch", "unknown"),
+    "control": ("completed", "paused", "stopped", "cancelled", "timed-out", "uncertain"),
+    "persistence": ("appended", "deferred", "failed"),
+    "expected": ("answer", "change", "no-change", "transport"),
+}
+
+
+def result_digest(result: Mapping[str, Any]) -> str:
+    # Integration can be updated later by workspace landing.
+    stable = {k: v for k, v in result.items() if k != "integration"}
+    return hashlib.sha256(
+        json.dumps(stable, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def validate_evidence(result: Mapping[str, Any], evidence: Any) -> None:
+    validate_result(result)
+    if (
+        not isinstance(evidence, dict)
+        or evidence.get("schemaVersion") != 2
+        or evidence.get("policyVersion") != POLICY_VERSION
+    ):
+        raise ResultError("unsupported outcome version, upgrade Pitwall and reconcile this run")
+    if set(evidence) != set(CHOICES) | {
+        "schemaVersion",
+        "policyVersion",
+        "dispatchId",
+        "resultDigest",
+        "answerDigest",
+        "reportedModel",
+        "childExit",
+        "strictIdentity",
+    }:
+        raise ResultError("invalid outcome fields")
+    for field, choices in CHOICES.items():
+        if evidence[field] not in choices:
+            raise ResultError(f"invalid outcome {field}")
+    if result["dispatchId"] != evidence["dispatchId"] or evidence["resultDigest"] != result_digest(
+        result
+    ):
+        raise ResultError("stale or unrelated outcome, reconcile before proceeding")
+    if (
+        type(evidence["strictIdentity"]) is not bool
+        or type(evidence["childExit"]) is not int
+        or not 0 <= evidence["childExit"] <= 255
+    ):
+        raise ResultError("invalid identity policy or child exit")
+    model = evidence["reportedModel"]
+    if (model is not None and (not isinstance(model, str) or not model.strip())) or (
+        not model and evidence["identity"] != "unknown"
+    ):
+        raise ResultError("missing model observation")
+    digest = evidence["answerDigest"]
+    if digest is not None and (
+        not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+    ):
+        raise ResultError("invalid selected answer digest")
+
+
+def read_evidence(path: Path, result: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Read a companion next to a strict v1 result without modifying either."""
+    validate_result(result)
+    try:
+        raw = (path / EVIDENCE_FILE).read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ResultError("outcome unavailable, reconcile this run") from exc
+    try:
+        value: dict[str, Any] = json.loads(raw)
+    except ValueError as exc:
+        raise ResultError("unreadable outcome, reconcile this run") from exc
+    validate_evidence(result, value)
+    return value
+
+
+def response_issue(
+    response: str, expected: str, has_answer: bool, identity: str, strict_identity: bool
+) -> str | None:
+    if response in {"provider-error", "incomplete", "unparseable"}:
+        return "provider-error"
+    if expected == "answer" and (response != "valid" or not has_answer):
+        return "missing-answer"
+    if strict_identity and identity != "match":
+        return "identity-unconfirmed"
+    return None
+
+
+def verdict(
+    result: Mapping[str, Any],
+    evidence: Mapping[str, Any] | None,
+    *,
+    answer: bytes | None = None,
+    verified: bool | None = None,
+    require_check: bool = False,
+) -> str:
+    """Evaluate attempt evidence. The caller binds later verification to its artifact."""
+    validate_result(result)
+    if evidence is not None:
+        validate_evidence(result, evidence)
+        if evidence["control"] != "completed":
+            return str(evidence["control"])
+    if (
+        result["status"] != "succeeded"
+        or result["exitCode"]
+        or result["signal"] is not None
+        or result["timeout"]["expired"]
+    ):
+        return "failed"
+    if evidence is None:
+        return "recorded"
+    if evidence["childExit"]:
+        return "failed"
+    expected = evidence["expected"]
+    if issue := response_issue(
+        evidence["response"],
+        expected,
+        bool(
+            answer
+            and answer.strip()
+            and hashlib.sha256(answer).hexdigest() == evidence["answerDigest"]
+        ),
+        evidence["identity"],
+        evidence["strictIdentity"],
+    ):
+        return issue
+    if verified is False:
+        return "verification-failed"
+    if expected == "transport":
+        return "recorded"
+    if verified is True:
+        return "verified"
+    if require_check or expected != "answer":
+        return "needs-verification"
+    return "usable"
+
+
+def completion(run: Path, code: int) -> dict[str, Any]:
+    return {
+        "dispatchId": run.name,
+        "exitCode": code,
+        "outcome": hashlib.sha256((run / EVIDENCE_FILE).read_bytes()).hexdigest(),
+    }
+
+
+def completed(run: Path, code: int, capture: Path | None = None) -> bool:
+    """Bind the wrapper flush to this attempt, checking captured framing where available."""
+    try:
+        if json.loads((run / "completion.json").read_bytes()) != completion(run, code):
+            return False
+        if capture is not None:
+            suffix = f"\nSHIM-DONE exit={code}\n".encode()
+            with capture.open("rb") as stream:
+                stream.seek(-len(suffix), 2)
+                return stream.read() == suffix
+        return True
+    except OSError, ValueError:
+        return False
+
+
+def _task_record(root: Path, workflow: str, task: str) -> Mapping[str, Any]:
+    if Path(workflow).name != workflow or workflow in {".", ".."}:
+        raise ValueError("invalid workflow")
+    state = root / "workflows" / workflow / "state.json"
+    if state.is_file():
+        doc = json.loads(state.read_bytes())
+        if doc["workflowId"] == workflow:
+            return dict(doc["tasks"][task])
+    for path in (root / "queues").glob("*/queue.json"):
+        if path.parent.name[:12] == workflow:
+            queue = json.loads(path.read_bytes())
+            return next(t for t in queue["tasks"] if t["id"] == task)
+    raise ValueError("missing task")
+
+
+def inspect_decision(
+    run: Path, capture: Path | None = None, *, task: Mapping[str, Any] | None = None
+) -> str:
+    """Read-only operator view. Never promote a task on its child exit alone."""
+    pending = "awaiting-review"
+    try:
+        result = json.loads((run / "result.json").read_bytes())
+        if "schemaVersion" not in result:
+            return "recorded" if result.get("status") == "succeeded" else pending
+        if result["dispatchId"] != run.name or run.is_symlink():
+            return pending
+        facts = read_evidence(run, result)
+        if facts is None or facts["control"] != "completed" or result["exitCode"]:
+            return verdict(result, facts)
+        if not completed(run, 0, capture) or facts["persistence"] == "failed":
+            return pending
+        output = run / "stdout.log"
+        if output.is_symlink():
+            return pending
+        answer = output.read_bytes()
+        if not result.get("workflowId"):
+            return verdict(result, facts, answer=answer)
+        if task is None:
+            task = _task_record(run.parent.parent, result["workflowId"], result["taskId"])
+        if task["attempts"][-1]["dispatchId"] != run.name:
+            return pending
+        if task["state"] == "verification_failed":
+            return "verification-failed"
+        if task["state"] not in {"succeeded", "verified", "merged"}:
+            return pending
+        proof = task["acceptance"]
+        if (
+            proof["dispatchId"] != run.name
+            or proof["result"] != result_digest(result)
+            or proof["policy"] != POLICY_VERSION
+            or proof["evidence"]
+            != hashlib.sha256(
+                json.dumps(
+                    facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode()
+            ).hexdigest()
+        ):
+            return pending
+        for name, digest in proof["outputs"].items():
+            if (
+                name not in {"stdout.log", "stderr.log", "changes.patch", "changeset.json"}
+                or (run / name).is_symlink()
+                or hashlib.sha256((run / name).read_bytes()).hexdigest() != digest
+            ):
+                return pending
+        if (
+            "verificationDigest" in proof
+            and hashlib.sha256(Path(task["verificationPath"]).read_bytes()).hexdigest()
+            != proof["verificationDigest"]
+        ):
+            return pending
+        decision = verdict(
+            result, facts, answer=answer, verified=True if proof["decision"] == "verified" else None
+        )
+        return decision if decision == proof["decision"] else pending
+    except OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, StopIteration:
+        return pending

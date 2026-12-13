@@ -175,7 +175,7 @@ def test_shared_write_task_is_not_failover_safe(sandbox: ShimSandbox) -> None:
     assert failure["failoverSafe"] is False
 
 
-def test_read_task_quota_is_failover_safe(sandbox: ShimSandbox) -> None:
+def test_shared_read_quota_is_not_failover_safe(sandbox: ShimSandbox) -> None:
     env = sandbox.environment(FAKE_STDOUT=F1_CODEX, FAKE_EXIT="1")
     sandbox.install_harness("codex")
 
@@ -184,7 +184,7 @@ def test_read_task_quota_is_failover_safe(sandbox: ShimSandbox) -> None:
     assert completed.returncode == 1, completed.stderr
     document = result_document(single_run(sandbox))
     assert document["workspace"]["mode"] == "shared"
-    assert document["failure"]["failoverSafe"] is True
+    assert document["failure"]["failoverSafe"] is False
 
 
 def test_timed_out_run_is_classified(sandbox: ShimSandbox) -> None:
@@ -306,7 +306,7 @@ def install_commit_harness(sandbox: ShimSandbox, *, commit_file: bool) -> None:
     harness.chmod(0o755)
 
 
-def test_read_task_credit_is_failover_safe(sandbox: ShimSandbox) -> None:
+def test_shared_read_credit_is_not_failover_safe(sandbox: ShimSandbox) -> None:
     env = sandbox.environment(FAKE_STDOUT=CREDIT_EVIDENCE, FAKE_EXIT="1")
     sandbox.install_harness("codex")
 
@@ -316,10 +316,10 @@ def test_read_task_credit_is_failover_safe(sandbox: ShimSandbox) -> None:
     failure = result_document(single_run(sandbox))["failure"]
     assert failure["kind"] == "credit"
     assert failure["source"] == "output"
-    assert failure["failoverSafe"] is True
+    assert failure["failoverSafe"] is False
 
 
-def test_isolated_write_task_without_changes_is_failover_safe(sandbox: ShimSandbox) -> None:
+def test_isolated_write_without_external_effect_proof_is_unsafe(sandbox: ShimSandbox) -> None:
     repository = git_repository(sandbox)
     env = sandbox.environment(FAKE_STDOUT=F1_CODEX, FAKE_EXIT="1")
     sandbox.install_harness("codex")
@@ -330,7 +330,7 @@ def test_isolated_write_task_without_changes_is_failover_safe(sandbox: ShimSandb
     document = result_document(single_run(sandbox))
     assert document["workspace"]["mode"] == "isolated"
     assert document["failure"]["kind"] == "quota"
-    assert document["failure"]["failoverSafe"] is True
+    assert document["failure"]["failoverSafe"] is False
 
 
 def test_isolated_write_task_that_leaves_a_file_is_not_failover_safe(

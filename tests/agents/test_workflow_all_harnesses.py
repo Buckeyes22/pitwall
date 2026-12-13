@@ -210,7 +210,7 @@ def test_workflow_runs_with_fake_harness_binaries(harness: str, tmp_path: Path) 
             json.dumps(
                 {"type": "item.completed", "item": {"type": "agent_message", "text": "done"}}
             )
-            + "\n"
+            + '\n{"type":"turn.completed"}\n'
         )
     model, effort, _ = EXPECTED[harness]
     task = {

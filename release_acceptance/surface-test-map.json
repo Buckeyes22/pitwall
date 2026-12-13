@@ -236,6 +236,12 @@
       "proof_lane": "hermetic",
       "reviewed_oracle": "the bound-test runner needs exactly one output directory and never reuses a results directory; the harness matrix step runs it for every binding"
     },
+    "ops:script:scripts/release/smoke_agent_install.py": {
+      "test_node_id": "tests/release/test_workflows.py::test_agent_artifacts_use_the_frozen_cache_in_required_jobs[agents-macos]",
+      "framework": "pytest",
+      "proof_lane": "release",
+      "reviewed_oracle": "the required macOS lane unconditionally runs the artifact install check after frozen dependency sync"
+    },
     "ops:script:scripts/release/smoke_artifacts.py": {
       "test_node_id": "tests/test_release_scripts.py::test_smoke_artifacts_requires_exactly_one_wheel_and_one_sdist[names1]",
       "framework": "pytest",

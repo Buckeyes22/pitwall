@@ -1,5 +1,8 @@
 # Claude Code
 
+Claude Code ships a launch guard, steering gate and Stop checkpoints. None validates answer correctness.
+See [host enforcement](host-enforcement.md) and [dispatch decisions](dispatch-decisions.md).
+
 `pitwall mcp install claude-code` registers a `pitwall` MCP server that launches over stdio.
 It forwards four environment variables by reference, never by value:
 `RUNPOD_API_KEY`, `DATABASE_URL`, `REDIS_URL`, and `PITWALL_CONFIG_FILE`.

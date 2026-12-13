@@ -904,3 +904,11 @@ pitwall agents queue run
   task has a record.
 - The queue never pushes, opens a pull request or changes CI. `runs land` moves
   the local base branch; publishing it is the operator's step.
+
+### Inspect a dispatch
+
+Use `pitwall agents runs show <dispatch_id> --decision` to check the current
+artifact and completion evidence. The default view retains the raw run record.
+If reporting was deferred, restore access to the configured ledger and run
+`pitwall agents runs repair-ledger <dispatch_id>`. Repair reconciles staged
+events without launching a provider. Cleanup retains the run until repair.

@@ -202,9 +202,30 @@ Members are tried in the order `members` lists them. Before each attempt the shi
 - a member that no longer resolves (expired, missing key, unknown route) is skipped with `reason: "unavailable"`;
 - skipping never consumes the prompt, and a run in which every member is skipped or unavailable exits `69`.
 
-Every attempt is a full dispatch with a fresh dispatch id, so each writes its own run record. The shim prints `route-shim: group <name>: try <member> (<position>/<total>)` before it and the child prints its own `SHIM-DONE exit=<n>` line, so one group invocation can show several `SHIM-DONE` lines; the last one is the group's result.
+Each attempt has its own dispatch ID and private run directory. The shim keeps the
+original output from each member, including multiple `SHIM-DONE` lines. A child can
+print lookalike markers. Use the group result to choose an answer.
 
-After an attempt the shim reads the run's `result.json` and hands over to the next member only when the attempt failed and its `failure.failoverSafe` is `true` (quota, rate, and credit failures in a read task, or with an unchanged isolated worktree). A failure that is not failover-safe — auth, timeout, cancellation, or a shared-workspace write that may have edited files — ends the group with that attempt's exit code, because a second model must not start from a half-edited worktree it did not write. The group's exit code is always the last attempt's code; the last member never hands over, even when its failure is failover-safe. A missing or unreadable `result.json` also ends the group at that attempt's exit code.
+The shim prints the path of the private version 1 group record on stderr. Under the
+agents state root it is `groups/<group-id>.json`. The caller can supply a fresh UUID
+through `PITWALL_AGENTS_DISPATCH_ID` to locate the record independently of child
+output. Each member still has a separate UUID. An existing group ID cannot be reused.
+
+- `skipped` and `attempts` preserve member positions. Each attempt names its dispatch,
+  exit code, result path and decision. A bounded failure preview uses reason codes.
+  The complete diagnostics stay in the individual run directory.
+- `terminalReason` and `exitCode` describe the invocation even if no member ran.
+  Only a usable answer sets `selectedDispatchId` and `artifact`. The artifact carries
+  the path and SHA-256 of the selected member's `stdout.log`.
+- A rate failure followed by success leaves two attempts and one selected artifact.
+  A cancellation, an unresolved handoff or a quiet change awaiting proof selects
+  nothing. A zero exit missing its required records becomes exit `74`.
+- Consumers call `pitwall.agents.group_result.selected_artifact(path)`. It checks
+  the final attempt, its [run records](run-records.md) and the current answer digest.
+  Missing or changed evidence yields no artifact. A record still marked `running`
+  after interruption needs reconciliation.
+
+After launch, automatic handoff requires a confirmed eligible limit, an unused configured destination, the original prompt and a durable result with replay proof. Shared reads and writes stop on failure. For a side-effect-free task in a controlled environment, set `PITWALL_AGENTS_REPLAY_BASE` for that invocation to the full trusted commit ID, select `--routing-workspace=isolated` and pin `--routing-base` to that ID. Only opt in when external effects are excluded or independently idempotent. A worktree cannot constrain outside access. Pitwall checks process cleanup, the index, commit and file contents, refusing dirty, ignored or uncertain state. Inspect the retained attempt and reconcile uncertain effects manually. A skipped member has not launched. The last attempted exit remains visible.
 
 ## Commands
 

@@ -478,33 +478,38 @@ def send_steer(
     from .run_store import find_run, state_root
 
     run_path = find_run(env, dispatch_id)
-    try:
-        state = _json.loads((run_path / "run.json").read_text(encoding="utf-8")).get("state")
-    except OSError, _json.JSONDecodeError:
-        state = None
-    if state not in _STEERABLE_STATES:
-        raise MailboxError(
-            f"run {run_path.name} is {state}; steering applies to running or paused runs"
+    from .run_store import locked
+
+    with locked(run_path / "stop-resume-admission"):
+        if (run_path / "control.json").exists():
+            raise MailboxError("dispatch has already finished")
+        try:
+            state = _json.loads((run_path / "run.json").read_text(encoding="utf-8")).get("state")
+        except OSError, _json.JSONDecodeError:
+            state = None
+        if state not in _STEERABLE_STATES:
+            raise MailboxError(
+                f"run {run_path.name} is {state}; steering applies to running or paused runs"
+            )
+        validate_steer_request(
+            run_path.name,
+            kind=kind,
+            message=message,
+            requires_ack=requires_ack,
+            deadline_s=deadline_s,
         )
-    validate_steer_request(
-        run_path.name,
-        kind=kind,
-        message=message,
-        requires_ack=requires_ack,
-        deadline_s=deadline_s,
-    )
-    refusal = steer_refusal(run_path, kind, state)
-    if refusal is not None:
-        raise MailboxError(refusal)
-    store = RunStore(state_root(env), run_path.name)
-    return write_steer_logged(
-        store,
-        EventEmitter(store, harness=harness, model="channel", callback=HookRunner(env)),
-        kind=kind,
-        message=message,
-        requires_ack=requires_ack,
-        deadline_s=deadline_s,
-    )
+        refusal = steer_refusal(run_path, kind, state)
+        if refusal is not None:
+            raise MailboxError(refusal)
+        store = RunStore(state_root(env), run_path.name)
+        return write_steer_logged(
+            store,
+            EventEmitter(store, harness=harness, model="channel", callback=HookRunner(env)),
+            kind=kind,
+            message=message,
+            requires_ack=requires_ack,
+            deadline_s=deadline_s,
+        )
 
 
 def write_steer_logged(

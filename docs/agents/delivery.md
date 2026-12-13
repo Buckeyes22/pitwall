@@ -16,7 +16,8 @@ what a queue reuses later; this page documents only the Stage 1 surface.
 
 ```bash
 pitwall agents runs list [--json]
-pitwall agents runs show [dispatch-id]
+pitwall agents runs show [dispatch-id] [--decision]
+pitwall agents runs repair-ledger <dispatch-id>
 pitwall agents runs diff [dispatch-id]
 pitwall agents runs path [dispatch-id] [--cd]
 pitwall agents runs deliver <dispatch-id>
@@ -33,6 +34,10 @@ pitwall agents runs stop <dispatch-id> [--message TEXT] [--grace SECONDS]
 pitwall agents shell-init bash|zsh|fish [--quiet]
 pitwall agents completion bash|zsh|fish
 ```
+
+Use `runs show --decision` for the [dispatch decision](dispatch-decisions.md).
+For deferred reporting, `runs repair-ledger` reconciles stored rows without
+launching another child. See [ledger repair](../../src/pitwall/agents/ledger_repair.py).
 
 `runs list` prints one tab-separated line per recorded run: id, provider, model
 and status, with `-\t-\tcorrupt` for a run whose record does not parse. `--json`
@@ -174,13 +179,16 @@ Each run appends one entry to the per-repository `gate-evidence.json` under the
 queue state directory. An entry carries:
 
 - `sha` — `HEAD` at the start of the run; a run is void if `HEAD` moves.
-- `clean` — no uncommitted tracked change at the start.
+- `clean` — no tracked edits or non-ignored untracked files at either boundary.
 - `kind` — `quick`, `full`, or `merge-tip` (a `quick` run on a new integration
   tip after a merge).
 - `commands` — argv, exit code, wall time, byte counts, and truncated output.
 - `setupHash` — a hash of the gate command snapshot; a changed configuration
   needs a new run and cannot reuse old evidence.
 - `writer` — always `orchestrator`.
+- `policyVersion` — the acceptance policy that issued this verdict. Older
+  entries remain inspectable. Rerun the gate under the current policy before
+  relying on them for delivery.
 - `taskId`, `dispatchId`, `round` — which task, dispatch, and fix round made
   the commit.
 - `at`, `changedPaths` — UTC time and the paths the delivery changed.
@@ -195,8 +203,16 @@ corrupt store raises with its path instead of being repaired.
 The store is guarded against a command that rewrites it mid-run. The runtime
 compares the store before and after the gate commands; if a command changed it,
 the runtime restores the prior text and records the run red with
-`tampered: true`. A dirty tree at the start records `clean: false` and is not
-green, and a run whose `HEAD` moved is void and not green.
+`tampered: true`. A dirty tree before or after verification records `clean: false`.
+If a gate leaves edits or moves the tip, inspect the retained worktree before
+retrying. The scheduler refuses to commit gate output as a new delivery.
+
+The scheduler records the executor’s result and patch digests under
+`deliveryInput` before committing. A successful independent gate binds the
+task and dispatch to the delivery commit and configured commands. Resume
+rechecks those inputs, the current policy and any merge-tip proof. A changed
+result, a competing verdict or missing evidence requires reconciliation.
+A production fix attempt whose completion cannot be confirmed stays unverified.
 
 Each run also appends one small row to the uncapped `gate-runs.jsonl` beside
 the store: `at`, `taskId`, `dispatchId`, `round`, `kind`, the failing command's
@@ -208,8 +224,7 @@ signatures are normalized and redact secrets before they are stored.
 
 ### Limits of the evidence guard
 
-The evidence store guards against claims and casual forgery; it is not a
-security boundary. Executors run as the maintainer's OS user and can write any
+Same-user execution provides no sandbox for hostile code. Executors run as the maintainer's OS user and can write any
 file that user can, so a hostile process can rewrite the store, the gate-run
 log, the merge state, or the queue file. The before-and-after comparison and
 validation on read catch mistakes and ordinary tampering, not an attacker who
@@ -220,7 +235,7 @@ never runs a command taken from executor output.
 
 ## Fix rounds
 
-A red gate starts a fix round instead of failing immediately:
+A failed command on a clean, unchanged checkout can start a fix round.
 
 - A new dispatch gets its own dispatch id, so run records stay one per
   dispatch, and adopts the task's existing worktree and branch under the
@@ -259,10 +274,11 @@ merge:
    and refuses if an unfinished merge state exists without `--resume`. The
    detail names the operation.
 2. Requires a green `quick` evidence entry for the delivery sha bound to the
-   current `setupHash`; an empty gate configuration is refused.
+   current `setupHash`, policy, task and dispatch. An empty command list or a
+   moved task branch prevents the merge.
 3. Merges the task branch with `--no-ff`, so each task is one first-parent
    merge commit.
-4. Runs `quick` on the new tip and records `merge-tip` evidence.
+4. Runs `quick` on the new tip and records its own commit-bound evidence.
 5. Marks the task merged only when the integration tip contains the delivery
    commit.
 
@@ -287,6 +303,12 @@ discards the file, subject to the checks above, without touching the integration
 branch.
 
 ## Base health and land
+
+Before merging an advanced base, landing records both tips and the approved
+gate configuration in `land-<queue-id>.json`. After an interruption, rerunning
+`runs land` checks those parents and reruns verification on the existing
+merge commit. If the worktree changed, the operator must reconcile the edits
+before a fast-forward.
 
 When `baseGate` is enabled, `full` runs on the integration tip after a merge. A
 red tip records base health red in `base-health.json`, and further merges are

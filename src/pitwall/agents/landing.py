@@ -21,7 +21,7 @@ from typing import Any
 
 from .evidence import EvidenceStore, GateRunLog
 from .gate_config import GateConfig
-from .gates import NoGatesConfigured, run_gates
+from .gates import NoGatesConfigured, _is_clean, run_gates
 from .queue_store import queue_directory
 from .run_store import atomic_write_json, state_root, utc_now
 from .workspace import RepositoryLock, _run_git
@@ -227,13 +227,39 @@ def _remove_integration(
 def _green_tip_evidence(
     store: EvidenceStore,
     sha: str,
-    setup_hash: str,
+    config: GateConfig,
+    queue_id: str,
+    repo: Path,
 ) -> bool:
-    for kind in ("quick", "merge-tip"):
-        entry = store.latest(sha, kind, setup_hash=setup_hash)
-        if entry is not None and entry.green and not entry.tampered:
-            return True
-    return False
+    """Only the operation which actually merged this tip can supply its proof."""
+    from .merge import MergeStateError, _read_state, _validate_identifier
+
+    entry = store.latest(sha, "quick")
+    if entry is None:
+        return False
+    try:
+        _validate_identifier(entry.task_id, "task_id")
+        if entry.dispatch_id == f"guard:{entry.task_id}":
+            from .guards import approved_guard_tip
+
+            return approved_guard_tip(store, queue_id, config, entry, repo)
+        state = _read_state(store.directory / f"merge-state-{entry.task_id}.json")
+    except ValueError, MergeStateError:
+        return False
+    if not state or not state.get("deliverySha"):
+        return False
+    delivery = store.latest(state["deliverySha"], "quick")
+    return bool(
+        delivery
+        and delivery.approves(config, entry.task_id, entry.dispatch_id)
+        and state.get("queueId") == queue_id
+        and state.get("status") == "merged"
+        and state.get("mergedSha") == sha
+        and state.get("setupHash") == config.setup_hash()
+        and state.get("taskId") == entry.task_id
+        and state.get("dispatchId") == entry.dispatch_id
+        and entry.approves(config, entry.task_id, entry.dispatch_id)
+    )
 
 
 def _gate(
@@ -518,7 +544,27 @@ def _land_locked(
             "fix the failing gate on the base, then run: pitwall agents runs land",
         )
 
-    if not _green_tip_evidence(store, tip, config.setup_hash()):
+    # A crash after merging the base but before verification must rerun
+    # the gates, not skip them or manufacture a second merge commit.
+    checkpoint = state_directory / f"land-{queue_id}.json"
+    pre_land_tip = tip
+    recovering = False
+    if checkpoint.is_file():
+        try:
+            saved = json.loads(checkpoint.read_bytes())
+        except OSError, ValueError:
+            return LandOutcome("refused", base_tip, "unreadable landing checkpoint")
+        if (
+            isinstance(saved, dict)
+            and saved.get("base") == base_tip
+            and saved.get("setupHash") == config.setup_hash()
+            and _rev(repo, f"{tip}^2") == base_tip
+            and _rev(repo, f"{tip}^1") == saved.get("before")
+            and saved.get("before")
+        ):
+            pre_land_tip = saved["before"]
+            recovering = True
+    if not _green_tip_evidence(store, pre_land_tip, config, queue_id, repo):
         return LandOutcome(
             "refused",
             base_tip,
@@ -526,8 +572,10 @@ def _land_locked(
             "pitwall agents queue run to run the gates again, then pitwall agents runs land",
         )
 
-    pre_land_tip = tip
     if not _contains_commit(integration.path, base_tip, tip):
+        atomic_write_json(
+            checkpoint, {"base": base_tip, "before": tip, "setupHash": config.setup_hash()}
+        )
         message = f"pitwall: land {queue_id} (merge {base_branch})"
         with RepositoryLock(env, _common_dir(integration.path)):
             result = _run_git(
@@ -559,6 +607,7 @@ def _land_locked(
                 "refused", base_tip, f"cannot read HEAD in {integration.path} after the merge"
             )
         tip = merged
+    if recovering or tip != pre_land_tip:
         try:
             quick_green = _gate(
                 env,
@@ -571,7 +620,7 @@ def _land_locked(
                 slot_dir=state_directory / "gate-slots",
             )
             full_green = True
-            if config.base_gate and config.full:
+            if quick_green and config.base_gate and config.full:
                 full_green = _gate(
                     env,
                     worktree=integration.path,
@@ -585,6 +634,14 @@ def _land_locked(
         except NoGatesConfigured as exc:
             _reset_hard(env, integration.path, pre_land_tip)
             return LandOutcome("refused", base_tip, str(exc))
+        if (
+            _rev(integration.path, "HEAD") != tip
+            or not _is_clean(integration.path, env)
+            or _worktree_for_branch(_common_dir(repo), branch) != integration.path
+        ):
+            return LandOutcome(
+                "refused", base_tip, "landing gate changed the integration worktree; edits retained"
+            )
         if not quick_green or not full_green:
             _reset_hard(env, integration.path, pre_land_tip)
             return LandOutcome(
@@ -595,6 +652,15 @@ def _land_locked(
             )
 
     with RepositoryLock(env, _common_dir(repo)):
+        if (
+            _rev(repo, base_ref) != base_tip
+            or _rev(integration.path, "HEAD") != tip
+            or _worktree_for_branch(_common_dir(repo), branch) != integration.path
+            or _worktree_for_branch(_common_dir(repo), base_branch) != repo.resolve()
+            or not _tree_is_clean(repo)
+            or not _tree_is_clean(integration.path)
+        ):
+            return LandOutcome("refused", base_tip, "branch or worktree changed during landing")
         result = _run_git(["merge", "--ff-only", tip], cwd=repo, check=False)
     new_base = _rev(repo, base_ref)
     if result.returncode != 0 or new_base != tip:

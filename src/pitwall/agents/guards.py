@@ -20,9 +20,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from .evidence import EvidenceStore, GateRunLog
-from .gate_config import parse_gate_config
-from .gates import NoGatesConfigured, run_gates
+from .evidence import EvidenceEntry, EvidenceStore, GateRunLog
+from .gate_config import GateConfig, parse_gate_config
+from .gates import NoGatesConfigured, _is_clean, run_gates
 from .merge import _commit_env, _common_dir, _rev, ensure_integration, merge_lock
 from .queue_store import QueueStore
 from .run_store import atomic_write_json, utc_now
@@ -625,6 +625,58 @@ def _guard_step_done(state: Mapping[str, Any], step: str) -> bool:
     return isinstance(steps, dict) and steps.get(step) == "done"
 
 
+def _matches_guard_commit(repo: Path, tip: str, state: Mapping[str, Any]) -> bool:
+    """Check the exact single-parent registry edit planned before the commit."""
+    parent = state.get("parentSha")
+    path = state.get("registryPath")
+    blob = state.get("registryBlob")
+    message = state.get("message")
+    if not all(isinstance(value, str) and value for value in (parent, path, blob, message)):
+        return False
+    header = _run_git(["show", "-s", "--format=%P%n%s", tip], cwd=repo, check=False)
+    if header.returncode or header.stdout != f"{parent}\n{message}\n".encode():
+        return False
+    delta = _run_git(
+        ["diff-tree", "--no-renames", "--no-commit-id", "-r", "--name-only", "-z", tip],
+        cwd=repo,
+        check=False,
+    )
+    if delta.returncode or delta.stdout != f"{path}\0".encode():
+        return False
+    tree = _run_git(["ls-tree", "-z", tip, "--", f":(literal){path}"], cwd=repo, check=False)
+    return tree.returncode == 0 and tree.stdout == f"100644 blob {blob}\t{path}\0".encode()
+
+
+def approved_guard_tip(
+    store: EvidenceStore, queue_id: str, config: GateConfig, entry: EvidenceEntry, repo: Path
+) -> bool:
+    """Guard commits gate their own integration tip, without an executor delivery."""
+    key = entry.task_id
+    if (
+        queue_id != store.directory.name[:12]
+        or not entry.approves(config, key, f"guard:{key}")
+        or store.latest(entry.sha, "merge-tip") != replace(entry, kind="merge-tip")
+    ):
+        return False
+    for prefix, verb in (("guard", "record"), ("guard-retire", "retire")):
+        try:
+            state = _read_guard_state(store.directory / f"{prefix}-state-{key}.json")
+        except GuardsError:
+            return False
+        if (
+            state
+            and state.get("key") == key
+            and state.get("message") == f"pitwall: {verb} guard {key}"
+            and _guard_step_done(state, "commit")
+            and _guard_step_done(state, "gates")
+            and state.get("commitSha") == state.get("tipSha") == entry.sha
+            and state.get("gateGreen") is True
+            and _matches_guard_commit(repo, entry.sha, state)
+        ):
+            return True
+    return False
+
+
 def _begin_guard_step(path: Path, state: dict[str, Any], step: str) -> None:
     state.setdefault("steps", {})[step] = "started"
     _write_guard_state(path, state)
@@ -646,9 +698,10 @@ def _commit_registry(
     env: Mapping[str, str], worktree: Path, relative_path: str, message: str
 ) -> None:
     with RepositoryLock(env, _common_dir(worktree)):
-        _run_git(["add", "--", relative_path], cwd=worktree, env=_commit_env(env))
+        pathspec = f":(literal){relative_path}"
+        _run_git(["add", "--", pathspec], cwd=worktree, env=_commit_env(env))
         _run_git(
-            ["commit", "--no-verify", "-m", message],
+            ["commit", "--only", "--no-verify", "-m", message, "--", pathspec],
             cwd=worktree,
             env=_commit_env(env),
         )
@@ -702,25 +755,36 @@ def _runtime_commit(
         if state is None:
             state = _new_guard_state(key, message)
 
-        if not _guard_step_done(state, "commit"):
-            document = read_registry(worktree, registry_relative)
-            updated = change(document)
-            _begin_guard_step(state_path, state, "commit")
-            if updated is not None:
-                _write_registry(worktree, registry_relative, render_registry(updated))
-                _commit_registry(env, worktree, registry_relative, message)
-            _finish_guard_step(
-                state_path,
-                state,
-                "commit",
-                commitSha=_rev(worktree, "HEAD"),
-            )
-
-        if _guard_step_done(state, "gates"):
-            return
         tip = _rev(worktree, "HEAD")
-        if tip is None:
-            raise GuardsError(f"cannot read HEAD in the integration worktree {worktree}")
+        if not tip or not _is_clean(worktree, env):
+            raise GuardsError("guard edits require a clean integration worktree and index")
+        if state.get("key") != key or state.get("message") != message:
+            raise GuardsError("guard operation does not match the saved state")
+        if "commit" not in state["steps"]:
+            updated = change(read_registry(worktree, registry_relative))
+            if updated is None:
+                return
+            text = render_registry(updated)
+            blob = _run_git(["hash-object", "--stdin"], cwd=worktree, input_bytes=text.encode())
+            state.update(
+                parentSha=tip,
+                registryPath=registry_relative,
+                registryBlob=blob.stdout.decode().strip(),
+            )
+            _begin_guard_step(state_path, state, "commit")
+            _write_registry(worktree, registry_relative, text)
+            _commit_registry(env, worktree, registry_relative, message)
+            tip = _rev(worktree, "HEAD")
+        if (
+            not tip
+            or state.get("registryPath") != registry_relative
+            or not _matches_guard_commit(worktree, tip, state)
+        ):
+            raise GuardsError("integration tip does not match the planned guard commit")
+        if not _guard_step_done(state, "commit"):
+            _finish_guard_step(state_path, state, "commit", commitSha=tip)
+        if tip != state.get("commitSha"):
+            raise GuardsError("integration tip changed before the guard gates")
         _begin_guard_step(state_path, state, "gates")
         evidence = EvidenceStore(state_directory)
         log = GateRunLog(state_directory)

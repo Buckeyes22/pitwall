@@ -148,7 +148,7 @@ def _head(worktree: Path, env: Mapping[str, str]) -> str | None:
 
 
 def _is_clean(worktree: Path, env: Mapping[str, str]) -> bool:
-    code, output = _git(worktree, env, "status", "--porcelain", "--untracked-files=no")
+    code, output = _git(worktree, env, "status", "--porcelain", "--untracked-files=all")
     return code == 0 and not output.strip()
 
 
@@ -314,6 +314,7 @@ def run_gates(
 
             end_sha = _head(worktree, env)
             void = end_sha != start_sha
+            clean = clean and _is_clean(worktree, env)
             tampered = store.reconcile(before, sha=start_sha, kind=kind)
 
             green = not failed and clean and not tampered and not void

@@ -216,7 +216,7 @@ def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     return None
 
 
-def _runs_show(dispatch_id: str | None) -> int:
+def _runs_show(dispatch_id: str | None, *, decision: bool = False) -> int:
     dispatch_id = _infer_dispatch_id(dispatch_id, "show")
     if dispatch_id is None:
         return 2
@@ -227,6 +227,11 @@ def _runs_show(dispatch_id: str | None) -> int:
         return 1
     with contextlib.suppress(OSError, ValueError):
         reconcile_run(os.environ, path)
+    if decision:
+        from .result import inspect_decision
+
+        print(json.dumps({"dispatchId": path.name, "decision": inspect_decision(path)}))
+        return 0
     target = path / "result.json"
     if not target.is_file():
         target = path / "run.json"
@@ -2091,6 +2096,16 @@ def _add_dispatch_commands(subparsers: Any) -> None:
         "install",
         help="Write the shims, install the plugins, and register the channel MCP server.",
     )
+    upgrade = install.add_mutually_exclusive_group()
+    upgrade.add_argument(
+        "--preview", action="store_true", help="Preview offline upgrade from this staged wheel."
+    )
+    upgrade.add_argument(
+        "--upgrade", metavar="SHA256", help="Apply the pinned preview without provider commands."
+    )
+    upgrade.add_argument(
+        "--rollback", metavar="SHA256", help="Restore a previous upgrade snapshot."
+    )
     install.add_argument(
         "--harness",
         action="append",
@@ -2326,7 +2341,14 @@ def _add_run_commands(subparsers: Any) -> None:
     usage.add_argument(
         "--json", action="store_true", dest="json_output", help="Print the report as JSON."
     )
+    repair = run_commands.add_parser(
+        "repair-ledger", help="Reconcile deferred reporting rows without dispatch."
+    )
+    repair.add_argument("dispatch_id")
     show = run_commands.add_parser("show", help="Show one run record.")
+    show.add_argument(
+        "--decision", action="store_true", help="Check the current decision and artifact evidence."
+    )
     show.add_argument("dispatch_id", nargs="?", default=None)
     logs = run_commands.add_parser("logs", help="Print a run's stdout and/or stderr.")
     logs.add_argument("dispatch_id")
@@ -2722,6 +2744,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "_steer-gate":
         return _steer_gate()
     if args.command == "install":
+        if args.preview or args.upgrade is not None or args.rollback is not None:
+            from .installation_upgrade import upgrade_cli
+
+            return upgrade_cli(args)
         return _install(args.harnesses, args.plugin_hosts)
     if args.command == "uninstall":
         return _uninstall()
@@ -2840,8 +2866,19 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_path(args.dispatch_id, args.cd)
     if args.runs_command == "usage":
         return _runs_usage(args)
+    if args.runs_command == "repair-ledger":
+        from .ledger_repair import reconcile
+
+        try:
+            reconcile(os.environ, find_run(os.environ, args.dispatch_id))
+        except OSError, ValueError:
+            print(
+                "pitwall agents: cannot reconcile ledger, check run ID and storage", file=sys.stderr
+            )
+            return 1
+        return 0
     if args.runs_command == "show":
-        return _runs_show(args.dispatch_id)
+        return _runs_show(args.dispatch_id, decision=args.decision)
     if args.runs_command == "logs":
         return _runs_logs(args.dispatch_id, args.channel)
     if args.runs_command == "diff":
