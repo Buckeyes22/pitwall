@@ -1143,6 +1143,35 @@ def answer_once(
 ) -> dict[str, Any]:
     """Write an idempotent answer, rejecting a conflicting duplicate."""
 
+    answer, _ = answer_once_reporting(
+        env, dispatch_id, ask_id, choice, note=note, answered_by=answered_by
+    )
+    return answer
+
+
+def _own_write(answer: Mapping[str, Any], note: str | None, answered_by: str) -> bool:
+    """Whether an existing answer is this caller's: it carries the caller's own note."""
+    return (
+        note is not None and answer.get("note") == note and answer.get("answered_by") == answered_by
+    )
+
+
+def answer_once_reporting(
+    env: Mapping[str, str],
+    dispatch_id: str,
+    ask_id: str,
+    choice: str,
+    *,
+    note: str | None = None,
+    answered_by: str = "orchestrator",
+) -> tuple[dict[str, Any], bool]:
+    """Like ``answer_once``, and say whether this call wrote the answer.
+
+    ``True`` only when this call's own explicit answer was written. An answer that was
+    already there, even with the same choice, or a default that won the deadline, is
+    returned with ``False``, so a caller can tell its own write from someone else's.
+    """
+
     dispatch_id = require_dispatch_id(dispatch_id)
     if not isinstance(ask_id, str) or len(ask_id) != 4 or not ask_id.isdigit():
         raise ManagedChannelError("ask_id must be a four-digit sequence id")
@@ -1174,12 +1203,13 @@ def answer_once(
         # ordinary explicit duplicates and conflicts retain their previous
         # idempotence semantics.
         if existing.get("answered_by") == "default":
-            return existing
+            return existing, False
         if existing.get("choice") != choice:
             raise ManagedChannelError(
                 f"ask {ask_id} already has a conflicting answer {existing.get('choice')!r}"
             )
-        return existing
+        # A caller retrying after a crash finds its own earlier write by its note.
+        return existing, _own_write(existing, note, answered_by)
     # The parent endpoint is allowed to answer an ask only before its precise
     # effective deadline.  Resolve the validated default through the same
     # exclusive mailbox create used by the child so a concurrent writer cannot
@@ -1190,7 +1220,7 @@ def answer_once(
         except MailboxError as exc:
             raise ManagedChannelError(str(exc)) from exc
         if answer.get("answered_by") == "default" or answer.get("choice") == choice:
-            return answer
+            return answer, False
         raise ManagedChannelError(
             f"ask {ask_id} already has a conflicting answer {answer.get('choice')!r}"
         )
@@ -1203,7 +1233,7 @@ def answer_once(
         except MailboxError as exc:
             raise ManagedChannelError(str(exc)) from exc
         if answer.get("answered_by") == "default" or answer.get("choice") == choice:
-            return answer
+            return answer, False
         raise ManagedChannelError(
             f"ask {ask_id} already has a conflicting answer {answer.get('choice')!r}"
         )
@@ -1219,15 +1249,18 @@ def answer_once(
         # apply the same idempotence rule before surfacing the error.
         existing = box.get_answer(ask_id)
         if existing is not None:
-            if existing.get("answered_by") == "default" or existing.get("choice") == choice:
-                return existing
+            if existing.get("answered_by") == "default":
+                return existing, False
+            if existing.get("choice") == choice:
+                return existing, _own_write(existing, note, answered_by)
             raise ManagedChannelError(
                 f"ask {ask_id} already has a conflicting answer {existing.get('choice')!r}"
             ) from exc
         raise ManagedChannelError(str(exc)) from exc
     emitter.emit_ask_resolved(ask_id, str(answer["answered_by"]))
     del ask
-    return answer
+    # write_answer turns a late explicit answer into the default: that is not this caller's.
+    return answer, answer.get("answered_by") == answered_by and answer.get("choice") == choice
 
 
 def steer_once(
@@ -1286,6 +1319,7 @@ __all__ = [
     "ManagedChannelError",
     "WaitCancelled",
     "answer_once",
+    "answer_once_reporting",
     "require_dispatch_id",
     "start_dispatch",
     "steer_once",

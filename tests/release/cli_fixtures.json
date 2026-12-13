@@ -94,6 +94,17 @@
   "database": false,
   "exit": 0
  },
+ "pitwall|agents project-issuer": {
+  "argv": [
+   "agents",
+   "project-issuer",
+   "--identity-fd",
+   "99"
+  ],
+  "database": false,
+  "exit": 78,
+  "stderr_contains": "project control is not enabled"
+ },
  "pitwall|agents migrate": {
   "argv": [
    "agents",

@@ -11,7 +11,10 @@ import traceback
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
+
+if TYPE_CHECKING:
+    from .project_dispatch import IdentityResolver
 
 from .channel import (
     CHANNEL_DISPATCH_ENV,
@@ -277,16 +280,34 @@ STEER_AND_WAIT_TOOL = {
 }
 
 PROJECT_CONTROL_PROPERTIES: dict[str, Any] = {
-    "operation": {"type": "string", "enum": ["status", "acquire", "dispatch", "observe", "answer"]},
+    "operation": {
+        "type": "string",
+        "enum": [
+            "status",
+            "acquire",
+            "dispatch",
+            "observe",
+            "answer",
+            "stop",
+            "observe_stop",
+            "route_admission",
+            "prepare_dispatch",
+            "dispatch_receipt",
+            "cancel_dispatch",
+            "retire_unissued_dispatch",
+        ],
+    },
     "controller_id": {"type": "string", "minLength": 1, "maxLength": 128},
     "binding_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "owner": {"type": "string", "minLength": 1, "maxLength": 128},
     "epoch": {"type": "integer", "minimum": 0},
     "key": {"type": "string", "minLength": 1, "maxLength": 128},
     "launch_key": {"type": "string", "minLength": 1, "maxLength": 128},
+    "dispatch_id": {"type": "string", "format": "uuid"},
     "request": {"type": "object"},
     "ask_id": {"type": "string"},
     "choice": {"type": "string"},
+    "nonce": {"type": "string", "pattern": "^[0-9a-f]{32,64}$"},
 }
 PROJECT_CONTROL_TOOL = {
     "name": "project_control",
@@ -296,6 +317,36 @@ PROJECT_CONTROL_TOOL = {
         "properties": PROJECT_CONTROL_PROPERTIES,
         "required": ["operation", "controller_id", "binding_hash"],
         "additionalProperties": False,
+        "allOf": [
+            {
+                "if": {"properties": {"operation": {"const": "stop"}}, "required": ["operation"]},
+                "then": {
+                    "required": ["owner", "epoch", "key", "launch_key", "dispatch_id"],
+                    "properties": {
+                        "ask_id": False,
+                        "choice": False,
+                        "request": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "message": {"type": "string", "minLength": 1},
+                                "deadline_s": {"type": "integer", "minimum": 1, "maximum": 300},
+                            },
+                        },
+                    },
+                },
+            },
+            {
+                "if": {
+                    "properties": {"operation": {"const": "observe_stop"}},
+                    "required": ["operation"],
+                },
+                "then": {
+                    "required": ["owner", "epoch", "key", "launch_key", "dispatch_id"],
+                    "properties": {"request": False, "ask_id": False, "choice": False},
+                },
+            },
+        ],
     },
     "annotations": {
         "readOnlyHint": False,
@@ -499,8 +550,16 @@ class SubagentTools:
         return result
 
 
-def build_server(env: Mapping[str, str], stdin: BinaryIO, stdout: BinaryIO) -> ChannelServer:
+def build_server(
+    env: Mapping[str, str],
+    stdin: BinaryIO,
+    stdout: BinaryIO,
+    *,
+    project_identity: IdentityResolver | None = None,
+) -> ChannelServer:
     server = ChannelServer(env, stdin, stdout)
+    if project_identity is not None and server.role != "orchestrator":
+        return server
     if server.role == "subagent":
         subagent = SubagentTools(env)
         server.register(ASK_TOOL, subagent.ask)
@@ -508,6 +567,22 @@ def build_server(env: Mapping[str, str], stdin: BinaryIO, stdout: BinaryIO) -> C
         server.register(ACK_STEER_TOOL, subagent.ack_steer)
     elif server.role == "orchestrator":
         orchestrator = OrchestratorTools(env)
+        if project_identity is not None:
+            # Trusted host/session wiring only, never tool arguments or an env
+            # declaration. A scoped issuer receives no controller/broad tools.
+            if env.get("PITWALL_AGENTS_PROJECT_CONTROL") == "1":
+                from .project_control import ProjectControl
+                from .project_dispatch import PROJECT_DISPATCH_TOOL, issue
+
+                server = ChannelServer(env, stdin, stdout, allowed_tools=("project_dispatch",))
+                control = ProjectControl(orchestrator.env, orchestrator)
+                server.register(
+                    PROJECT_DISPATCH_TOOL,
+                    lambda args, cancel, progress: issue(
+                        control, project_identity, args, cancel, progress
+                    ),
+                )
+            return server
         server.register(INBOX_TOOL, orchestrator.inbox)
         server.register(ANSWER_ASK_TOOL, orchestrator.answer)
         server.register(DISPATCH_AND_WAIT_TOOL, orchestrator.dispatch_and_wait)

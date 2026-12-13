@@ -79,6 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is recorded without registering a Codex route. Examples select 6.2 Sol, earlier model IDs
   remain usable, and dispatches without a selector keep the operator's configured default.
 
+- Project controllers can prepare launches for a host-authenticated Linux issuer, reconcile
+  receipts, retire unissued requests and request cooperative stops. Answer receipts record
+  creation and support caller nonces. Hosts can request sensitive route environment values
+  explicitly with `pitwall agents profiles resolve SPEC --json --env-values`.
+
 - Added GPT-6.3 Astra to Codex routing with model-specific persistent effort support.
   The open-weight picker now includes Qwen4-35B-A3B for compatible endpoints.
 

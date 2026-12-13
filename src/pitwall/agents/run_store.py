@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,6 +35,8 @@ def utc_now() -> str:
 TERMINAL_STATES = frozenset({"preflight_failed", "succeeded", "failed", "timed_out", "cancelled"})
 
 
+#: Set for a project-issued dispatch: its run publishes identity-bound cleanup proof.
+OWNED_CLEANUP_ENV = "PITWALL_AGENTS_OWNED_CLEANUP"
 #: Set by the managed launcher for its supervisor: child output goes to the run logs only.
 MANAGED_LAUNCH_ENV = "PITWALL_AGENTS_MANAGED_LAUNCH"
 
@@ -47,6 +49,8 @@ def newest_mtime(run_dir: Path) -> float:
     """The latest modification time of a run directory or any file directly in it."""
     newest = 0.0
     for path in (run_dir, *run_dir.iterdir()):
+        if path.name == "stop-resume-admission":
+            continue  # internal locking is not run activity
         try:
             newest = max(newest, path.stat().st_mtime)
         except OSError:
@@ -126,7 +130,47 @@ def terminate_harness(document: Mapping[str, Any], grace_seconds: float) -> int 
     return pgid if terminate_process_group(pgid, identity, grace_seconds) else None
 
 
+@contextlib.contextmanager
+def _abandoned_cleanup_lock(env: Mapping[str, str], run_dir: Path) -> Iterator[None]:
+    """Serialize abandoned finalization and deletion using an external stable lock."""
+    import fcntl
+
+    root = state_root(env) / "run-cleanup-locks" / run_dir.name
+    ensure_private_directory(root)
+    fd = os.open(root / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def _abandoned_admission(run_dir: Path) -> Iterator[os.stat_result | None]:
+    """Keep original age only when admission still names the same run document."""
+    from .project_control import locked
+
+    snapshot = (run_dir / "run.json").read_bytes()
+    before = run_dir.stat()
+    after_snapshot = (run_dir / "run.json").read_bytes()
+    with locked(run_dir / "stop-resume-admission"):
+        # Creating the admission directory changes the parent timestamp. A
+        # concurrent resume's document/time must instead survive unchanged.
+        current = (run_dir / "run.json").read_bytes()
+        seen = before if snapshot == after_snapshot == current else None
+        if seen is not None:
+            os.utime(run_dir, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+        yield seen
+
+
 def finalize_abandoned(env: Mapping[str, str], run_dir: Path, reason: str) -> None:
+    with _abandoned_admission(run_dir) as seen, _abandoned_cleanup_lock(env, run_dir):
+        _finalize_abandoned_locked(env, run_dir, reason, seen)
+
+
+def _finalize_abandoned_locked(
+    env: Mapping[str, str], run_dir: Path, reason: str, seen: os.stat_result | None = None
+) -> None:
     """Record an abandoned run as failed, keeping the reason in ``abandoned.json``.
 
     A harness that outlived its supervisor is terminated first, so a ``failed`` record
@@ -134,11 +178,11 @@ def finalize_abandoned(env: Mapping[str, str], run_dir: Path, reason: str) -> No
     """
     store = RunStore(state_root(env), run_dir.name)
     document = json.loads(store.artifact("run.json").read_text(encoding="utf-8"))
-    if document.get("state") in TERMINAL_STATES:
+    if document.get("state") in TERMINAL_STATES or document.get("state") == "paused":
         return
     # The temp files written below bump the directory mtime; keep the run's real age so
     # cleanup and ``runs list`` do not make an old dead run look new.
-    seen = run_dir.stat()
+    seen = seen or run_dir.stat()
     terminated = terminate_harness(document, ABANDONED_HARNESS_GRACE_SECONDS) is not None
     stamp = utc_now()
     try:
@@ -166,14 +210,34 @@ def finalize_abandoned(env: Mapping[str, str], run_dir: Path, reason: str) -> No
 
 def reconcile_run(env: Mapping[str, str], run_dir: Path) -> str | None:
     """Record *run_dir* as failed when its supervisor is gone; return the reason, else None."""
-    reason = abandoned_reason(env, run_dir)
-    if reason is not None:
-        finalize_abandoned(env, run_dir, reason)
-    return reason
+    # Read the current attempt only after acquiring both fences. A resume that
+    # won admission must never be finalized using an earlier abandonment reason.
+    with _abandoned_admission(run_dir) as seen, _abandoned_cleanup_lock(env, run_dir):
+        reason = abandoned_reason(env, run_dir)
+        if reason is not None:
+            _finalize_abandoned_locked(env, run_dir, reason, seen)
+        return reason
+
+
+def _fsync_directory(path: Path) -> None:
+    if os.name != "posix":
+        return
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def ensure_private_directory(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+    missing = []
+    parent = path
+    while not parent.exists():
+        missing.append(parent)
+        parent = parent.parent
+    for directory in reversed(missing):
+        directory.mkdir(exist_ok=True, mode=DIRECTORY_MODE)
+        _fsync_directory(directory.parent)
     with contextlib.suppress(OSError):
         path.chmod(DIRECTORY_MODE)
 
@@ -190,6 +254,7 @@ def atomic_write_bytes(path: Path, content: bytes) -> None:
             os.fsync(handle.fileno())
         os.replace(temp_path, path)
         path.chmod(FILE_MODE)
+        _fsync_directory(path.parent)
     finally:
         with contextlib.suppress(FileNotFoundError):
             temp_path.unlink()
@@ -220,6 +285,7 @@ def atomic_create_bytes(path: Path, content: bytes) -> bool:
             os.link(temp_path, path)
         except FileExistsError:
             return False
+        _fsync_directory(path.parent)
         return True
     finally:
         with contextlib.suppress(FileNotFoundError):
@@ -619,6 +685,23 @@ def _run_state_is_active(run_dir: Path) -> bool:
     return isinstance(state, str) and state not in TERMINAL_STATES and state != "paused"
 
 
+def _retain_abandoned_run(path: Path) -> bool:
+    """Keep evidence if a recorded harness may have survived its supervisor."""
+    try:
+        receipt = json.loads((path / "abandoned.json").read_bytes())
+    except FileNotFoundError:
+        return False
+    except OSError, ValueError:
+        return True
+    try:
+        run = json.loads((path / "run.json").read_bytes())
+    except OSError, ValueError:
+        return True
+    if not isinstance(receipt, dict) or not isinstance(run, dict):
+        return True
+    return "harnessProcess" in run and receipt.get("harnessTerminated") is not True
+
+
 def cleanup_runs(
     env: Mapping[str, str], *, older_than_seconds: float | None, remove_all: bool
 ) -> list[Path]:
@@ -637,6 +720,8 @@ def cleanup_runs(
         if remove_all or (
             older_than_seconds is not None and now - path.stat().st_mtime >= older_than_seconds
         ):
+            if _retain_abandoned_run(path):
+                continue
             if _managed_run_is_live(env, path) or _standalone_run_may_be_alive(env, path):
                 continue
             if not reconciled and _run_state_is_active(path):
@@ -661,9 +746,13 @@ def cleanup_runs(
                 distill_before_cleanup(env, path)
             except OSError:
                 continue  # keep the run until its routing signal can be recorded
-            if _standalone_run_may_be_alive(env, path) or _managed_run_is_live(env, path):
-                continue  # the run changed state while its signal was distilled
-            shutil.rmtree(path)
+            # Finalization can publish an abandonment receipt during distillation.
+            with _abandoned_cleanup_lock(env, path):
+                if _retain_abandoned_run(path):
+                    continue
+                if _standalone_run_may_be_alive(env, path) or _managed_run_is_live(env, path):
+                    continue
+                shutil.rmtree(path)
             # The run itself has been removed. A stale sidecar is safe to
             # clean on a later explicit cleanup pass.
             with contextlib.suppress(OSError):

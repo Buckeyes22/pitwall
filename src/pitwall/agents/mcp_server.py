@@ -94,7 +94,14 @@ def server_role(env: Mapping[str, str]) -> Role:
 
 
 class ChannelServer:
-    def __init__(self, env: Mapping[str, str], stdin: BinaryIO, stdout: BinaryIO) -> None:
+    def __init__(
+        self,
+        env: Mapping[str, str],
+        stdin: BinaryIO,
+        stdout: BinaryIO,
+        *,
+        allowed_tools: tuple[str, ...] | None = None,
+    ) -> None:
         self.env = dict(env)
         self.role = server_role(self.env)
         self._stdin = stdin
@@ -106,13 +113,16 @@ class ChannelServer:
         self._tools: dict[str, tuple[dict[str, Any], ToolHandler]] = {}
         self._workers: list[threading.Thread] = []
         self._bucket = _TokenBucket()
+        self._allowed_tools = allowed_tools
 
     def register(self, definition: dict[str, Any], handler: ToolHandler) -> None:
         self._tools[str(definition["name"])] = (definition, handler)
 
     def _visible(self) -> dict[str, tuple[dict[str, Any], ToolHandler]]:
-        allowed = {"subagent": SUBAGENT_TOOLS, "orchestrator": ORCHESTRATOR_TOOLS}.get(
-            self.role, ()
+        allowed = (
+            self._allowed_tools
+            if self._allowed_tools is not None
+            else {"subagent": SUBAGENT_TOOLS, "orchestrator": ORCHESTRATOR_TOOLS}.get(self.role, ())
         )
         return {name: entry for name, entry in self._tools.items() if name in allowed}
 

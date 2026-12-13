@@ -133,9 +133,9 @@ def test_answer_reconciles_mailbox_write_before_receipt(control, monkeypatch):
 
     def answer(*args, **kwargs):
         answers.append(args[1:4])
-        return {"choice": "yes"}
+        return {"choice": "yes"}, True
 
-    monkeypatch.setattr(project_control, "answer_once", answer)
+    monkeypatch.setattr(project_control, "answer_once_reporting", answer)
     first = call(tool, "answer", key="answer-1", launch_key="build-1", ask_id="0001", choice="yes")
     assert first["dispatch_id"] == dispatch["dispatch_id"]
     assert call(tool, "observe", key="answer-1") == first
