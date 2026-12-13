@@ -32,6 +32,16 @@ _ERROR = re.compile(
 _MODEL = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9._/+:@#-]{0,255}")
 
 
+def _decode(raw: str | bytes) -> Any:
+    def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("duplicate response field")
+        return fields
+
+    return json.loads(raw, object_pairs_hook=unique_fields)
+
+
 def _observed(data: dict[str, Any]) -> str | None:
     model = data.get("model", data.get("modelID"))
     provider = data.get("provider", data.get("providerID"))
@@ -102,6 +112,7 @@ def _outcome(data: dict[str, Any]) -> str | None:
 
 def _stream(harness: str, events: list[dict[str, Any]]) -> tuple[str, str | None]:
     start, end = _STREAMS[harness]
+    session_model = None
     model = None
     text = False
     done = False
@@ -112,16 +123,21 @@ def _stream(harness: str, events: list[dict[str, Any]]) -> tuple[str, str | None
             return _outcome(event) or "unparseable", model
         if kind == "warning":
             continue
+        if (harness == "codex" and kind == "thread.started") or (
+            harness == "pi" and kind == "session"
+        ):
+            session_model = model = _observed(event)
         if kind == start or (harness == "pi" and kind == "turn_start"):
+            # A retry may inherit explicit session metadata, never a previous turn's model.
+            model = _observed(event) or session_model
             text = done = False
             outcome = None
         if kind not in ("agent_settled", "auto_retry_end") and kind != end:
             done = False
-        if kind in (start, end, "thread.started", "session"):
-            model = _observed(event) or model
         if error := _outcome(event):
             outcome = error
         if kind == end:
+            model = _observed(event) or model
             done = True
         if harness == "codex" and kind == "item.completed":
             item = event.get("item")
@@ -203,7 +219,7 @@ def _inspect(
 ) -> tuple[str, str | None]:
     model = None
     if harness == "hermes" and report:
-        data = json.loads(report)
+        data = _decode(report)
         if not isinstance(data, dict):
             return "unparseable", None
         model = _observed(data)
@@ -219,19 +235,19 @@ def _inspect(
         return "provider-error", model
     if not text.startswith(("{", "[")):
         if last.startswith(("{", "[")):
-            terminal = json.loads(last)
+            terminal = _decode(last)
             if isinstance(terminal, dict) and (error := _outcome(terminal)):
                 return error, model
             # Don't let log lines hide an unparsed envelope in raw fallback.
             return "unparseable", model
         return ("valid" if answer.strip() else "empty"), model
     if harness in _STREAMS:
-        events = [json.loads(line) for line in text.splitlines() if line.strip()]
+        events = [_decode(line) for line in text.splitlines() if line.strip()]
         if not all(isinstance(event, dict) for event in events):
             return "unparseable", None
         status, model = _stream(harness, events)
     else:
-        status, model = _structured(harness, json.loads(text))
+        status, model = _structured(harness, _decode(text))
     if status == "valid":
         parsed = get_adapter(harness).parse_output(raw)
         if not parsed.answer.strip() or parsed.answer.strip() != answer.strip():

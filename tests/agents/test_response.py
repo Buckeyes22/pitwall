@@ -195,8 +195,49 @@ def test_hermes_report() -> None:
         (b'{"failed":true}', "provider-error"),
         (b'{"completed":false}', "incomplete"),
         (b"{", "unparseable"),
+        (b'{"failed":true,"failed":false}', "unparseable"),
     ]:
         assert (
             inspect_response("hermes", b"partial", b"partial", "selected", usage_report=report)[0]
             == expected
         )
+
+
+@pytest.mark.parametrize(
+    "session,retry,observed,identity",
+    [
+        (b"", b"", None, "unknown"),
+        (b"", b',"model":"chosen"', "chosen", "match"),
+        (b"", b',"model":"other"', "other", "mismatch"),
+        (b'{"type":"thread.started","model":"fallback"}\n', b"", "fallback", "mismatch"),
+    ],
+)
+def test_retry_identity_belongs_to_selected_turn(
+    session: bytes, retry: bytes, observed: str | None, identity: str
+) -> None:
+    raw = (
+        session
+        + b'{"type":"turn.started","model":"chosen"}\n{"type":"turn.failed"}\n'
+        + b'{"type":"turn.started"'
+        + retry
+        + b"}\n"
+        + b'{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}\n'
+        + b'{"type":"turn.completed"}'
+    )
+    assert inspect("codex", raw) == ("valid", observed, identity)
+
+
+@pytest.mark.parametrize(
+    "harness,raw",
+    [
+        ("claude", b'[{"type":"result","result":"ok","is_error":true,"is_error":false}]'),
+        ("grok", b'{"text":"ok","model":"other","model":"chosen"}'),
+        (
+            "codex",
+            b'{"type":"item.completed","item":{"type":"agent_message","text":"","text":"ok"}}\n'
+            b'{"type":"turn.completed"}',
+        ),
+    ],
+)
+def test_ambiguous_fields_are_not_evidence(harness: str, raw: bytes) -> None:
+    assert inspect(harness, raw) == ("unparseable", None, "unknown")
