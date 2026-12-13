@@ -36,6 +36,7 @@ from .dispatch import (  # shared sentinel writer; kept private to the package
     dispatch_legacy,
 )
 from .errors import EX_CONFIG, ProfileConfigError, UsageError
+from .group_result import GroupResult, group_path
 from .harnesses import get_adapter
 from .profiles import (
     RESOLVE_SKEW_SECONDS,
@@ -58,7 +59,6 @@ from .profiles import (
 from .registry import RegistryError, load_registry
 from .run_store import (
     ensure_private_directory,
-    find_run,
     state_root,
 )
 
@@ -629,7 +629,7 @@ def _dispatch_resolved(
 def _attempt_result(env: Mapping[str, str], dispatch_id: str) -> dict[str, Any] | None:
     """The attempt's ``result.json``, or None when the attempt left none to read."""
     try:
-        path = find_run(env, dispatch_id) / "result.json"
+        path = state_root(env) / "runs" / dispatch_id / "result.json"
         value = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
@@ -668,13 +668,33 @@ def _dispatch_group(
     attempt hands over only when its failure is failoverSafe: a second model must
     not start from a half-edited worktree it did not write.
     """
+    try:
+        path = group_path(env, env.get("PITWALL_AGENTS_DISPATCH_ID") or str(uuid.uuid4()))
+        summary = GroupResult(path, name)
+    except OSError, ValueError:
+        print("route-shim: cannot reserve group result", file=sys.stderr)
+        _emit_sentinel(74, leading_newline=False)
+        return 74
+
+    def finish(code: int, reason: str) -> int:
+        try:
+            final = summary.finish(code, reason)
+        except OSError:
+            print("route-shim: cannot save group result", file=sys.stderr)
+            final = 74
+        else:
+            print(f"route-shim: group result {path}", file=sys.stderr)
+        if final != code:
+            _emit_sentinel(final, leading_newline=True)
+        return final
+
     if prompt_source == "-":
         print(
             f"route-shim: group {name}: stdin prompts cannot be replayed; pass a prompt file",
             file=sys.stderr,
         )
         _emit_sentinel(64, leading_newline=False)
-        return 64
+        return finish(64, "stdin-not-replayable")
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
     code = rests.REST_EXIT
@@ -692,6 +712,7 @@ def _dispatch_group(
             model_studio_target = _model_studio_preflight(resolved, env)
         except (UsageError, PitwallError, ProfileConfigError, ProfilesError, RegistryError) as exc:
             skipped.append({"route": member, "reason": "unavailable", "kind": None, "until": None})
+            summary.skipped.append({"position": position, **skipped[-1]})
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
             continue
         child_env, subject = group_member_context(resolved, env, home)
@@ -705,6 +726,7 @@ def _dispatch_group(
                     "until": rest.until.isoformat(),
                 }
             )
+            summary.skipped.append({"position": position, **skipped[-1]})
             print(
                 f"route-shim: group {name}: skip {member} (resting until {rest.until.isoformat()})",
                 file=sys.stderr,
@@ -725,10 +747,17 @@ def _dispatch_group(
             f"route-shim: group {name}: try {member} ({position}/{len(members)})",
             file=sys.stderr,
         )
-        code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
+        run = state_root(child_env) / "runs" / dispatch_id
+        try:
+            code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
+        except KeyboardInterrupt:
+            summary.attempt(run, member, position, 130, None)
+            _emit_sentinel(130, leading_newline=True)
+            return finish(130, "cancelled")
         result = _attempt_result(child_env, dispatch_id)
-        if result is None:
-            return code
+        reason = summary.attempt(run, member, position, code, result)
+        if result is None or reason not in ("failed", "preflight-failed"):
+            return finish(code, reason)
         failure = result.get("failure")
         failure_kind = failure.get("kind") if isinstance(failure, Mapping) else None
         attempts.append(
@@ -743,7 +772,7 @@ def _dispatch_group(
             isinstance(failure, Mapping)
             and failure.get("failoverSafe") is True
             and position < len(members)
-            and replay.can_retry(str(find_run(child_env, dispatch_id) / "result.json"), dispatch_id)
+            and replay.can_retry(str(run / "result.json"), dispatch_id)
             and (result.get("status") == "preflight_failed" or env.get(replay.POLICY))
         ):
             print(
@@ -752,9 +781,9 @@ def _dispatch_group(
                 file=sys.stderr,
             )
             continue
-        return code
+        return finish(code, reason)
     if attempts:
-        return code
+        return finish(code, "exhausted")
     print(f"route-shim: group {name}: every member is resting or unavailable", file=sys.stderr)
     _emit_sentinel(rests.REST_EXIT, leading_newline=False)
-    return rests.REST_EXIT
+    return finish(rests.REST_EXIT, "all-skipped")
