@@ -28,6 +28,7 @@ from typing import Any
 from pitwall.install_hint import install_command
 
 from .broker import load_sync, pitwall_api_token_requirement, resolve_pitwall_api_token
+from .build_identity import inspect_build
 from .discovery import discover_models as run_model_discovery
 from .harnesses import adapter_ids, get_adapter
 from .http_urls import open_http_url
@@ -2689,6 +2690,28 @@ def _artifact_plugin_skips(registry: Mapping[str, Any]) -> list[DoctorCheck]:
     return checks
 
 
+def _check_build(env: Mapping[str, str]) -> DoctorCheck:
+    details, warnings, incompatible = inspect_build(env)
+    summary = f"pitwall {details['packageVersion']} revision {details['buildRevision']} via {details['executable']}"
+    if incompatible:
+        summary += " • PATH parser rejects [agents.profiles.groups], including for plain routes"
+    if warnings:
+        summary += " • " + ", ".join(warnings)
+    return DoctorCheck(
+        id="runtime.build",
+        category=RUNTIME_CATEGORY,
+        status="FAIL" if incompatible else "WARN" if warnings else "PASS",
+        summary=summary,
+        details=details,
+        remediation=(
+            "Use a group-capable pitwall first on PATH, or set PITWALL_AGENTS_PROFILES to a copy "
+            "without [agents.profiles.groups] and its subtables, then retry a plain profile."
+            if incompatible
+            else None
+        ),
+    )
+
+
 def _runtime_checks(
     repo_root: Path,
     env: Mapping[str, str],
@@ -2697,6 +2720,7 @@ def _runtime_checks(
     source_mode: bool,
 ) -> list[DoctorCheck]:
     checks = [
+        _check_build(env),
         _check_python_version(repo_root, env),
         _check_git(repo_root, env),
         _check_state_dir(repo_root, env),

@@ -36,6 +36,13 @@ doctor add physical checks for shims, plugin packages, prompts, capability cards
 reference anchors; the doctor's installation-only mode skips harness probing
 (`pitwall agents doctor --installation-only`).
 
+The build hook stamps the checkout commit into the source distribution and wheel
+(`src/build_hook.py:18`). Installation-only doctor reports that revision when available,
+the registry and parser digests, schema ranges, PATH and shim targets, and host plugin
+copies. It checks the selected parser's supported sections without importing that package.
+A configured groups table with a known older parser fails preflight even for a plain route
+(`src/pitwall/agents/doctor.py:2693`). See [build diagnostics](../agents/doctor.md#which-build-will-run-a-route).
+
 ## Live process output
 
 The process pump forwards available stdout and stderr bytes to both private run logs and

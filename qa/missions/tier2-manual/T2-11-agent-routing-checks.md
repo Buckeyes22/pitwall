@@ -62,6 +62,8 @@ echo "exit=${PIPESTATUS[0]}" | tee -a qa/.work/evidence/T2-11-doctor.txt
 ```
 
 Expected: a last line that starts `doctor:` with counts where `'fail': 0`, and `exit=0`.
+Find `runtime.build` in the saved output and check its version and executable. A source checkout
+without a stamped revision can report `unknown`.
 Compare the check groups (for example `runtime`, `provider`, `plugin`, `security`, `routes`) with
 the category list in [Doctor](../../../docs/agents/doctor.md). A missing
 documented group, or a check that flips a documented `PASS` to `FAIL`, is a finding.

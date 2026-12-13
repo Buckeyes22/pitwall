@@ -30,6 +30,30 @@ See [optional provider CLI setup](harness-cli-setup.md) for its confirmation, do
 
 `--installation-only` limits the report to runtime/install checks. `pitwall doctor` runs this mode for its agents section, and CI uses it as a smoke check.
 
+### Which build will run a route?
+
+Run `pitwall agents doctor --installation-only --json` before dispatch. In the
+`runtime.build` check, compare `executable`, `packageVersion`, `buildRevision`,
+`registrySha256` and `parserSha256` with `pathCandidates`, `pathBuild` and
+`shimTarget`. The generated route shim uses the first executable on PATH.
+Doctor inspects conventional virtual environments and source checkouts without
+executing a second CLI. A custom wrapper or a missing revision stamp can leave
+a field `unknown`. Two releases with the same version can still have different
+parser and registry digests.
+
+The check reports schema ranges and whether the parser accepts route groups.
+It also compares the local plugin and cached Claude, Codex and Copilot copies
+with the bundled manifests, skills and generated references. Duplicate caches
+can include inactive versions. Doctor reports the copies it finds without
+assuming which one a host has enabled.
+
+If the PATH parser rejects `[agents.profiles.groups]`, even a plain profile
+fails before launch. Put a compatible CLI first on PATH. For temporary recovery,
+make a private copy of the configuration, remove the entire groups table and
+its subtables from the copy and set `PITWALL_AGENTS_PROFILES` to its absolute
+path. Rerun the check, then select a plain profile. Unset the override once the
+CLI supports groups. Doctor leaves the original file unchanged.
+
 ### Channel checks
 
 The default run reports registration and protocol health separately from live delivery:
