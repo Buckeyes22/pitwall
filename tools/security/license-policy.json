@@ -1050,13 +1050,6 @@
         "distributed": false,
         "reason": "CI test dependency; not shipped; the lock entry carries no license field; verified ISC from the installed package's package.json"
       },
-      "ws@8.22.0": {
-        "version": "8.22.0",
-        "license": "UNKNOWN",
-        "verified_license": "MIT",
-        "distributed": false,
-        "reason": "CI test dependency; not shipped; the lock entry carries no license field; verified MIT from the installed package's package.json"
-      },
       "yaml@2.9.0": {
         "version": "2.9.0",
         "license": "UNKNOWN",
