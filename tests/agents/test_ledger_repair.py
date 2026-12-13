@@ -8,6 +8,7 @@ import pytest
 
 from pitwall.agents import ledger_repair
 from pitwall.agents.result import parse_shim_receipt
+from pitwall.agents.run_store import cleanup_runs
 from tests.agents.shim_test_support import ShimSandbox
 
 
@@ -27,14 +28,42 @@ def test_unwritable_report_recovers_without_model_call():
         assert receipt["persistence"] == "deferred"
         (run,) = s.run_directories()
         assert (run / "result.json").exists()
+        pending = {p.name: p.read_bytes() for p in run.glob("ledger-*.json")}
+        assert set(pending) == {"ledger-1-started.json", "ledger-1-finished.json"}
+        with patch("pitwall.agents.channel.distill_before_cleanup") as distill:
+            assert cleanup_runs(env, older_than_seconds=0, remove_all=False) == []
+            assert cleanup_runs(env, older_than_seconds=None, remove_all=True) == []
+            distill.assert_not_called()
+        assert {p.name: p.read_bytes() for p in run.glob("ledger-*.json")} == pending
         blocked.unlink()
         env = s.environment()
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(lambda _: ledger_repair.reconcile(env, run), range(4)))
         assert sorted(row["event"] for row in s.ledger_records()) == ["finished", "started"]
         assert len(s.run_directories()) == 1
+        assert cleanup_runs(env, older_than_seconds=0, remove_all=False) == [run]
+        assert not run.exists()
     finally:
         s.cleanup()
+
+
+def test_cleanup_rechecks_pending_report_after_distillation(tmp_path):
+    env = {"XDG_STATE_HOME": str(tmp_path), "PITWALL_AGENTS_LEDGER": str(tmp_path / "ledger")}
+    run = ledger_repair.state_root(env) / "runs" / "id"
+    run.mkdir(parents=True)
+    row = {"dispatch_id": run.name, "attempt": 2, "event": "paused"}
+
+    def stage_report(env, path):
+        assert path == run
+        with patch.object(ledger_repair, "_append", side_effect=PermissionError):
+            assert ledger_repair.publish(env, row)["persistence"] == "deferred"
+
+    with patch("pitwall.agents.channel.distill_before_cleanup", side_effect=stage_report):
+        assert cleanup_runs(env, older_than_seconds=None, remove_all=True) == []
+    assert json.loads((run / "ledger-2-paused.json").read_bytes()) == row
+    ledger_repair.reconcile(env, run)
+    assert cleanup_runs(env, older_than_seconds=None, remove_all=True) == [run]
+    assert json.loads((tmp_path / "ledger").read_bytes()) == row
 
 
 @pytest.mark.parametrize("error", [PermissionError(), OSError(28, "disk full"), InterruptedError()])

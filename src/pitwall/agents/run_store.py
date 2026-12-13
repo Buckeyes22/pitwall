@@ -728,6 +728,14 @@ def _retain_abandoned_run(path: Path) -> bool:
     return "harnessProcess" in run and receipt.get("harnessTerminated") is not True
 
 
+def _has_pending_ledger_events(path: Path) -> bool:
+    """Only successful delivery or repair can retire staged ledger events."""
+    try:
+        return any(entry.match("ledger-*-*.json") for entry in path.iterdir())
+    except OSError:
+        return True  # An unreadable outbox cannot be presumed empty.
+
+
 def cleanup_runs(
     env: Mapping[str, str], *, older_than_seconds: float | None, remove_all: bool
 ) -> list[Path]:
@@ -746,7 +754,7 @@ def cleanup_runs(
         if remove_all or (
             older_than_seconds is not None and now - path.stat().st_mtime >= older_than_seconds
         ):
-            if _retain_abandoned_run(path):
+            if _retain_abandoned_run(path) or _has_pending_ledger_events(path):
                 continue
             if _managed_run_is_live(env, path) or _standalone_run_may_be_alive(env, path):
                 continue
@@ -772,11 +780,13 @@ def cleanup_runs(
                 distill_before_cleanup(env, path)
             except OSError:
                 continue  # keep the run until its routing signal can be recorded
-            # Finalization can publish an abandonment receipt during distillation.
+            # Finalization can publish a receipt or stage a ledger event during distillation.
             with _abandoned_cleanup_lock(env, path):
                 if _retain_abandoned_run(path):
                     continue
                 if _standalone_run_may_be_alive(env, path) or _managed_run_is_live(env, path):
+                    continue
+                if _has_pending_ledger_events(path):
                     continue
                 shutil.rmtree(path)
             # The run itself has been removed. A stale sidecar is safe to
