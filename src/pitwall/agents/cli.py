@@ -1334,7 +1334,7 @@ def _routes_refresh(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _routes_resolve(spec: str, json_output: bool) -> int:
+def _routes_resolve(spec: str, json_output: bool, env_values: bool = False) -> int:
     try:
         registry, config, home = _routes_context()
         resolved = resolve_profile(
@@ -1362,6 +1362,9 @@ def _routes_resolve(spec: str, json_output: bool) -> int:
         "effort": resolved.effort,
         "effortSource": resolved.effort_source,
     }
+    if env_values:
+        # Asked for by name, for a host that launches the harness itself. May hold credentials.
+        payload["env"] = dict(resolved.env_updates)
     if json_output:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
@@ -2527,6 +2530,11 @@ def _add_routes_commands(subparsers: Any) -> None:
     )
     routes_resolve.add_argument("spec")
     routes_resolve.add_argument("--json", action="store_true", dest="json_output")
+    routes_resolve.add_argument(
+        "--env-values",
+        action="store_true",
+        help="Include environment values in --json output. These may include credentials.",
+    )
     routes_probe = routes_commands.add_parser("probe", help="Probe a profile's endpoint.")
     routes_probe.add_argument("name")
     routes_probe.add_argument("--json", action="store_true", dest="json_output")
@@ -2636,6 +2644,27 @@ def _add_pitwall_and_workflow_commands(subparsers: Any) -> None:
         "mcp",
         help="Serve the channel MCP server over stdio (what `pitwall mcp serve channel` runs).",
     )
+    issuer = subparsers.add_parser(
+        "project-issuer",
+        help="Serve project_dispatch over stdio for a trusted host holding an identity socket.",
+    )
+    issuer.add_argument("--identity-fd", type=int, required=True)
+
+
+def _project_issuer(identity_fd: int, env: Mapping[str, str]) -> int:
+    """Host-started issuer: every identity answer comes over the inherited socket."""
+    from .mcp_tools import build_server
+    from .project_host import HostIdentityResolver
+
+    if env.get("PITWALL_AGENTS_PROJECT_CONTROL") != "1":
+        print("pitwall agents: project control is not enabled for this host", file=sys.stderr)
+        return EX_CONFIG
+    try:
+        resolver = HostIdentityResolver(identity_fd)
+    except (OSError, ValueError) as exc:
+        print(f"pitwall agents: project identity channel refused: {exc}", file=sys.stderr)
+        return EX_CONFIG
+    return build_server(env, sys.stdin.buffer, sys.stdout.buffer, project_identity=resolver).serve()
 
 
 def _add_queue_commands(subparsers: Any) -> None:
@@ -2700,6 +2729,8 @@ def main(argv: list[str] | None = None) -> int:
         from . import mcp_server
 
         return mcp_server.main(os.environ)
+    if args.command == "project-issuer":
+        return _project_issuer(args.identity_fd, os.environ)
     if args.command in {"dispatch", "_shim"}:
         from .dispatch import dispatch_legacy
 
@@ -2752,7 +2783,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.routes_command == "show":
             return _routes_show(args.name)
         if args.routes_command == "resolve":
-            return _routes_resolve(args.spec, args.json_output)
+            return _routes_resolve(args.spec, args.json_output, args.env_values)
         if args.routes_command == "probe":
             return _routes_probe(args.name, args.json_output, args.timeout)
         if args.routes_command == "discover":

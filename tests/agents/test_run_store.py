@@ -230,6 +230,8 @@ class RunStoreTests(unittest.TestCase):
                 self.assertIsNone(harness.poll())
                 abandoned = json.loads(store.artifact("abandoned.json").read_text(encoding="utf-8"))
                 self.assertIs(False, abandoned["harnessTerminated"])
+                self.assertEqual([], cleanup_runs(env, older_than_seconds=None, remove_all=True))
+                self.assertTrue(store.artifact("abandoned.json").is_file())
         finally:
             harness.kill()
             harness.wait()
@@ -375,6 +377,38 @@ class RunStoreTests(unittest.TestCase):
             removed = cleanup_runs(env, older_than_seconds=7 * 86400, remove_all=False)
             self.assertEqual([store.path], removed)
             self.assertFalse(store.path.exists())
+
+    def test_cleanup_requires_explicit_termination_for_an_abandoned_harness(self) -> None:
+        for record in (b"{", b"[]", b"{}", b'{"harnessTerminated": 1}'):
+            with self.subTest(record=record), tempfile.TemporaryDirectory() as directory:
+                env = {"HOME": directory, "XDG_STATE_HOME": str(Path(directory) / "state")}
+                store = self._run(env, "00000000-0000-4000-8000-0000000000bb", state="failed")
+                document = json.loads(store.artifact("run.json").read_text())
+                document["harnessProcess"] = {"pgid": 42, "pidStartIdentity": "linux:123"}
+                store.write_json("run.json", document)
+                store.write_bytes("abandoned.json", record)
+                self.assertEqual([], cleanup_runs(env, older_than_seconds=0, remove_all=False))
+                self.assertEqual(record, store.artifact("abandoned.json").read_bytes())
+                store.write_json("abandoned.json", {"harnessTerminated": True})
+                self.assertEqual(
+                    [store.path], cleanup_runs(env, older_than_seconds=0, remove_all=False)
+                )
+
+    def test_cleanup_rechecks_harness_termination_after_distillation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"HOME": directory, "XDG_STATE_HOME": str(Path(directory) / "state")}
+            store = self._run(env, "00000000-0000-4000-8000-0000000000bc", state="failed")
+            document = json.loads(store.artifact("run.json").read_text())
+            document["harnessProcess"] = {"pgid": 42, "pidStartIdentity": "linux:123"}
+            store.write_json("run.json", document)
+
+            def publish_abandonment(_env: dict[str, str], path: Path) -> None:
+                self.assertEqual(store.path, path)
+                store.write_json("abandoned.json", {"harnessTerminated": False})
+
+            with mock.patch("pitwall.agents.channel.distill_before_cleanup", publish_abandonment):
+                self.assertEqual([], cleanup_runs(env, older_than_seconds=None, remove_all=True))
+            self.assertTrue(store.artifact("abandoned.json").is_file())
 
     def test_cleanup_keeps_a_nonterminal_run_whose_supervisor_is_alive(self) -> None:
         from pitwall.agents import pids

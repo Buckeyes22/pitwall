@@ -143,3 +143,41 @@ and `epoch`. Dispatch requires `key` and a `request` with `route`, `prompt`, `ta
 `timeout_seconds`. Answer requires `key`, `launch_key`, `ask_id` and `choice`. Start the MCP server
 in the desired worktree: there is no caller-controlled cwd argument. Existing child-channel
 capability checks, managed harness pinning and MCP call-rate limits still apply.
+
+### Host-authenticated project dispatch
+
+A trusted Linux parent can separate controller admission from launch. The controller calls
+`prepare_dispatch` with a request containing the exact `intent` and expected `issuer`. This
+permanently closes the controller's direct dispatch path, even after an epoch change. The
+intent binds the project, controller, decision, scope, action, session and specialist request.
+Builders and fixers request write mode. Reviewers request read mode. Scope matching verifies
+the host's authorization for the requested paths. The managed launcher uses a shared workspace
+and does not enforce a filesystem sandbox. Spending-bound intents and route admission are
+unavailable and fail closed.
+
+With project control enabled, the parent starts `pitwall agents project-issuer --identity-fd N`
+with one end of a Unix stream socket pair. The parent must authenticate the orchestrator
+independently. The issuer sends a newline-delimited `{"method":"current"}` request at each
+identity check. The host replies on one line with the current JSON principal defined by
+`ProjectDispatchPrincipal` in `src/pitwall/agents/project_dispatch.py`, or `null` to deny.
+The issuer checks the parent socket credentials and live ancestor identity. Its only MCP tool,
+`project_dispatch`, takes `controller_id`, `binding_hash`, `key` and the prepared `request_hash`.
+Ordinary channel servers never expose it.
+
+Use `dispatch_receipt` to reconcile a lost reply or `cancel_dispatch` to fence an unissued
+request. A launch reservation with missing execution evidence remains unknown.
+`retire_unissued_dispatch` requires the matching admission, checkpoint, revisions and new owner.
+Only an unissued key can be retired. For an issued launch, use `stop` with its own key,
+`launch_key` and full `dispatch_id`, then `observe_stop` with those same values. A stop
+acknowledgement and a terminal state each carry less evidence than verified process cleanup.
+The Linux supervisor records cleanup separately and guards against resuming a stopped run.
+Run cleanup retains abandoned runs with recorded harnesses when termination is unconfirmed.
+It checks again after distillation, under the same lock that protects abandonment records.
+
+An `answer` may include a nonce of 32 to 64 lowercase hexadecimal digits. Compare it with
+the stored answer's note. The receipt's `created` flag records whether the original operation
+wrote that answer. A replay of the same key returns the saved receipt.
+
+For a host launching a harness itself, `pitwall agents profiles resolve SPEC --json --env-values`
+includes resolved environment values. They can contain credentials. Keep the output out of
+logs and transcripts. By default the command lists only environment names.

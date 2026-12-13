@@ -344,3 +344,10 @@ interface and does not claim distributed locking or infer task completion from p
 Hermetic coverage in `tests/agents/test_project_control.py` includes duplicate/conflicting keys,
 lost response lookup, interrupted reservation, ownership replacement during launch, stale owners
 using new keys, binding/cwd mismatch, answer replay, and default/opt-in/specialist MCP visibility.
+
+The host-authenticated path in `src/pitwall/agents/project_dispatch.py` shares that lock.
+`tests/agents/test_project_issuer.py` and `tests/agents/test_project_dispatch.py` exercise the
+inherited identity socket, revocation, scope binding and durable receipts with inert hosts.
+`tests/agents/test_project_retirement.py` covers fencing and checkpoint replay.
+`tests/agents/test_project_stop.py` distinguishes mailbox delivery from Linux descendant cleanup,
+and `tests/agents/test_answer_provenance.py` checks answer authorship across retries.

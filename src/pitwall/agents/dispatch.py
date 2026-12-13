@@ -53,7 +53,9 @@ from .process import ProcessResult, run_process
 from .profiles import resolved_endpoint
 from .result import validate_group, validate_result
 from .run_store import (
+    FILE_MODE,
     MANAGED_LAUNCH_ENV,
+    OWNED_CLEANUP_ENV,
     TERMINAL_STATES,
     RunStore,
     append_jsonl,
@@ -398,31 +400,39 @@ class Lifecycle:
 
         The stored ``createdAt`` and transition history survive; the new
         attempt is recorded in ``run.json`` and the state moves
-        ``paused -> running``. Anything but a paused run is a caller bug.
+        ``paused -> preflighting``. Anything but a paused run is a caller bug.
         """
-        self = cls.__new__(cls)
-        self.store = store
-        self.harness = harness
-        self.model = model
-        self.context = context
-        try:
-            previous = json.loads(store.artifact("run.json").read_text(encoding="utf-8"))
-            self.created_at = str(previous.get("createdAt") or utc_now())
-            transitions = previous.get("transitions")
-            self.transitions = (
-                list(transitions)
-                if isinstance(transitions, list) and transitions
-                else [{"state": "created", "timestamp": self.created_at}]
-            )
-            self.state = str(previous.get("state") or "paused")
-        except OSError, json.JSONDecodeError, TypeError, ValueError:
-            self.created_at = utc_now()
-            self.state = "created"
-            self.transitions = [{"state": "created", "timestamp": self.created_at}]
-        if self.state != "paused":
-            raise RuntimeError(f"cannot resume a run in state {self.state!r}")
-        self.supervisor = _supervisor_record()
-        self._write()
+        from .project_control import locked
+
+        # A project stop publishes project-stop.json under this same lock, so a crash can
+        # never leave a durable stop with resume still allowed. Leaving "paused" happens under
+        # it too: a stop that read "paused" after this point would never steer this attempt.
+        with locked(store.path / "stop-resume-admission"):
+            if (store.path / "project-stop.json").exists():
+                raise RuntimeError("project stop was admitted; this dispatch cannot resume")
+            self = cls.__new__(cls)
+            self.store = store
+            self.harness = harness
+            self.model = model
+            self.context = context
+            try:
+                previous = json.loads(store.artifact("run.json").read_text(encoding="utf-8"))
+                self.created_at = str(previous.get("createdAt") or utc_now())
+                transitions = previous.get("transitions")
+                self.transitions = (
+                    list(transitions)
+                    if isinstance(transitions, list) and transitions
+                    else [{"state": "created", "timestamp": self.created_at}]
+                )
+                self.state = str(previous.get("state") or "paused")
+            except OSError, json.JSONDecodeError, TypeError, ValueError:
+                self.created_at = utc_now()
+                self.state = "created"
+                self.transitions = [{"state": "created", "timestamp": self.created_at}]
+            if self.state != "paused":
+                raise RuntimeError(f"cannot resume a run in state {self.state!r}")
+            self.supervisor = _supervisor_record()
+            self.transition("preflighting")
         emitter.emit("dispatch.resumed", {"attempt": context.attempt})
         return self
 
@@ -468,6 +478,22 @@ def _missing_binary_hint(harness_id: str) -> str:
         f"{harness_id}-shim: install it with `pitwall agents setup harnesses` (select {harness_id}), "
         "then check the setup with `pitwall agents doctor`"
     )
+
+
+def _write_cleanup_receipt(store: RunStore, lifecycle: Lifecycle, result: ProcessResult) -> None:
+    """Publish supervisor-owned group evidence before terminal state is visible."""
+    if result.cleanup is not None:
+        store.write_json(
+            "cleanup.json",
+            {
+                "schemaVersion": 1,
+                "dispatch_id": store.dispatch_id,
+                "attempt": lifecycle.context.attempt,
+                "harness": lifecycle.harness_process,
+                "supervisor": lifecycle.supervisor,
+                **result.cleanup,
+            },
+        )
 
 
 def _supervisor_record() -> dict[str, Any]:
@@ -673,6 +699,7 @@ def _finish_paused(
             revived=route_revived,
             ask_ids=pending_ids,
         )
+        _write_cleanup_receipt(store, lifecycle, process_result)
         lifecycle.transition("paused")
         if (config := load_channel_config(store.path)) is not None:
             write_channel_config(
@@ -1047,7 +1074,8 @@ class _LegacyDispatch:
             print(f"{harness_id}-shim: {exc}", file=sys.stderr)
             _emit_sentinel(1, leading_newline=False)
             return 1
-        self.lifecycle.transition("preflighting")
+        if not self.resume_mode:
+            self.lifecycle.transition("preflighting")  # a resumed lifecycle is already there
         self.emitter.emit("dispatch.preflight_started")
         return None
 
@@ -1453,6 +1481,7 @@ class _LegacyDispatch:
                     terminal_stdout_fd=None if managed or json_mode else 1,
                     terminal_stderr_fd=None if managed else 2,
                     on_start=self.lifecycle.record_harness,
+                    capture_cleanup=_owned_cleanup(env, store),
                 )
         except OSError as exc:
             print(f"{self.harness_id}-shim: cannot execute {self.binary}: {exc}", file=sys.stderr)
@@ -1705,6 +1734,7 @@ class _LegacyDispatch:
         self, state: str, outcome: str, terminal_event: str, wall_seconds: int
     ) -> None:
         env, store, result = self.env, self.store, self.process_result
+        _write_cleanup_receipt(store, self.lifecycle, result)
         channel_fields: dict[str, Any] | None = None
         if (store.path / "mailbox").is_dir():
             config = load_channel_config(store.path)
@@ -1802,6 +1832,14 @@ class _LegacyDispatch:
                 store.remove_delivery_prompt()
 
 
+def _owned_cleanup(env: Mapping[str, str], store: RunStore) -> bool:
+    """Project-issued runs publish cleanup proof on every attempt, resumed ones included."""
+    marker = store.artifact("owned-cleanup")
+    if env.get(OWNED_CLEANUP_ENV) == "1":
+        marker.touch(mode=FILE_MODE, exist_ok=True)
+    return marker.exists()
+
+
 def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None) -> int:
     """Resume a paused tier-4 run with its answers appended.
 
@@ -1820,6 +1858,12 @@ def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None)
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return 1
     full_id = run_path.name
+    if (run_path / "project-stop.json").exists():
+        print(
+            "pitwall agents: project stop was admitted; this dispatch cannot resume",
+            file=sys.stderr,
+        )
+        return 1
     try:
         run_doc = json.loads((run_path / "run.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
