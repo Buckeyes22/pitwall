@@ -271,3 +271,22 @@ consumers. Gemini on fix/r1-hosts owns the Claude, Codex and Copilot
 enforcement matrix, host checks and guide. Exercise missing sentinel,
 stale verification, stops and healthy answers in surface, hook and managed
 pytest suites. Stop at [R11](scope.md#r11) plus R24 host controls.
+
+### E11 results
+
+Integration 084917eb and 8724493b (Gemini 8f56755f). The first 142 surface
+tests passed. New tests exposed the queue ID prefix lookup and an invalid
+zero wait in the test. Corrected both and supplied explicit text answers
+for nested and channel mock executors. The final pytest selection on
+host_enforcement, mcp_event_channel, response_dispatch, task_acceptance,
+channel_steer_integration and queue_route_groups passed 140. Tests cover
+a flushed wrapper marker, missing or edited output, stop, rejected verifier,
+queue and board, CLI, real fixture MCP exchange and initialization refusal.
+Hooks see provisional attempt data before completion. Use runs show
+with --decision for the reconciled verdict. R24 host evidence is in
+[host enforcement](../host-enforcement.md). Live hosts remain unverified.
+
+## E14 · R14
+
+Gemini on fix/r1-guides from 8724493b owns claim corrections, examples,
+registry parity and guide tests. Check generated content, links and help.
