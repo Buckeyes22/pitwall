@@ -162,12 +162,16 @@ def _runs_list(json_output: bool = False) -> int:
 
 def _runs_usage(args: argparse.Namespace) -> int:
     from .caller import resolve_caller
-    from .session_usage import _public_totals, load_finished, render_text, summarize
+    from .session_usage import _public_totals, iter_finished, render_text, summarize
 
     selected_session = args.session
     if args.current:
         selected_session = resolve_caller(os.environ, start_pid=os.getppid()).session
-    totals = summarize(load_finished(os.environ), session=selected_session, since=args.since)
+    totals = summarize(
+        iter_finished(os.environ, session=selected_session, since=args.since),
+        session=selected_session,
+        since=args.since,
+    )
     if args.json_output:
         print(json.dumps({"sessions": [_public_totals(item) for item in totals]}))
         return 0

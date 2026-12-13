@@ -15,7 +15,7 @@ from typing import Any
 from .decisions import open_decisions
 from .queue_store import QueueError, QueueStore
 from .run_store import utc_now
-from .session_usage import load_finished
+from .session_usage import iter_finished
 from .token_usage import TokenUsage
 
 __all__ = ["render_text", "since_report"]
@@ -77,11 +77,17 @@ def _dispatch_ids(task: Mapping[str, Any]) -> set[str]:
     return found
 
 
-def _usage_by_dispatch(env: Mapping[str, str]) -> dict[str, TokenUsage]:
+def _usage_by_dispatch(
+    env: Mapping[str, str], *, dispatch_ids: set[str] | None = None
+) -> dict[str, TokenUsage]:
+    if dispatch_ids is not None and not dispatch_ids:
+        return {}
     rows: dict[str, TokenUsage] = {}
-    for row in load_finished(env):
+    for row in iter_finished(env):
         dispatch = row.get("dispatch_id")
         if not isinstance(dispatch, str) or not dispatch:
+            continue
+        if dispatch_ids is not None and dispatch not in dispatch_ids:
             continue
         raw = row.get("usage")
         if not isinstance(raw, Mapping):
@@ -190,7 +196,11 @@ def since_report(
         for decision in open_decisions(document, now=now_value, env=env)
     ]
 
-    usage = _usage_by_dispatch(env)
+    needed_dispatches: set[str] = set()
+    for task in document["tasks"]:
+        if isinstance(task, Mapping):
+            needed_dispatches.update(_dispatch_ids(task))
+    usage = _usage_by_dispatch(env, dispatch_ids=needed_dispatches)
     cost_tasks: dict[str, dict[str, Any] | None] = {}
     cost_total: TokenUsage | None = None
     for task in document["tasks"]:
