@@ -9,10 +9,10 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:1d7822731345b9501d669e4464b93eff933c17ad11c6b2598c5a3abc3d56f310",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:1d7822731345b9501d669e4464b93eff933c17ad11c6b2598c5a3abc3d56f310",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:a0839ee7af045b2d8b712528dcc3bcdf9efbbb0ee1b336d973370132a6308e00",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:a0839ee7af045b2d8b712528dcc3bcdf9efbbb0ee1b336d973370132a6308e00",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "kimi-k3",
@@ -21,10 +21,22 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:84dff32b6bcf4ea35c4d03bf4ef5fec660d38c3efe86a238737a4414106ed077",
-      "observedAt": "2026-09-28",
+      "observedHash": "sha256:706dde06895128849401176533284873a1f6530e58762245b774cb69242bf820",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:84dff32b6bcf4ea35c4d03bf4ef5fec660d38c3efe86a238737a4414106ed077",
       "reviewedAt": "2026-09-28"
+    },
+    {
+      "id": "kimi-k3-1-pro",
+      "url": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:70956a0ec6d50ec5aad4b68a20831b04c610be6a53f23a3d36376810f1aec00a",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:70956a0ec6d50ec5aad4b68a20831b04c610be6a53f23a3d36376810f1aec00a",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "kimi-reasoning-effort",
@@ -33,10 +45,10 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:a46386de494976ff700420c0b658946f8815c0d09b2aff7d71e48cc1ce2be6d0",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:a46386de494976ff700420c0b658946f8815c0d09b2aff7d71e48cc1ce2be6d0",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:d5bc9146acda4fb9e449a28e5a139d049571fdd4543151e3a23834cc024b85d5",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:d5bc9146acda4fb9e449a28e5a139d049571fdd4543151e3a23834cc024b85d5",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "kimi-thinking-models",
@@ -45,10 +57,22 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:7d376ed10fc4060fa60c82d47ae2d69c937afdfe0177f97fc191a4627d1c3eef",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:7d376ed10fc4060fa60c82d47ae2d69c937afdfe0177f97fc191a4627d1c3eef",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:60558f305a153ff9d93c5f056ed9921d4ac3f725487618b12fa08fe5ada82f4a",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:60558f305a153ff9d93c5f056ed9921d4ac3f725487618b12fa08fe5ada82f4a",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "kimi-parameter-reference",
+      "url": "https://platform.kimi.ai/docs/api/models-overview.md",
+      "kind": "vendor",
+      "pageType": "effort",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:b2733e917902a2f3eee9a0c9475577840b24d2048e608a584400f6c7274540a9",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:b2733e917902a2f3eee9a0c9475577840b24d2048e608a584400f6c7274540a9",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "kimi-k3-tool-calling",
@@ -57,8 +81,8 @@
       "pageType": "guidance",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:49522035056e689e508b47674d39c0bd2ac9f6d10d496b30fa7deb0b96d8cb38",
-      "observedAt": "2026-09-28",
+      "observedHash": "sha256:7f62619a7cfdc3d1ab786005213bb5ee988cdc1d419ffe16f3b06119676168f6",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:49522035056e689e508b47674d39c0bd2ac9f6d10d496b30fa7deb0b96d8cb38",
       "reviewedAt": "2026-09-28"
     },
@@ -69,8 +93,8 @@
       "pageType": "guidance",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:9caf32e3dd4b4d9a2698e5bc13c2d5067e84f379ac3e69bbf97a260f008055ac",
-      "observedAt": "2026-09-28",
+      "observedHash": "sha256:b4d4706b48265ea1cdea3ab3b8ab5a602d74f1b74188d32e988669cc7e664b2d",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:9caf32e3dd4b4d9a2698e5bc13c2d5067e84f379ac3e69bbf97a260f008055ac",
       "reviewedAt": "2026-09-28"
     },
@@ -81,8 +105,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:0632ea8e27f5c7625f9d67571cf1d8ee1d412c6c95165957b763e15b6121ffee",
-      "observedAt": "2026-09-28",
+      "observedHash": "sha256:32f7e2a863a570a925d98303759c81977015255729ecdd69a103704a2ab13f26",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:0632ea8e27f5c7625f9d67571cf1d8ee1d412c6c95165957b763e15b6121ffee",
       "reviewedAt": "2026-09-28"
     },
@@ -94,8 +118,8 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "moonshotai/Kimi-K3",
-      "observedHash": "revision:f831ab66814297da540d832a5235f8e904f29d06",
-      "observedAt": "2026-09-28",
+      "observedHash": "revision:0352df43ab9ad7b90c37b473adbcdda2d4a7a66b",
+      "observedAt": "2026-12-13",
       "reviewedHash": "revision:f831ab66814297da540d832a5235f8e904f29d06",
       "reviewedAt": "2026-09-28"
     },
@@ -124,6 +148,31 @@
       "observedAt": "2026-09-28",
       "reviewedHash": "revision:7eb5002f6aadc958aed6a9177b7ed26bb94011bb",
       "reviewedAt": "2026-09-28"
+    },
+    {
+      "id": "hf-kimi-k3.1-pro",
+      "url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "moonshotai/Kimi-K3.1-Pro",
+      "observedHash": "revision:80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "kimi-code-models",
+      "url": "https://www.kimi.com/code/docs/en/kimi-code/models",
+      "kind": "harness",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "html",
+      "observedHash": "sha256:42ead7eab3e99dfa9e7f8982e9d7d023c7898bf89732f3644f64427486f560ca",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:42ead7eab3e99dfa9e7f8982e9d7d023c7898bf89732f3644f64427486f560ca",
+      "reviewedAt": "2026-12-13"
     }
   ],
   "notPublished": [],
@@ -134,7 +183,10 @@
       "url": "https://platform.kimi.ai/docs/llms.txt",
       "pattern": "guide/(kimi-k[0-9][0-9a-z-]*)-quickstart\\.md",
       "ignore": [],
-      "seen": []
+      "seen": [
+        "kimi-k3",
+        "kimi-k3-1-pro"
+      ]
     },
     {
       "id": "moonshotai",
@@ -146,7 +198,9 @@
       ],
       "seen": [
         "Kimi-K2-Instruct-0905",
-        "Kimi-K2.5"
+        "Kimi-K2.5",
+        "Kimi-K3",
+        "Kimi-K3.1-Pro"
       ]
     }
   ]

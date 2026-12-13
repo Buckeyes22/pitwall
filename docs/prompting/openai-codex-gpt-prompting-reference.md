@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Vendor | OpenAI |
-| Models in scope | GPT-6.2 Astra/Sol; GPT-6.1 Terra/Sol; earlier GPT-6 Astra/Sol/Luna; GPT-5.x and legacy GPT-4.1 |
+| Models in scope | GPT-6.3 Astra, GPT-6.2 Astra/Sol; GPT-6.1 Terra/Sol; earlier GPT-6 Astra/Sol/Luna; GPT-5.x and legacy GPT-4.1 |
 | Primary access | OpenAI API (Responses + Chat Completions), ChatGPT, Codex (CLI / IDE extension / app / web / SDK) |
 | Official guidance | Extensive and actively maintained — dedicated prompt-engineering, model-version prompt-guidance, and Codex-specific tracks |
 | Canonical doc host | `developers.openai.com` (migrated from `platform.openai.com`); Help Center at `help.openai.com` |
@@ -87,7 +87,13 @@ Source for family roles and safety behavior: https://deploymentsafety.openai.com
 
 ## 6. GPT-6 family guidance
 
-Sources: the versioned GPT-6.2 and GPT-6 model guides and their linked pages, reviewed 2026-11-17. Earlier behavior stays attributed to the versioned GPT-6 guide; the unversioned latest-model URL now serves GPT-6.2.
+Sources: the versioned GPT-6.2 and GPT-6 model guides and their linked pages, reviewed 2026-11-17. Earlier behavior stays attributed to the versioned GPT-6 guide; use versioned pages for older releases.
+
+### GPT-6.3 Astra
+
+[OpenAI's system card](https://deploymentsafety.openai.com/gpt-6-3-astra/gpt-6-3-astra.pdf) dates the release to December 11, 2026. For complex coding, give Astra the project conventions and a concrete way to verify completion. The [API model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) lists text, image and audio input with a 1,050,000-token context window. Use low through max for fixed effort. Omit fixed effort for persistent reasoning.
+
+Codex 0.177.3 lists a 272,000-token window and defaults to medium for this model. Choose `ultra` when automatic delegation is intended or `persistent` for long-running tasks. Confirm the installed client offers the model before dispatch.
 
 ### GPT-6.2 adoption
 
@@ -109,6 +115,7 @@ The watcher also found `gpt-6-cyber`, released November 5. Its facts are recorde
 
 | Model | API id | Role | Effort values | Default effort | `none` |
 |---|---|---|---|---|---|
+| GPT-6.3 Astra | `gpt-6.3-astra` | Complex coding, design and research | low through max, plus ultra and persistent in Codex | Codex medium | not supported |
 | GPT-6.2 Astra | `gpt-6.2-astra` | Demanding reasoning, coding, and professional work | low through max; Codex additionally offers ultra | API default not stated; migration recommends medium; reviewed Codex default low | not supported |
 | GPT-6.2 Sol | `gpt-6.2-sol` | Everyday coding and agents at lower cost | low through max; Codex additionally offers ultra | API default not stated; migration recommends medium; reviewed Codex default low | not supported |
 | GPT-6.1 Terra | `gpt-6.1-terra` | Visual reasoning, computer use, and writing | none, low, medium, high, xhigh, max; Codex additionally offers ultra | API medium; reviewed Codex default low | API supported |

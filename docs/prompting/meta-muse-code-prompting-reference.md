@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Vendor | Meta |
-| Models in scope | Muse Spark 1.3 (and 1.2) and Muse Wonder (`muse-wonder-1.0`) via Muse Code; Wonder's model guidance is in [meta-muse-wonder-prompting-reference.md](meta-muse-wonder-prompting-reference.md) |
+| Models in scope | Muse Ember 1.1 and 1.0, Muse Spark Open, Muse Spark 1.3 and 1.2, and Muse Wonder (`muse-wonder-1.0`) via Muse Code; Wonder's model guidance is in [meta-muse-wonder-prompting-reference.md](meta-muse-wonder-prompting-reference.md) |
 | Primary access | Meta Model API / Muse Code CLI |
 | Official guidance | dev.meta.ai docs |
 | Compiled | 2026-08-26 |
@@ -18,7 +18,9 @@ Use `muse exec "<prompt>"` for a one-shot prompt, or `--prompt-file` to deliver 
 
 ## 3. Model and reasoning
 
-Select a model with `--model`; the shim's default is `muse-wonder-1.0`. `--reasoning-effort` takes `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `ultra`, with default `high`. The shim also passes `none` through, but Meta's API rejects it with HTTP 400, so never send it. Use `/models` to inspect available models.
+Select a model with `--model`. Pitwall defaults to `muse-wonder-1.0`. [Muse Ember](https://dev.meta.ai/docs/muse-ember) is intended for repeatable tool calls, routing and bounded subagent tasks. Use `muse-ember-1.1` for new work. Both Ember versions support Standard mode and default to `max` on Model API. Use `--reasoning-effort` to select minimal, low, medium, high, xhigh or max. The [Muse Code client](https://dev.meta.ai/docs/muse-code/configuration) handles `ultra` itself and may delegate more work. Meta rejects `none`.
+
+[Muse Spark Open](https://dev.meta.ai/docs/muse-spark-open) needs a separately served endpoint. The [open checkpoint](https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B) supports low, medium, high and xhigh, with xhigh as the default. Review the Muse Model License before deployment.
 
 ## 4. Permissions
 

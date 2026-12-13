@@ -6,23 +6,35 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
-| `longcat-2.0` | opencode | opencode-go | `opencode-go/longcat-2.0` | 262,144 tokens, output 131,072 |  |  |  |
-| `longcat-2.5-preview` | opencode | opencode-go | `opencode-go/longcat-2.5-preview-free` | 1,000,000 tokens, output 131,072 |  |  |  |
+| `longcat-2.5` | opencode | opencode-go | `opencode-go/longcat-2.5` | 1,000,000 tokens, output 262,144 |  |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `longcat-2.5` | `meituan-longcat/LongCat-2.5` | 524,288 tokens, output 262,144 |  |
+| `longcat-2.0` | `meituan-longcat/LongCat-2.0` | 262,144 tokens, output 131,072 |  |
 
 ## Statements
 
 - Stated by vendor (longcat-faq, Error Handling, Q: What does "context_length_exceeded" mean?): A context_length_exceeded error means the input plus max_tokens is over the window. Lower max_tokens or trim messages before retrying.
 - Stated by vendor (longcat-faq, Performance, Q: Is there a rate limit?): The API limits requests per key and answers 429 when exceeded. Retry with exponential backoff instead of tight loops.
 - Stated by vendor (longcat-faq, API Keys, Q: Can I use the same API Key for both OpenAI and Anthropic endpoints?): One platform key works for every LongCat model and for both the OpenAI-style and Anthropic-style endpoints.
-- Stated by vendor (longcat-change-log, 2026-09-25 LongCat-2.5-Preview Now Available): LongCat-2.5-Preview accepts image input as well as text; LongCat-2.0 stays text only. It is a preview, and OpenCode Go serves it under the -free id.
+- Stated by vendor (longcat-change-log, Version 2026-11-02, LongCat-2.5 Now Available; Version 2026-09-25, LongCat-2.5-Preview): LongCat-2.5 and its preview accept image input as well as text; LongCat-2.0 is text only. The API now serves only LongCat-2.5.
+- Shown by artifact (hf-longcat-2.5, chat_template.jinja line 2; README.md, thinking modes): The LongCat-2.5 chat template leaves thinking off unless enable_thinking is true. For agentic work turn it on and keep earlier reasoning_content, as the model card recommends.
 
 ## Disagreements
 
-- `longcat-2.0` contextWindow: longcat-quick-start states `1000000`; kept `262144`. The released config sets 262,144 positions; the vendor quick start advertises a 1M window for its own API. The artifact value is kept; the vendor API may accept more.
+- `longcat-2.5` contextWindow: longcat-quick-start states `1000000`; kept `524288`. The released config sets 524,288 positions (YaRN factor 120 over 8,192); the vendor advertises 1M for its own API. The artifact value is kept, as for LongCat-2.0.
+- `longcat-2.0` contextWindow: longcat-change-log states `1000000`; kept `262144`. The released config sets 262,144 positions; the vendor quick start advertises a 1M window for its own API. The artifact value is kept; the vendor API may accept more.
 
 ## Pending sources
 
-None.
+- longcat-quick-start: changed since it was reviewed
+- longcat-chat-api: changed since it was reviewed
+- longcat-change-log: changed since it was reviewed
 
 ## Not published
 
@@ -34,6 +46,7 @@ None recorded.
 |---|---|---|---|---|
 | longcat-quick-start | vendor | model | 2026-09-28 | <https://longcat.ai/platform/docs/> |
 | longcat-chat-api | vendor | effort | 2026-09-28 | <https://longcat.ai/platform/docs/api/chat> |
-| longcat-faq | vendor | guidance | 2026-09-28 | <https://longcat.ai/platform/docs/faq> |
+| longcat-faq | vendor | guidance | 2026-12-13 | <https://longcat.ai/platform/docs/faq> |
 | longcat-change-log | vendor | changes | 2026-09-28 | <https://longcat.ai/platform/docs/change-log> |
+| hf-longcat-2.5 | artifact | model | 2026-12-13 | <https://huggingface.co/meituan-longcat/LongCat-2.5> |
 | hf-longcat-2.0 | artifact | model | 2026-09-28 | <https://huggingface.co/meituan-longcat/LongCat-2.0> |

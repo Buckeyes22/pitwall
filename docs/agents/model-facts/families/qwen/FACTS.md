@@ -6,8 +6,23 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
+| `qwen4-max` | opencode | opencode-go | `opencode-go/qwen4-max` | 1,000,000 tokens, output 262,144 | low, high, xhigh (default high) |  |  |
 | `qwen3.8-flash` | opencode | opencode-go | `opencode-go/qwen3.8-flash` | 1,000,000 tokens |  |  |  |
 | `qwen3.8-max` | opencode | opencode-go | `opencode-go/qwen3.8-max` | 1,000,000 tokens |  |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `qwen4-35b-a3b` | `Qwen/Qwen4-35B-A3B` | 1,048,576 tokens | off, low, high, xhigh (default high) |
+| `qwen3.8-flash-next` | `Qwen/Qwen3.8-Flash-Next` | 262,144 tokens | xhigh, medium, low (default xhigh) |
+| `qwen3.8-27b` | `Qwen/Qwen3.8-27B` | 262,144 tokens | xhigh, medium, low (default xhigh) |
+| `qwen3.6-27b` | `Qwen/Qwen3.6-27B` | 262,144 tokens |  |
+| `qwen3.6-35b-a3b` | `Qwen/Qwen3.6-35B-A3B` | 262,144 tokens |  |
+| `qwen3-coder-next` | `Qwen/Qwen3-Coder-Next` | 262,144 tokens |  |
+| `qwen3.8-2.4t-a95b` | `Qwen/Qwen3.8-2.4T-A95B` | 262,144 tokens | xhigh, medium, low (default xhigh), cannot be disabled |
 
 ## Statements
 
@@ -20,6 +35,10 @@
 - Shown by artifact (hf-qwen3-coder-next, README, Model Overview note; Best Practices): Qwen3-Coder-Next never emits think blocks and needs no enable_thinking setting. The vendor suggests temperature 1.0, top_p 0.95, top_k 40.
 - Shown by artifact (hf-qwen3.8-27b, README, Model Overview, Context Length; note about the hosted version): Open Qwen3.6 and 3.8 models run 262,144 tokens natively and stretch to about 1M with scaling. Hosted qwen3.8-flash offers 1M by default.
 - Shown by artifact (hf-qwen3.8-2.4t-a95b, README.md, Qwen3.8-Max description): qwen3.8-max is the hosted release of the open Qwen3.8-2.4T-A95B, adding vision input, non-thinking mode, a 1M window, and built-in tools. The open weights are thinking-only with a 262,144 window.
+- Stated by vendor (qwen4-35b-card, API Usage, Thinking Control): The Qwen4 encoder defaults to high and preserves thinking. Its native reasoning_effort choices are off, low, high and xhigh. Check the serving engine before using top-level API aliases.
+- Stated by vendor (qwen4-35b-card, Best Practices, Sampling Parameters and Adequate Output Length): For Qwen4 use top_k 20. With thinking enabled use temperature 1.0, top_p 0.95 and presence penalty 0. With thinking disabled use 0.7, 0.8 and 1.5 respectively. Budget for both reasoning and the answer.
+- Stated by vendor (alibaba-qwen4-max, Reasoning Effort table; Default Parameters): Qwen4 Max takes low, high or xhigh effort (default high); medium becomes high and max becomes xhigh. The default thinking budget is 131,072 tokens.
+- Stated by vendor (alibaba-qwen4-max, Introduction, preview retirement note): qwen4-max-preview is retired; requests to it are routed to qwen4-max at the standard rate, so call qwen4-max directly.
 
 ## Disagreements
 
@@ -27,7 +46,16 @@ None recorded.
 
 ## Pending sources
 
-None.
+- alibaba-models: changed since it was reviewed
+- alibaba-text-models: changed since it was reviewed
+- alibaba-deep-thinking: changed since it was reviewed
+- alibaba-prompt-guide: changed since it was reviewed
+- alibaba-release-notes: changed since it was reviewed
+- hf-qwen3.8-27b: changed since it was reviewed
+- hf-qwen3.8-flash-next: changed since it was reviewed
+- hf-qwen3.6-27b: changed since it was reviewed
+- hf-qwen3.6-35b-a3b: changed since it was reviewed
+- hf-qwen3.8-2.4t-a95b: changed since it was reviewed
 
 ## Not published
 
@@ -37,6 +65,7 @@ None recorded.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
+| alibaba-qwen4-max | vendor | model | 2026-12-13 | <https://www.alibabacloud.com/help/en/model-studio/qwen4-max.md> |
 | alibaba-models | vendor | model | 2026-09-28 | <https://www.alibabacloud.com/help/en/model-studio/models.md> |
 | alibaba-text-models | vendor | model | 2026-09-28 | <https://www.alibabacloud.com/help/en/model-studio/text-generation-model.md> |
 | alibaba-deep-thinking | vendor | effort | 2026-09-28 | <https://www.alibabacloud.com/help/en/model-studio/deep-thinking.md> |
@@ -48,3 +77,5 @@ None recorded.
 | hf-qwen3.6-35b-a3b | artifact | model | 2026-09-28 | <https://huggingface.co/Qwen/Qwen3.6-35B-A3B> |
 | hf-qwen3-coder-next | artifact | model | 2026-09-28 | <https://huggingface.co/Qwen/Qwen3-Coder-Next> |
 | hf-qwen3.8-2.4t-a95b | artifact | model | 2026-09-28 | <https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B> |
+| hf-qwen4-35b-a3b | artifact | model | 2026-12-13 | <https://huggingface.co/Qwen/Qwen4-35B-A3B> |
+| qwen4-35b-card | vendor | model | 2026-12-13 | <https://huggingface.co/Qwen/Qwen4-35B-A3B/raw/main/README.md> |

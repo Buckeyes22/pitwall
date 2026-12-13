@@ -16,7 +16,7 @@ baseUrl = "http://gpu-1:8000/v1"
 
 [agents.profiles.models.glm]
 harness = "opencode"
-model = "zai-coding-plan/glm-5.3"
+model = "zai-coding-plan/glm-5.4"
 seat = "default-author"
 
 [agents.profiles.models.sol]

@@ -6,6 +6,9 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
+| `gemini-4-carbon` | agy | direct | `gemini-4-carbon` | 1,048,576 tokens, output 65,536 | low, medium, high (default medium) |  |  |
+| `gemini-4-neon` | agy | direct | `gemini-4-neon` | 1,048,576 tokens, output 65,536 | low, medium, high, xhigh (default high) |  |  |
+| `gemini-4-hydrogen` | agy | direct | `gemini-4-hydrogen` | 1,048,576 tokens, output 65,536 | low, medium, high, xhigh (default high) |  |  |
 | `gemini-4-argon` | agy | direct | `gemini-4-argon` | 1,048,576 tokens, output 65,536 | low, medium, high (default medium) |  |  |
 | `gemini-3.8-flash` | agy | direct | `gemini-3.8-flash` | 1,048,576 tokens, output 65,536 | low, medium, high (default medium) |  |  |
 | `gemini-3.6-flash` | agy | direct | `gemini-3.6-flash` |  | minimal, low, medium, high (default medium) |  |  |
@@ -14,15 +17,17 @@
 ## Statements
 
 - Stated by vendor (google-changelog, July 21, 2026, Deprecated parameters): Leave temperature, top_p, and top_k out of Gemini requests; Google deprecated all three in July 2026.
-- Stated by harness (antigravity-models, Reasoning model, plan table and footnotes): agy serves Gemini 4 Argon on paid Google AI Pro, Ultra, and Enterprise plans, not on Free, Plus, or a Pro trial; 3.7 Flash, 3.6 Flash, and 3.1 Pro are Enterprise only. Run agy models to see what an account can pin.
+- Stated by harness (antigravity-models, Reasoning model, plan table and footnotes): Antigravity offers Hydrogen on all plans. Carbon and Neon require eligible Pro, Ultra or Enterprise access. Argon and 3.8 Flash are Enterprise-only. Check agy models before pinning a route.
+- Stated by harness (antigravity-models, Reasoning model, Extra level and Gemini 4 Neon thinking levels): Antigravity defaults to medium. Neon and Hydrogen allow xhigh via --effort xhigh or an -xhigh model suffix. Use one form per request. Carbon tops out at high.
+- Stated by vendor (google-changelog, December 2, 2026, Gemini 4 Argon deprecation): From December 15, 2026, the Gemini API redirects Argon to Carbon. Check thinking budgets and timeouts because Carbon can spend more tokens on difficult tasks.
 - Stated by vendor (google-thinking, Controlling thinking): Gemini models think dynamically by default and scale effort to the request; set thinking_level only to cap cost or force depth.
-- Stated by vendor (google-latest-model, Understanding thinking levels): Medium is Gemini 4 Argon's default and Google's pick for most code and agent work. Keep high for the hardest reasoning, and test all three levels before settling on the lowest that passes.
-- Stated by vendor (google-latest-model, Setting output token limits): On Gemini 4 Argon, thinking and the answer share max_output_tokens. Keep that limit at 32,768 or more, and lower thinking_level rather than the limit when tokens must be saved.
-- Stated by vendor (google-long-decode, Output limits, table): A synchronous Gemini 4 Argon request is capped at 65,536 output tokens, and a higher max_output_tokens returns a 400. Longer answers need background execution (long decode).
-- Stated by vendor (google-latest-model, Migration checklist, explicit context caching): Gemini 4 Argon does not support explicit context caching. Remove cachedContents use; implicit caching covers prompts of 4,096 tokens or more.
-- Stated by vendor (google-latest-model, Migration checklist, client timeouts): Hard Gemini 4 Argon prompts can take several minutes. Give the client at least a 15-minute timeout, or run the request in the background.
+- Stated by vendor (google-whats-new-4-argon, Understanding thinking levels): Medium is Gemini 4 Argon's default and Google's pick for most code and agent work. Keep high for the hardest reasoning, and test all three levels before settling on the lowest that passes.
+- Stated by vendor (google-whats-new-4-argon, Setting output token limits): On Gemini 4 Argon, thinking and the answer share max_output_tokens. Keep that limit at 32,768 or more, and lower thinking_level rather than the limit when tokens must be saved.
+- Stated by vendor (google-long-decode, Output limits, table): Gemini 4 responses default to 65,536 tokens. For longer output on the Interactions API, raise max_output_tokens and use SDK automatic continuation, manual continuation or background execution.
+- Stated by vendor (google-whats-new-4-carbon, Migration checklist, Move off explicit context caching): Remove explicit cache references when migrating to Carbon. Implicit caching starts at 4,096 tokens.
+- Stated by vendor (google-whats-new-4-carbon, Migration checklist, Increase client timeouts and Review max_output_tokens): For difficult Carbon requests, set HTTP timeouts to at least 15 minutes or use background execution. Allow at least 32,768 output tokens for reasoning and the answer.
 - Stated by vendor (google-gemini-3-7-flash, Capabilities, Thinking): Do not ask Gemini 3.7 Flash for minimal thinking; the API rejects it. Use low, medium, or high.
-- Stated by vendor (google-whats-new-3-8, Introductory pricing, note on token use): Gemini 3.8 Flash spends more tokens on long agentic tasks by design; lower thinking_level to low for everyday work to cut cost.
+- Stated by vendor (google-whats-new-3-8, Token use on long and complex tasks): Gemini 3.8 Flash spends more tokens on long agentic tasks by design; lower thinking_level to low for everyday work to cut cost.
 - Stated by vendor (google-gemini-3-8-flash, Capabilities, Thinking): Do not ask Gemini 3.8 Flash for minimal thinking; the API returns an error. Use low, medium, or high.
 
 ## Disagreements
@@ -41,15 +46,19 @@ None recorded.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| google-gemini-4-argon | vendor | model | 2026-10-16 | <https://ai.google.dev/gemini-api/docs/models/gemini-4-argon> |
-| google-gemini-3-8-flash | vendor | model | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash.md.txt> |
-| google-whats-new-3-8 | vendor | changes | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.8> |
-| google-gemini-3-7-flash | vendor | model | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash.md.txt> |
-| google-gemini-3-5-flash | vendor | model | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash.md.txt> |
-| google-gemini-3-1-pro | vendor | model | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/models/gemini-3.1-pro-preview.md.txt> |
-| google-thinking | vendor | effort | 2026-10-16 | <https://ai.google.dev/gemini-api/docs/thinking.md.txt> |
-| google-prompting | vendor | guidance | 2026-09-28 | <https://ai.google.dev/gemini-api/docs/prompting-strategies.md.txt> |
-| google-long-decode | vendor | guidance | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/long-decode.md.txt> |
-| google-latest-model | vendor | changes | 2026-10-13 | <https://ai.google.dev/gemini-api/docs/latest-model.md.txt> |
-| google-changelog | vendor | changes | 2026-10-16 | <https://ai.google.dev/gemini-api/docs/changelog.md.txt> |
-| antigravity-models | harness | model | 2026-10-16 | <https://antigravity.google/docs/models.md> |
+| google-gemini-4-argon | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-4-argon.md> |
+| google-gemini-3-8-flash | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-3.8-flash.md> |
+| google-whats-new-3-8 | vendor | changes | 2026-12-13 | <https://aistudio.google.com/docs/whats-new-gemini-3.8.md> |
+| google-gemini-3-7-flash | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-3.7-flash.md> |
+| google-gemini-3-5-flash | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-3.5-flash.md> |
+| google-gemini-3-1-pro | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-3.1-pro-preview.md> |
+| google-thinking | vendor | effort | 2026-12-13 | <https://aistudio.google.com/docs/thinking.md> |
+| google-prompting | vendor | guidance | 2026-12-13 | <https://aistudio.google.com/docs/prompting-strategies.md> |
+| google-long-decode | vendor | guidance | 2026-12-13 | <https://aistudio.google.com/docs/long-decode.md> |
+| google-whats-new-4-argon | vendor | changes | 2026-12-13 | <https://aistudio.google.com/docs/whats-new-gemini-4-argon.md> |
+| google-changelog | vendor | changes | 2026-12-13 | <https://aistudio.google.com/docs/changelog.md> |
+| antigravity-models | harness | model | 2026-12-13 | <https://antigravity.google/docs/models.md> |
+| google-gemini-4-carbon | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-4-carbon.md> |
+| google-gemini-4-neon | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-4-neon.md> |
+| google-gemini-4-hydrogen | vendor | model | 2026-12-13 | <https://aistudio.google.com/docs/models/gemini-4-hydrogen.md> |
+| google-whats-new-4-carbon | vendor | changes | 2026-12-13 | <https://aistudio.google.com/docs/whats-new-gemini-4-carbon.md> |

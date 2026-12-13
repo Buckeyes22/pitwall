@@ -407,12 +407,12 @@
         "darwin": {
           "kind": "npm",
           "package": "@minimax-ai/code",
-          "version": "0.6.12"
+          "version": "0.8.8"
         },
         "linux": {
           "kind": "npm",
           "package": "@minimax-ai/code",
-          "version": "0.6.12"
+          "version": "0.8.8"
         }
       },
       "allowedRedirectHosts": [

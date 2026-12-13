@@ -102,9 +102,13 @@ class RegistryTests(unittest.TestCase):
         agy = self.registry["harnesses"]["agy"]
         self.assertEqual(["agy", "$HOME/.local/bin/agy"], agy["binaryCandidates"])
         self.assertEqual("AGY_BIN", agy["binaryOverrideEnv"])
-        self.assertEqual("gemini-3.8-flash", agy["defaultModel"]["fallback"])
+        self.assertEqual("gemini-4-hydrogen", agy["defaultModel"]["fallback"])
         self.assertEqual(
-            {"kind": "harness-flag", "key": "--effort", "values": ["low", "medium", "high"]},
+            {
+                "kind": "harness-flag",
+                "key": "--effort",
+                "values": ["low", "medium", "high", "xhigh"],
+            },
             agy["effort"],
         )
         self.assertEqual(["low", "high"], agy["models"]["gemini-3.1-pro"]["effortValues"])

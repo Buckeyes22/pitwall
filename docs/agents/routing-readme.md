@@ -246,7 +246,7 @@ Write a prompt to a file and dispatch it:
 ```bash
 export PATH="$HOME/.claude/scripts:$PATH"   # pitwall agents install writes the shims there
 opencode-shim.sh <provider/model> prompt.md
-kimi-shim.sh prompt.md --model kimi-code/k3
+kimi-shim.sh prompt.md --model kimi-code/k3.1-pro
 grok-shim.sh prompt.md --effort medium
 qwen-shim.sh prompt.md
 claude-shim.sh prompt.md --model opus
@@ -483,7 +483,7 @@ Isolated branches and worktrees remain available for review until `runs discard`
 
 - **opencode-shim** — the first argument IS the model: any `provider/model` from `opencode models`. Extra flags after the prompt file are forwarded to `opencode run` (e.g. `--variant high`, `--thinking`).
 - **kimi-shim** — model precedence is explicit `-m`/`--model`, then `KIMI_MODEL_NAME`, then `default_model` from `${KIMI_CODE_HOME:-~/.kimi-code}/config.toml`. It invokes Kimi's non-interactive `--prompt` mode with text output. That mode applies Kimi's auto permission policy while preserving static deny rules, so the shim rejects the incompatible `-y`/`--yolo`/`--auto` flags and reserves `-p`/`--prompt`/`--output-format` for its own transport contract. Kimi Code exposes no per-invocation effort flag in this CLI surface.
-- **codex-shim** — uses the default model in `$CODEX_HOME/config.toml` (default `~/.codex`); override per dispatch with `-m <model>` (or `--model=<model>`) and reasoning effort with `-c model_reasoning_effort=<effort>`. Current routes include `gpt-6.2-astra` for the hardest work, `gpt-6.2-sol` for everyday agents, `gpt-6.1-terra` for visual work and writing, and `gpt-6-luna` for focused tasks. Earlier GPT-6 and GPT-5.6 IDs stay registered. Both 6.2 routes accept low through max and Codex's `ultra` setting; neither accepts `none` or `minimal`. The shim is a generic pass-through and will forward other model IDs accepted by the installed Codex CLI.
+- **codex-shim** — uses the default model in `$CODEX_HOME/config.toml` (default `~/.codex`); override per dispatch with `-m <model>` (or `--model=<model>`) and reasoning effort with `-c model_reasoning_effort=<effort>`. Current routes include `gpt-6.3-astra` for the hardest work, `gpt-6.2-sol` for everyday agents, `gpt-6.1-terra` for visual work and writing, and `gpt-6-luna` for focused tasks. Earlier GPT-6 and GPT-5.6 IDs stay registered. Astra 6.3 adds `persistent` for long-running tasks to the 6.2 effort choices. Both 6.2 routes accept low through max and Codex's `ultra` setting; neither accepts `none` or `minimal`. The shim is a generic pass-through and will forward other model IDs accepted by the installed Codex CLI.
 - **grok-shim** — defaults to `grok-4.7`; override with `-m <model>` or `--model=<model>`, and select Grok 4.7 reasoning effort with `--effort low|medium|high|xhigh` (xAI's default is `high`). Extra flags after the prompt source are forwarded to `grok`.
 - **claude-shim** — defaults to the latest `sonnet` alias; use Sonnet 5.5 as the normal workhorse, `--model opus` for difficult or verification-heavy work, and `--model fable` for the hardest generally available Claude work where its safeguards and possible fallback are acceptable. `--model haiku` and full-name overrides remain available, and `--effort` must be compatible with the selected model. The shim runs print mode with text output and no session persistence; extra flags such as `--max-turns` or `--max-budget-usd` are forwarded. This project intentionally defines no Mythos-specific reference or route.
 
@@ -575,6 +575,6 @@ permission modes and the documented limits on per-run overrides.
 ### MiniMax Code login
 
 For MiniMax Code, add a profile with one of the registered `minimax/...` model IDs and harness
-`mcode`. The default is `minimax/MiniMax-M3.1-Flash-Preview`; only that route supports `--effort`.
+`mcode`. The default is `minimax/MiniMax-M3.1-Flash`; M3.1 and M4 support `--effort`.
 Dispatch runs use JSON output and record MiniMax Code's reported token usage. See
 [MiniMax Code setup and dispatch](mcode.md) for login and permission behavior.

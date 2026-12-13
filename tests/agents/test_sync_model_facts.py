@@ -95,9 +95,11 @@ FAMILIES = [
     "longcat",
     "mimo",
     "minimax",
+    "mistral",
     "muse-glimmer",
     "muse-spark",
     "muse-wonder",
+    "nemotron",
     "qwen",
 ]
 
@@ -447,6 +449,19 @@ class HarnessAndEffortTests(unittest.TestCase):
         }
         updated = smf.update_registry(registry, {"kimi": (facts, {"sources": []})})
         self.assertEqual([], updated["harnesses"]["kimi"]["models"]["kimi-code/k3"]["effortValues"])
+
+    def test_checkpoint_only_family_does_not_imply_a_hosted_route(self) -> None:
+        facts = {
+            "guidance": [],
+            "models": {
+                "demo": {"artifact": "vendor/Demo", "facts": {"contextWindow": fact(65536)}},
+                "old": {"artifact": "vendor/Old", "status": "retired", "facts": {}},
+            },
+        }
+        sheet = smf.render_sheet("families/demo", facts, grok_sources(), {})
+        self.assertIn("| `demo` | `vendor/Demo` | 65,536 tokens |", sheet)
+        self.assertNotIn("vendor/Old", sheet)
+        self.assertNotIn("## Routes", sheet)
 
     def test_harness_and_host_units_get_a_facts_sheet(self) -> None:
         facts = {

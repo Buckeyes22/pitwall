@@ -2,6 +2,334 @@
   "schemaVersion": 1,
   "unit": "families/minimax",
   "models": {
+    "minimax-m4": {
+      "status": "current",
+      "displayName": "MiniMax M4",
+      "routes": [
+        {
+          "harness": "opencode",
+          "model": "minimax-coding-plan/MiniMax-M4"
+        },
+        {
+          "harness": "mcode",
+          "model": "minimax/MiniMax-M4",
+          "register": true
+        },
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/minimax-m4"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1000000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Supported Models, MiniMax-M4"
+            }
+          ]
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Supported Parameters, messages"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-12-03",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-releases",
+              "locator": "December 3, MiniMax M4"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Thinking depth (effort)"
+            },
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Supported Parameters, output_config.effort row"
+            }
+          ],
+          "note": "The released chat template passes effort through as text without checking it, so the accepted values come from the vendor API pages."
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Thinking depth (effort)"
+            },
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Supported Parameters, output_config.effort row"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "error"
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Limitations"
+            },
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Thinking Control, error note"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Thinking Control table, MiniMax-M3.1-Flash row"
+            },
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Limitations"
+            }
+          ]
+        },
+        "mustReturnReasoning": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Thinking Control, preserve thinking blocks unchanged"
+            },
+            {
+              "source": "minimax-m3-tool-use",
+              "locator": "Tool Use and Interleaved Thinking, return the full response"
+            }
+          ]
+        }
+      }
+    },
+    "minimax-m3.1-flash": {
+      "status": "current",
+      "displayName": "MiniMax M3.1-Flash",
+      "artifact": "MiniMaxAI/MiniMax-M3.1-Flash",
+      "routes": [
+        {
+          "harness": "opencode",
+          "model": "minimax-coding-plan/MiniMax-M3.1-Flash"
+        },
+        {
+          "harness": "mcode",
+          "model": "minimax/MiniMax-M3.1-Flash",
+          "register": true
+        },
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/minimax-m3.1-flash"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-minimax-m3.1-flash",
+              "locator": "config.json, max_position_embeddings"
+            },
+            {
+              "source": "minimax-invocation",
+              "locator": "Supported Models table, MiniMax-M3.1-Flash row",
+              "disagrees": true,
+              "states": 1000000
+            }
+          ],
+          "note": "The released weights support 1,048,576 positions. The MiniMax API advertises a 1,000,000-token window."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Messages Field Support, image and video rows"
+            },
+            {
+              "source": "hf-minimax-m3.1-flash",
+              "locator": "record.json pipeline_tag image-text-to-text"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Thinking depth (effort)"
+            },
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Supported Parameters, output_config.effort row"
+            }
+          ],
+          "note": "The released chat template passes effort through as text without checking it, so the accepted values come from the vendor API pages."
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Thinking depth (effort)"
+            },
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Supported Parameters, output_config.effort row"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "error"
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Limitations"
+            },
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Thinking Control, error note"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Thinking Control table, MiniMax-M3.1-Flash row"
+            },
+            {
+              "source": "minimax-invocation",
+              "locator": "Thinking, Limitations"
+            }
+          ]
+        },
+        "mustReturnReasoning": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-anthropic-api",
+              "locator": "Thinking Control, preserve thinking blocks unchanged"
+            },
+            {
+              "source": "minimax-m3-tool-use",
+              "locator": "Tool Use and Interleaved Thinking, return the full response"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 0.95
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-minimax-m3.1-flash",
+              "locator": "generation_config.json"
+            }
+          ]
+        },
+        "revision": {
+          "value": "ce7f4df87d2e05262f5775f373dac4772f134041",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-minimax-m3.1-flash",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 220490854016,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-minimax-m3.1-flash",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "minimax-community",
+            "url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash/blob/main/LICENSE"
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-minimax-m3.1-flash",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-10-19",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-releases",
+              "locator": "October 19, MiniMax M3.1 Flash"
+            }
+          ]
+        }
+      }
+    },
     "minimax-m3": {
       "status": "current",
       "displayName": "MiniMax M3",
@@ -27,8 +355,8 @@
               "locator": "config.json, max_position_embeddings"
             },
             {
-              "source": "minimax-models",
-              "locator": "Model Invocation page, Supported Models table, MiniMax-M3 row",
+              "source": "minimax-invocation",
+              "locator": "Supported Models table, MiniMax-M3 row",
               "disagrees": true,
               "states": 1000000
             }
@@ -77,7 +405,7 @@
           ]
         },
         "revision": {
-          "value": "f0e1c1e04d40177e4673a22097036854f536e9c0",
+          "value": "8f11016727d9e05be3ca12d45ce8ad88ccb2bafe",
           "method": "extracted",
           "evidence": [
             {
@@ -115,10 +443,10 @@
           "evidence": [
             {
               "source": "minimax-anthropic-api",
-              "locator": "Thinking Depth Control (MiniMax-M3.1-Flash-Preview only); Request parameters, output_config.effort row"
+              "locator": "Thinking Depth Control (MiniMax-M3.1-Flash only); Supported Parameters, output_config.effort row"
             }
           ],
-          "note": "The page documents effort only for MiniMax-M3.1-Flash-Preview; M3 and M2.x have no effort control."
+          "note": "The page documents effort only for MiniMax-M3.1-Flash; M3 and M2.x have no effort control."
         }
       }
     },
@@ -146,10 +474,6 @@
             {
               "source": "hf-minimax-m2.7",
               "locator": "config.json, max_position_embeddings"
-            },
-            {
-              "source": "minimax-invocation",
-              "locator": "Supported Models table, MiniMax-M2.7 row"
             }
           ]
         },
@@ -158,18 +482,19 @@
           "method": "reviewed",
           "evidence": [
             {
-              "source": "minimax-anthropic-api",
-              "locator": "Thinking Control table, M2.x row"
+              "source": "hf-minimax-m2.7",
+              "locator": "chat_template.jinja, generation prompt (every reply opens a think block)"
             }
-          ]
+          ],
+          "note": "The vendor API pages no longer cover M2.x; the released chat template has no switch that skips thinking."
         },
         "mustReturnReasoning": {
           "value": true,
           "method": "reviewed",
           "evidence": [
             {
-              "source": "minimax-anthropic-api",
-              "locator": "Thinking Control, preserve thinking blocks unchanged"
+              "source": "hf-minimax-m2.7",
+              "locator": "chat_template.jinja, assistant turns after the last user message keep reasoning_content (interleaved thinking)"
             }
           ]
         },
@@ -184,21 +509,11 @@
             {
               "source": "hf-minimax-m2.7",
               "locator": "generation_config.json"
-            },
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Parameter table, top_p row",
-              "disagrees": true,
-              "states": {
-                "temperature": 1.0,
-                "top_p": 0.9
-              }
             }
-          ],
-          "note": "The model files set top_p 0.95 with top_k 40; the vendor API table gives 0.9 for M2.x. The artifact default is kept."
+          ]
         },
         "revision": {
-          "value": "d494266a4affc0d2995ba1fa35c8481cbd84294b",
+          "value": "0a6536713b0b03f3be97494e5cf8d22f668a3164",
           "method": "extracted",
           "evidence": [
             {
@@ -236,10 +551,10 @@
           "evidence": [
             {
               "source": "minimax-anthropic-api",
-              "locator": "Thinking Depth Control (MiniMax-M3.1-Flash-Preview only); Request parameters, output_config.effort row"
+              "locator": "Thinking Depth Control (MiniMax-M3.1-Flash only); Supported Parameters, output_config.effort row"
             }
           ],
-          "note": "The page documents effort only for MiniMax-M3.1-Flash-Preview; M3 and M2.x have no effort control."
+          "note": "The page documents effort only for MiniMax-M3.1-Flash; M3 and M2.x have no effort control."
         }
       }
     },
@@ -248,125 +563,29 @@
       "displayName": "MiniMax M3.1 Flash Preview",
       "routes": [
         {
-          "harness": "opencode",
-          "model": "minimax-coding-plan/MiniMax-M3.1-Flash-Preview"
-        },
-        {
           "harness": "mcode",
           "model": "minimax/MiniMax-M3.1-Flash-Preview",
-          "register": true
-        }
-      ],
-      "facts": {
-        "contextWindow": {
-          "value": 1000000,
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-invocation",
-              "locator": "Supported Models table, MiniMax-M3.1-Flash-Preview row"
-            },
-            {
-              "source": "minimax-models",
-              "locator": "Text models table, MiniMax-M3.1-Flash-Preview row"
-            }
-          ]
-        },
-        "inputModalities": {
-          "value": [
-            "text",
-            "image",
-            "video"
-          ],
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Multimodal input, image and video blocks: M3.1-Flash-Preview / M3 only"
-            }
-          ]
-        },
-        "effortValues": {
-          "value": [
+          "register": true,
+          "effortValues": [
             "low",
             "medium",
             "high",
             "xhigh",
             "max"
+          ]
+        }
+      ],
+      "facts": {
+        "successor": {
+          "value": "minimax-m3.1-flash",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "minimax-releases",
+              "locator": "October 19, 2026, MiniMax M3.1 Flash"
+            }
           ],
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-invocation",
-              "locator": "Thinking, Thinking depth (effort)"
-            },
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Request parameters, output_config.effort row"
-            }
-          ]
-        },
-        "effortDefault": {
-          "value": "max",
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-invocation",
-              "locator": "Thinking, Thinking depth (effort)"
-            },
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Request parameters, output_config.effort row"
-            }
-          ]
-        },
-        "effortOnOther": {
-          "value": {
-            "behaviour": "error"
-          },
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-invocation",
-              "locator": "Thinking, Limitations"
-            }
-          ]
-        },
-        "thinkingCanDisable": {
-          "value": false,
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Thinking Control table, MiniMax-M3.1-Flash-Preview row"
-            },
-            {
-              "source": "minimax-invocation",
-              "locator": "Thinking, Limitations"
-            }
-          ]
-        },
-        "mustReturnReasoning": {
-          "value": true,
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Thinking Control, preserve thinking blocks unchanged"
-            }
-          ]
-        },
-        "samplingDefaults": {
-          "value": {
-            "top_p": 0.95
-          },
-          "method": "reviewed",
-          "evidence": [
-            {
-              "source": "minimax-anthropic-api",
-              "locator": "Request parameters, top_p row"
-            }
-          ]
+          "note": "The preview selector remains available for legacy MiniMax Code profiles. Use the production selector with current clients."
         }
       }
     }
@@ -389,33 +608,33 @@
     },
     {
       "id": "minimax-m2-thinking-always",
-      "text": "M2.x always thinks. A request that disables thinking is accepted and ignored.",
+      "text": "M2.x always thinks: its chat template opens every reply with a think block, so there is no request setting that skips reasoning.",
       "applies": [
         "minimax-m2.7"
       ],
-      "class": "vendor",
-      "source": "minimax-anthropic-api",
-      "locator": "Thinking Control table, M2.x row",
+      "class": "artifact",
+      "source": "hf-minimax-m2.7",
+      "locator": "chat_template.jinja, generation prompt",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "minimax-effort-none-400",
-      "text": "Effort is documented only for MiniMax-M3.1-Flash-Preview, and none returns HTTP 400 there. M3 and M2.x have no effort control, so do not send one.",
+      "text": "M4 and M3.1 Flash require thinking and default to max. Lower effort to reduce latency. M3 and M2.x have no effort control.",
       "applies": [
         "*"
       ],
       "class": "vendor",
       "source": "minimax-anthropic-api",
-      "locator": "Thinking Depth Control (MiniMax-M3.1-Flash-Preview only)",
+      "locator": "Thinking Depth Control and Thinking Control",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "minimax-keep-thinking-blocks",
@@ -431,7 +650,7 @@
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "minimax-max-tokens-includes-thinking",
@@ -441,12 +660,12 @@
       ],
       "class": "vendor",
       "source": "minimax-anthropic-api",
-      "locator": "Parameter table, max_tokens row",
+      "locator": "Supported Parameters, max_tokens row",
       "surfaces": [
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
       "id": "minimax-ignored-parameters",
@@ -456,41 +675,42 @@
       ],
       "class": "vendor",
       "source": "minimax-anthropic-api",
-      "locator": "Parameter table, top_k and stop_sequences rows",
+      "locator": "Supported Parameters, top_k and stop_sequences rows",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
     },
     {
-      "id": "minimax-m31-token-plan-only",
-      "text": "MiniMax-M3.1-Flash-Preview is offered only through Token Plan and MiniMax Code for now; the public API and OpenCode Go serve M3.",
+      "id": "minimax-m31-flash-effort-not-off",
+      "text": "Disabling thinking or selecting none returns HTTP 400. Use output_config.effort with Anthropic, reasoning_effort with Chat Completions and reasoning.effort with Responses.",
       "applies": [
-        "*"
+        "minimax-m4",
+        "minimax-m3.1-flash"
       ],
       "class": "vendor",
       "source": "minimax-invocation",
-      "locator": "Note at top of page; Supported Models",
+      "locator": "Thinking depth and limitations",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-12-13"
     },
     {
-      "id": "minimax-m31-effort-not-off",
-      "text": "M3.1-Flash-Preview always thinks. Lower effort to cut latency; disabling thinking or sending effort none returns HTTP 400. Omitting effort means max.",
+      "id": "minimax-m31-flash-replaces-preview",
+      "text": "Use MiniMax-M3.1-Flash for the production API. The published 1,000,000-token API window is smaller than the 1,048,576 positions in the open checkpoint.",
       "applies": [
-        "minimax-m3.1-flash-preview"
+        "minimax-m3.1-flash"
       ],
       "class": "vendor",
       "source": "minimax-invocation",
-      "locator": "Thinking, Limitations",
+      "locator": "Supported Models table, MiniMax-M3.1-Flash",
       "surfaces": [
-        "reference",
-        "ledger"
+        "card",
+        "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-12-13"
     }
   ],
   "promptReference": "prompting/minimax-prompting-reference.md",

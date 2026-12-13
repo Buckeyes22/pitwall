@@ -9,8 +9,8 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:995eb0fcb8e2c20ce265a3b45e4f8ee175246288f5ee5df71faa98810d558bb2",
-      "observedAt": "2026-10-13",
+      "observedHash": "sha256:06aab13316cb45bb53b202e73ff84075ddf5c89ce9ff208d98692ae2c83bb4e7",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:995eb0fcb8e2c20ce265a3b45e4f8ee175246288f5ee5df71faa98810d558bb2",
       "reviewedAt": "2026-10-13"
     },
@@ -21,10 +21,10 @@
       "pageType": "effort",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:f51d74d314772abe6b140b00c09a76358309a133b76a49644c81d19af47afee3",
-      "observedAt": "2026-10-13",
-      "reviewedHash": "sha256:f51d74d314772abe6b140b00c09a76358309a133b76a49644c81d19af47afee3",
-      "reviewedAt": "2026-10-13"
+      "observedHash": "sha256:50134619acf2e221637f99577c421ab40588ba6819f1d11b677f8ea710b5968e",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:50134619acf2e221637f99577c421ab40588ba6819f1d11b677f8ea710b5968e",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "meta-coding-agents",
@@ -33,8 +33,8 @@
       "pageType": "guidance",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:a760fb21a91b0d1ebfe5b5b235d0be7be94aefb560588c5857f85cb64794a534",
-      "observedAt": "2026-10-13",
+      "observedHash": "sha256:41385051f18788aa80aa2610301d92989e255a01a68054f46be1cf62519ae6b8",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:a760fb21a91b0d1ebfe5b5b235d0be7be94aefb560588c5857f85cb64794a534",
       "reviewedAt": "2026-10-13"
     },
@@ -45,8 +45,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:7f1278b4689c958c5d30ad4dcd403f7b5afb85f2f76927e542e1ee76f9ffbfba",
-      "observedAt": "2026-10-13",
+      "observedHash": "sha256:eb403df39376e8c6985143033ae523de4265534a46a5ea889250c07f989d3df3",
+      "observedAt": "2026-12-13",
       "reviewedHash": "sha256:7f1278b4689c958c5d30ad4dcd403f7b5afb85f2f76927e542e1ee76f9ffbfba",
       "reviewedAt": "2026-10-13"
     },
@@ -57,10 +57,47 @@
       "pageType": "harness",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:a43998535617ac19ecb45a39e9ba1c7565d51b6825ae88c4479a1a385dade504",
-      "observedAt": "2026-10-13",
-      "reviewedHash": "sha256:a43998535617ac19ecb45a39e9ba1c7565d51b6825ae88c4479a1a385dade504",
-      "reviewedAt": "2026-10-13"
+      "observedHash": "sha256:4629f5464fa7bae778d143079d58c80fc0fedc90f190c206c980b45129867b41",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:4629f5464fa7bae778d143079d58c80fc0fedc90f190c206c980b45129867b41",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "muse-ember",
+      "url": "https://dev.meta.ai/docs/muse-ember.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:af21e5f3a1c89bbb6614b9685da24e7e7c2aa2fd52dee97130ff207eaabfcfbd",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:af21e5f3a1c89bbb6614b9685da24e7e7c2aa2fd52dee97130ff207eaabfcfbd",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "muse-spark-open",
+      "url": "https://dev.meta.ai/docs/muse-spark-open.md",
+      "kind": "vendor",
+      "pageType": "model",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:4723a6213db1e6dddc76cce9a128a04c208c2bd1b624ae6e3327eb1acfbc340e",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:4723a6213db1e6dddc76cce9a128a04c208c2bd1b624ae6e3327eb1acfbc340e",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "hf-muse-spark-open-816b-a42b",
+      "url": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "meta-models/Muse-Spark-Open-816B-A42B",
+      "observedHash": "revision:a604fa753b672b5dca3304d8648cf756120e29db",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:a604fa753b672b5dca3304d8648cf756120e29db",
+      "reviewedAt": "2026-12-13"
     }
   ],
   "notPublished": [],
@@ -69,11 +106,21 @@
       "id": "meta-models",
       "kind": "index",
       "url": "https://dev.meta.ai/docs/models.md",
-      "pattern": "`(muse-spark-[0-9][0-9.]*)`",
+      "pattern": "`(muse-(?:spark|ember)-[0-9][0-9.]*)`",
       "ignore": [],
       "seen": [
         "muse-spark-1.1"
       ]
+    },
+    {
+      "id": "meta-spark-open",
+      "kind": "huggingface-org",
+      "org": "meta-models",
+      "pattern": "Muse-Spark-Open-[0-9A-Za-z.-]+",
+      "ignore": [
+        ".*-(NVFP4|FP8|GGUF)"
+      ],
+      "seen": []
     }
   ]
 }

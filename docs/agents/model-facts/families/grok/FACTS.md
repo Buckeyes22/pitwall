@@ -9,7 +9,6 @@
 | `grok-4.7` | grok | direct | `grok-4.7` | 500,000 tokens | low, medium, high, xhigh (default high), cannot be disabled |  |  |
 | `grok-4.7` | opencode | opencode-go | `opencode-go/grok-4.7` | 500,000 tokens | low, medium, high, xhigh (default high), cannot be disabled |  |  |
 | `grok-4.5` | grok | direct | `grok-4.5` | 500,000 tokens | low, medium, high (default high), cannot be disabled |  |  |
-| `grok-4.6` | opencode | opencode-go | `opencode-go/grok-4.6` |  | low, medium, high, xhigh (default high), cannot be disabled |  |  |
 
 ## Statements
 
@@ -23,7 +22,11 @@ None recorded.
 
 ## Pending sources
 
-None.
+- xai-grok-4-7: changed since it was reviewed
+- xai-models: changed since it was reviewed
+- xai-reasoning: changed since it was reviewed
+- xai-release-notes: changed since it was reviewed
+- xai-build-rules: changed since it was reviewed
 
 ## Not published
 

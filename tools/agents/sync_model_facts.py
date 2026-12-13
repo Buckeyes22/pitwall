@@ -398,14 +398,32 @@ def render_sheet(
         "",
     ]
     if kind == "families":
-        lines += [
-            "## Routes",
-            "",
-            "| Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |",
-            "|---|---|---|---|---|---|---|---|",
-            *_route_rows(name, facts, hosts),
-            "",
+        routes = _route_rows(name, facts, hosts)
+        if routes:
+            lines += [
+                "## Routes",
+                "",
+                "| Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |",
+                "|---|---|---|---|---|---|---|---|",
+                *routes,
+                "",
+            ]
+        artifacts = [
+            f"| `{model_id}` | `{model['artifact']}` | {_context(model) or ''} | {_effort(model) or ''} |"
+            for model_id, model in _live(facts)
+            if model.get("artifact")
         ]
+        if artifacts:
+            lines += [
+                "## Open weights",
+                "",
+                "Check the served ID and context limit on your endpoint.",
+                "",
+                "| Model | Checkpoint | Context | Effort |",
+                "|---|---|---|---|",
+                *artifacts,
+                "",
+            ]
     else:
         lines += [
             "## Facts",

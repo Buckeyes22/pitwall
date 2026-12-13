@@ -137,6 +137,20 @@ def _validate(body: dict[str, Any], tmp_path: Path) -> Any:
     return validate(body, tmp_path=tmp_path, registry=load_registry())
 
 
+def test_astra_persistent_workflow_is_model_specific(tmp_path: Path) -> None:
+    model = "gpt-6.3-astra"
+    _validate(_body("codex", model, "persistent"), tmp_path)
+    assert get_adapter("codex").workflow_args(model, "persistent", PROMPT) == [
+        str(PROMPT),
+        "-m",
+        model,
+        "-c",
+        "model_reasoning_effort=persistent",
+    ]
+    with pytest.raises(WorkflowError, match="not allowed for model"):
+        _validate(_body("codex", "gpt-6.2-astra", "persistent"), tmp_path)
+
+
 NO_EFFORT = ("kimi", "dsh", "goose", "hermes", "qwen")
 
 

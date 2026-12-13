@@ -56,7 +56,8 @@
           "high",
           "xhigh",
           "max",
-          "ultra"
+          "ultra",
+          "persistent"
         ]
       },
       "capabilities": {
@@ -207,6 +208,23 @@
           "runtimeReference": "references/model-prompting.md#openai-gpt-6-through-codex",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/codex.md",
           "provenance": "model-facts:families/codex"
+        },
+        "gpt-6.3-astra": {
+          "displayName": "GPT-6.3 Astra",
+          "aliases": [],
+          "effortValues": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+          ],
+          "promptReference": "docs/prompting/openai-codex-gpt-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#openai-gpt-6-through-codex",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/codex.md",
+          "provenance": "model-facts:families/codex"
         }
       },
       "routeFamilies": []
@@ -281,7 +299,7 @@
           "provenance": "model-facts:families/claude-opus-4.8"
         },
         "fable": {
-          "displayName": "Claude Fable 5.1",
+          "displayName": "Claude Fable 5.2",
           "aliases": [],
           "effortValues": [
             "low",
@@ -291,7 +309,7 @@
             "max"
           ],
           "promptReference": "docs/prompting/anthropic-claude-fable-5-prompting-reference.md",
-          "runtimeReference": "references/model-prompting.md#claude-fable-51",
+          "runtimeReference": "references/model-prompting.md#claude-fable-52",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/claude-fable-5.md",
           "provenance": "model-facts:families/claude-fable-5"
         },
@@ -407,6 +425,24 @@
           "runtimeReference": "references/model-prompting.md#kimi",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/kimi.md",
           "provenance": "model-facts:families/kimi"
+        },
+        "kimi-code/k3.1-pro": {
+          "displayName": "Kimi K3.1 Pro",
+          "aliases": [],
+          "effortValues": [],
+          "promptReference": "docs/prompting/kimi-moonshot-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#kimi",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/kimi.md",
+          "provenance": "model-facts:families/kimi"
+        },
+        "kimi-code/k3.1-pro-highspeed": {
+          "displayName": "Kimi K3.1 Pro Highspeed",
+          "aliases": [],
+          "effortValues": [],
+          "promptReference": "docs/prompting/kimi-moonshot-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#kimi",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/kimi.md",
+          "provenance": "model-facts:families/kimi"
         }
       },
       "routeFamilies": []
@@ -426,7 +462,7 @@
       "allowUnknownModels": false,
       "defaultModel": {
         "source": "registry",
-        "fallback": "minimax/MiniMax-M3.1-Flash-Preview"
+        "fallback": "minimax/MiniMax-M3.1-Flash"
       },
       "modelSelectors": [
         "-m",
@@ -491,6 +527,36 @@
           "runtimeReference": "references/model-prompting.md#minimax",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/minimax.md",
           "provenance": "model-facts:families/minimax"
+        },
+        "minimax/MiniMax-M3.1-Flash": {
+          "displayName": "MiniMax M3.1-Flash",
+          "aliases": [],
+          "effortValues": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "promptReference": "docs/prompting/minimax-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#minimax",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/minimax.md",
+          "provenance": "model-facts:families/minimax"
+        },
+        "minimax/MiniMax-M4": {
+          "displayName": "MiniMax M4",
+          "aliases": [],
+          "effortValues": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "promptReference": "docs/prompting/minimax-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#minimax",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/minimax.md",
+          "provenance": "model-facts:families/minimax"
         }
       },
       "routeFamilies": []
@@ -538,7 +604,7 @@
             "zai-coding-plan/*",
             "opencode-go/glm-*"
           ],
-          "example": "zai-coding-plan/glm-5.3",
+          "example": "opencode-go/glm-5.4",
           "promptReference": "docs/prompting/glm-zhipu-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#glm",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/glm.md"
@@ -551,7 +617,7 @@
             "minimax/*",
             "opencode-go/minimax*"
           ],
-          "example": "minimax-coding-plan/MiniMax-M3.1-Flash-Preview",
+          "example": "opencode-go/minimax-m4",
           "promptReference": "docs/prompting/minimax-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#minimax",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/minimax.md"
@@ -562,7 +628,7 @@
           "patterns": [
             "opencode-go/kimi-*"
           ],
-          "example": "opencode-go/kimi-k3",
+          "example": "opencode-go/kimi-k3.1-pro",
           "promptReference": "docs/prompting/kimi-moonshot-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#kimi",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/kimi.md"
@@ -584,7 +650,7 @@
           "patterns": [
             "opencode-go/qwen*"
           ],
-          "example": "opencode-go/qwen3.8-max",
+          "example": "opencode-go/qwen4-max",
           "promptReference": "docs/prompting/qwen-alibaba-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#qwen",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/qwen.md"
@@ -613,7 +679,7 @@
         },
         {
           "id": "muse",
-          "displayName": "Muse Spark (OpenCode Go)",
+          "displayName": "Meta Muse",
           "patterns": [
             "opencode-go/muse-*"
           ],
@@ -628,7 +694,7 @@
           "patterns": [
             "opencode-go/longcat-*"
           ],
-          "example": "opencode-go/longcat-2.5-preview-free",
+          "example": "opencode-go/longcat-2.5",
           "promptReference": "docs/prompting/meituan-longcat-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#longcat",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/longcat.md"
@@ -650,7 +716,7 @@
           "patterns": [
             "opencode-go/hy*"
           ],
-          "example": "opencode-go/hy4-preview",
+          "example": "opencode-go/hy4",
           "promptReference": "docs/prompting/tencent-hy-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#hy-tencent",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/hy.md"
@@ -917,6 +983,40 @@
           "runtimeReference": "references/model-prompting.md#muse-wonder",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/muse-wonder.md",
           "provenance": "model-facts:families/muse-wonder"
+        },
+        "muse-ember-1.1": {
+          "displayName": "Muse Ember 1.1",
+          "aliases": [],
+          "effortValues": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ],
+          "promptReference": "docs/prompting/meta-muse-code-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#muse-code",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/muse-spark.md",
+          "provenance": "model-facts:families/muse-spark"
+        },
+        "muse-ember-1.0": {
+          "displayName": "Muse Ember 1.0",
+          "aliases": [],
+          "effortValues": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ],
+          "promptReference": "docs/prompting/meta-muse-code-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#muse-code",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/muse-spark.md",
+          "provenance": "model-facts:families/muse-spark"
         }
       },
       "routeFamilies": []
@@ -1013,7 +1113,7 @@
       "allowUnknownModels": true,
       "defaultModel": {
         "source": "registry",
-        "fallback": "gemini-3.8-flash"
+        "fallback": "gemini-4-hydrogen"
       },
       "modelSelectors": [
         "--model"
@@ -1024,7 +1124,8 @@
         "values": [
           "low",
           "medium",
-          "high"
+          "high",
+          "xhigh"
         ]
       },
       "capabilities": {
@@ -1097,6 +1198,47 @@
           "runtimeReference": "references/model-prompting.md#gemini-through-antigravity",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/gemini.md",
           "provenance": "model-facts:families/gemini"
+        },
+        "gemini-4-carbon": {
+          "displayName": "Gemini 4 Carbon",
+          "aliases": [],
+          "effortValues": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "promptReference": "docs/prompting/google-gemini-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#gemini-through-antigravity",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/gemini.md",
+          "provenance": "model-facts:families/gemini"
+        },
+        "gemini-4-neon": {
+          "displayName": "Gemini 4 Neon",
+          "aliases": [],
+          "effortValues": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "promptReference": "docs/prompting/google-gemini-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#gemini-through-antigravity",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/gemini.md",
+          "provenance": "model-facts:families/gemini"
+        },
+        "gemini-4-hydrogen": {
+          "displayName": "Gemini 4 Hydrogen",
+          "aliases": [],
+          "effortValues": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "promptReference": "docs/prompting/google-gemini-prompting-reference.md",
+          "runtimeReference": "references/model-prompting.md#gemini-through-antigravity",
+          "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/gemini.md",
+          "provenance": "model-facts:families/gemini"
         }
       },
       "routeFamilies": [
@@ -1106,7 +1248,7 @@
           "patterns": [
             "gemini-*"
           ],
-          "example": "gemini-3.8-flash",
+          "example": "gemini-4-hydrogen",
           "promptReference": "docs/prompting/google-gemini-prompting-reference.md",
           "runtimeReference": "references/model-prompting.md#gemini-through-antigravity",
           "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/gemini.md"
@@ -1209,7 +1351,7 @@
         "top_p": 1.0
       },
       "servingHint": "vllm; DSpark speculative decoding optional",
-      "modelCardUrl": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash",
+      "modelCardUrl": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
       "promptReference": "docs/prompting/deepseek-prompting-reference.md",
       "runtimeReference": "references/model-prompting.md#deepseek-v4",
       "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/deepseek.md",

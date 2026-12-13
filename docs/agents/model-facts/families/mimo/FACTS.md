@@ -11,8 +11,8 @@
 
 ## Statements
 
-- Stated by vendor (mimo-deep-thinking, Important Notes, Multi-turn Conversation Pass-through Requirements): On turns with tool calls, send reasoning content back unchanged. Dropping it lowers instruction following and raises hallucination; OpenCode and Goose are named as affected tools.
-- Stated by vendor (mimo-models, Text Generation Model, deprecation notice; Quick Selection Guide): MiMo V2.6 (pro, flash) replaces V2.5, which retires on 2026-10-21. Use V2.6 for new work; ultraspeed is a contact-sales tier with no Pitwall route.
+- Stated by vendor (mimo-deep-thinking, Important Notes, Multi-turn Conversation Pass-through Requirements): When deep thinking is enabled, preserve reasoning_content in assistant messages with tool calls across turns. The MiMo API can reject incomplete tool history with HTTP 400.
+- Stated by vendor (mimo-models, Text Generation Model, retirement notice and available models): Xiaomi retired the V2.5 text API IDs on October 21, 2026. Use V2.6 Flash or Pro for text generation. Pro UltraSpeed requires contacting Xiaomi.
 
 ## Disagreements
 
@@ -20,7 +20,8 @@ None recorded.
 
 ## Pending sources
 
-None.
+- hf-mimo-v2.5: changed since it was reviewed
+- hf-mimo-v2.5-pro: changed since it was reviewed
 
 ## Not published
 
@@ -30,9 +31,9 @@ None.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| mimo-models | vendor | model | 2026-09-28 | <https://mimo.mi.com/docs/en-US/quick-start/summary/model> |
-| mimo-deep-thinking | vendor | effort | 2026-09-28 | <https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/deep-thinking> |
-| mimo-model-updates | vendor | changes | 2026-09-28 | <https://mimo.mi.com/docs/en-US/updates/model> |
-| mimo-deprecations | vendor | changes | 2026-09-28 | <https://mimo.mi.com/docs/en-US/updates/deprecate> |
+| mimo-models | vendor | model | 2026-12-13 | <https://mimo.mi.com/docs/en-US/quick-start/summary/model> |
+| mimo-deep-thinking | vendor | effort | 2026-12-13 | <https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/deep-thinking> |
+| mimo-model-updates | vendor | changes | 2026-12-13 | <https://mimo.mi.com/docs/en-US/updates/model> |
+| mimo-deprecations | vendor | changes | 2026-12-13 | <https://mimo.mi.com/docs/en-US/updates/deprecate> |
 | hf-mimo-v2.5 | artifact | model | 2026-09-28 | <https://huggingface.co/XiaomiMiMo/MiMo-V2.5> |
 | hf-mimo-v2.5-pro | artifact | model | 2026-09-28 | <https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro> |

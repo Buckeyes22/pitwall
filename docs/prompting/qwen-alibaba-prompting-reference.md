@@ -3,11 +3,35 @@
 | Field | Value |
 |---|---|
 | Vendor | Alibaba — served via **Alibaba Cloud Model Studio** (DashScope) |
-| Models in scope | Qwen3.x text series (Qwen-Max / Plus / Turbo / Flash), Qwen-Coder, QwQ reasoning line, open weights (`QwenLM`, mostly Apache-2.0) |
+| Models in scope | Qwen4-35B-A3B, Qwen3.x text series (Qwen-Max / Plus / Turbo / Flash), Qwen-Coder, QwQ reasoning line, open weights (`QwenLM`, mostly Apache-2.0) |
 | Primary access | Model Studio API (OpenAI-compatible / DashScope), Qwen Chat, open weights via HuggingFace / ModelScope |
 | Official guidance | A dedicated, example-heavy **Text-to-text prompt guide** exists in Model Studio |
 | Canonical doc host | `alibabacloud.com/help/en/model-studio` (English); `help.aliyun.com` (Chinese / DashScope) |
 | Compiled | June 2026 |
+
+## Qwen4-35B-A3B
+
+Use the model ID advertised by the endpoint, such as `Qwen/Qwen4-35B-A3B` or `qwen4-35b-a3b`. The [model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) specifies 1,048,576 native tokens. Check the server limit before budgeting a long task.
+
+### Reasoning and tool calls
+
+Pitwall's Qwen Code route forwards the model ID and exposes no effort flag. For direct API clients, select one thinking control per request. The native encoder rejects `medium`, but servers can translate aliases before encoding.
+
+| Interface | Disable thinking | Other notes |
+|---|---|---|
+| [Native Qwen4 encoder](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/encoding_qwen4.py) | `chat_template_kwargs.reasoning_effort="off"` or `enable_thinking=false` | Supports `low`, `high` (default) and `xhigh`. Conflicting controls fail. |
+| [vLLM recipe](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B) | Top-level `reasoning_effort="none"` | Use `qwen4` for both parsers and enable automatic tool choice. Check the actual context selected at startup when using auto sizing. |
+| [SGLang cookbook](https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B) | Top-level `reasoning_effort="off"` or `"none"` | Maps `minimal` to `low`, `medium` to `high`, and `max` or `ultra` to `xhigh`. Use `auto` or `qwen4` for both parsers. |
+
+For multi-turn Chat Completions, preserve the assistant message including returned `reasoning_content` and `tool_calls`. Match each result to its `tool_call_id`. An empty answer with a length stop can mean reasoning consumed the budget. Where separate limits are available and the context allows, Qwen suggests up to 262,144 reasoning tokens and 131,072 answer tokens for agent tasks. These are planning recommendations.
+
+Prefer the [native tokenizer](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/README-tokenizer.md) for direct inference. The compatibility template can produce different token IDs even for identical text. Supply the same tool schemas when parsing arguments to preserve string identifiers such as postal codes.
+
+### Checkpoint selection
+
+The catalog entry identifies BF16. FP8 uses `Qwen/Qwen4-35B-A3B-FP8` unless the server overrides the name. Budget separately for host memory when the n-gram table is offloaded and leave room for the KV cache. The [TokenSpeed recipe](https://lightseek.org/tokenspeed/recipes/qwen4) covers NVIDIA FP8 and BF16 and AMD MXFP4. Check readiness after the engine registers, then verify the served model ID.
+
+## Earlier Qwen guidance
 
 Alibaba publishes a genuine, dedicated, English-language prompt-engineering guide for its text models under Model Studio. It is the most **example-driven** of the five vendors' guides — nearly every technique is taught through full before/after prompt-and-output pairs rather than abstract rules. Its centerpiece is a named prompt framework.
 

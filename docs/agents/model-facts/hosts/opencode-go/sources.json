@@ -9,10 +9,10 @@
       "pageType": "model",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:421f6793181339a3df51d17f0095a80034007789dc230089e9cb77da2c2f8625",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:421f6793181339a3df51d17f0095a80034007789dc230089e9cb77da2c2f8625",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:26d0cf52e6a50c842a0d011ad2a30da9c2d5135273d7f605c5472118b05e5cc0",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:26d0cf52e6a50c842a0d011ad2a30da9c2d5135273d7f605c5472118b05e5cc0",
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "opencode-go-models",
@@ -21,10 +21,10 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "json",
-      "observedHash": "sha256:00e1e3f38f2d52ad996a01630cc6a55b00252b706859b487e2a09ee4af5423ca",
-      "observedAt": "2026-09-28",
-      "reviewedHash": "sha256:00e1e3f38f2d52ad996a01630cc6a55b00252b706859b487e2a09ee4af5423ca",
-      "reviewedAt": "2026-09-28",
+      "observedHash": "sha256:57d2614c46c26ce09246f226b6dd491c2c32830d0c84ce321fb239ba5b4907dd",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:57d2614c46c26ce09246f226b6dd491c2c32830d0c84ce321fb239ba5b4907dd",
+      "reviewedAt": "2026-12-13",
       "volatile": [
         "created"
       ]
@@ -39,20 +39,33 @@
       "pattern": "\"id\":\\s*\"([a-z0-9][a-z0-9.-]*)\"",
       "ignore": [],
       "seen": [
+        "beam-contributor",
+        "beam-free",
         "deepseek-flash",
+        "gemini-decision-1",
+        "gemini-embedding-2",
         "glm-5",
+        "gpt-6-luna-decision",
+        "hungerg-free",
         "hy3-preview",
+        "iceman-contributor-free",
+        "jev-1.14",
         "kimi-k2.5",
         "mimo-v2-omni",
         "mimo-v2-pro",
         "minimax-m2.5",
         "muse-spark-1.2-contributor",
         "omen-alpha",
+        "qwen3-embedding-8b",
         "qwen3.5-plus",
         "qwen3.6-plus",
         "qwen3.7-max",
         "qwen3.7-plus",
-        "space-bunny-free"
+        "space-bunny-free",
+        "step-5",
+        "step-5-preview",
+        "subq-savant-1.4-free",
+        "text-embedding-3-small"
       ]
     }
   ]

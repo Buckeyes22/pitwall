@@ -6,32 +6,47 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
+| `minimax-m4` | opencode | direct | `minimax-coding-plan/MiniMax-M4` | 1,000,000 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `minimax-m4` | mcode | direct | `minimax/MiniMax-M4` | 1,000,000 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `minimax-m4` | opencode | opencode-go | `opencode-go/minimax-m4` | 1,000,000 tokens, output 262,144 | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `minimax-m3.1-flash` | opencode | direct | `minimax-coding-plan/MiniMax-M3.1-Flash` | 1,048,576 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `minimax-m3.1-flash` | mcode | direct | `minimax/MiniMax-M3.1-Flash` | 1,048,576 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `minimax-m3.1-flash` | opencode | opencode-go | `opencode-go/minimax-m3.1-flash` | 1,000,000 tokens, output 524,288 | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
 | `minimax-m3` | opencode | direct | `minimax-coding-plan/MiniMax-M3` | 1,048,576 tokens |  |  |  |
 | `minimax-m3` | mcode | direct | `minimax/MiniMax-M3` | 1,048,576 tokens |  |  |  |
 | `minimax-m2.7` | mcode | direct | `minimax/MiniMax-M2.7` | 204,800 tokens |  |  |  |
 | `minimax-m2.7` | mcode | direct | `minimax/MiniMax-M2.7-highspeed` | 204,800 tokens |  |  |  |
-| `minimax-m3.1-flash-preview` | opencode | direct | `minimax-coding-plan/MiniMax-M3.1-Flash-Preview` | 1,000,000 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
-| `minimax-m3.1-flash-preview` | mcode | direct | `minimax/MiniMax-M3.1-Flash-Preview` | 1,000,000 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |  |  |
+| `minimax-m3.1-flash-preview` | mcode | direct | `minimax/MiniMax-M3.1-Flash-Preview` |  |  |  |  |
+
+## Open weights
+
+Check the served ID and context limit on your endpoint.
+
+| Model | Checkpoint | Context | Effort |
+|---|---|---|---|
+| `minimax-m3.1-flash` | `MiniMaxAI/MiniMax-M3.1-Flash` | 1,048,576 tokens | low, medium, high, xhigh, max (default max), cannot be disabled |
+| `minimax-m3` | `MiniMaxAI/MiniMax-M3` | 1,048,576 tokens |  |
+| `minimax-m2.7` | `MiniMaxAI/MiniMax-M2.7` | 204,800 tokens |  |
 
 ## Statements
 
 - Stated by vendor (minimax-anthropic-api, Thinking Control table, MiniMax-M3 row): M3 starts with thinking off. Send thinking type adaptive to turn it on; type disabled keeps it off.
-- Stated by vendor (minimax-anthropic-api, Thinking Control table, M2.x row): M2.x always thinks. A request that disables thinking is accepted and ignored.
-- Stated by vendor (minimax-anthropic-api, Thinking Depth Control (MiniMax-M3.1-Flash-Preview only)): Effort is documented only for MiniMax-M3.1-Flash-Preview, and none returns HTTP 400 there. M3 and M2.x have no effort control, so do not send one.
+- Shown by artifact (hf-minimax-m2.7, chat_template.jinja, generation prompt): M2.x always thinks: its chat template opens every reply with a think block, so there is no request setting that skips reasoning.
+- Stated by vendor (minimax-anthropic-api, Thinking Depth Control and Thinking Control): M4 and M3.1 Flash require thinking and default to max. Lower effort to reduce latency. M3 and M2.x have no effort control.
 - Stated by vendor (minimax-m3-tool-use, Tool Use and Interleaved Thinking, multi-turn section): In multi-turn and tool-use work, send the model's full previous reply back, thinking blocks included, or its reasoning chain breaks.
-- Stated by vendor (minimax-anthropic-api, Parameter table, max_tokens row): Thinking tokens count against max_tokens. Set it high enough, or the reply can end with no text at all.
-- Stated by vendor (minimax-anthropic-api, Parameter table, top_k and stop_sequences rows): top_k and stop_sequences are ignored by the MiniMax API, so do not rely on them to shape output.
-- Stated by vendor (minimax-invocation, Note at top of page; Supported Models): MiniMax-M3.1-Flash-Preview is offered only through Token Plan and MiniMax Code for now; the public API and OpenCode Go serve M3.
-- Stated by vendor (minimax-invocation, Thinking, Limitations): M3.1-Flash-Preview always thinks. Lower effort to cut latency; disabling thinking or sending effort none returns HTTP 400. Omitting effort means max.
+- Stated by vendor (minimax-anthropic-api, Supported Parameters, max_tokens row): Thinking tokens count against max_tokens. Set it high enough, or the reply can end with no text at all.
+- Stated by vendor (minimax-anthropic-api, Supported Parameters, top_k and stop_sequences rows): top_k and stop_sequences are ignored by the MiniMax API, so do not rely on them to shape output.
+- Stated by vendor (minimax-invocation, Thinking depth and limitations): Disabling thinking or selecting none returns HTTP 400. Use output_config.effort with Anthropic, reasoning_effort with Chat Completions and reasoning.effort with Responses.
+- Stated by vendor (minimax-invocation, Supported Models table, MiniMax-M3.1-Flash): Use MiniMax-M3.1-Flash for the production API. The published 1,000,000-token API window is smaller than the 1,048,576 positions in the open checkpoint.
 
 ## Disagreements
 
-- `minimax-m3` contextWindow: minimax-models states `1000000`; kept `1048576`. The model files set 1,048,576 positions; the vendor table rounds this to 1,000,000. The artifact value is kept.
-- `minimax-m2.7` samplingDefaults: minimax-anthropic-api states `{"temperature": 1.0, "top_p": 0.9}`; kept `{"temperature": 1.0, "top_p": 0.95, "top_k": 40}`. The model files set top_p 0.95 with top_k 40; the vendor API table gives 0.9 for M2.x. The artifact default is kept.
+- `minimax-m3.1-flash` contextWindow: minimax-invocation states `1000000`; kept `1048576`. The released weights support 1,048,576 positions. The MiniMax API advertises a 1,000,000-token window.
+- `minimax-m3` contextWindow: minimax-invocation states `1000000`; kept `1048576`. The model files set 1,048,576 positions; the vendor table rounds this to 1,000,000. The artifact value is kept.
 
 ## Pending sources
 
-None.
+- minimax-release-notes: changed since it was reviewed
 
 ## Not published
 
@@ -41,10 +56,12 @@ None recorded.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| minimax-models | vendor | model | 2026-09-28 | <https://platform.minimax.io/docs/guides/models-intro.md> |
-| minimax-invocation | vendor | effort | 2026-09-28 | <https://platform.minimax.io/docs/guides/text-generation.md> |
-| minimax-anthropic-api | vendor | effort | 2026-09-28 | <https://platform.minimax.io/docs/api-reference/text-anthropic-api.md> |
-| minimax-m3-tool-use | vendor | guidance | 2026-09-28 | <https://platform.minimax.io/docs/guides/text-m3-function-call.md> |
+| minimax-models | vendor | model | 2026-12-13 | <https://platform.minimax.io/docs/guides/models-intro.md> |
+| minimax-invocation | vendor | effort | 2026-12-13 | <https://platform.minimax.io/docs/guides/text-generation.md> |
+| minimax-anthropic-api | vendor | effort | 2026-12-13 | <https://platform.minimax.io/docs/api-reference/text-anthropic-api.md> |
+| minimax-m3-tool-use | vendor | guidance | 2026-12-13 | <https://platform.minimax.io/docs/guides/text-m3-function-call.md> |
 | minimax-release-notes | vendor | changes | 2026-09-28 | <https://platform.minimax.io/docs/release-notes/apis.md> |
-| hf-minimax-m3 | artifact | model | 2026-09-28 | <https://huggingface.co/MiniMaxAI/MiniMax-M3> |
-| hf-minimax-m2.7 | artifact | model | 2026-09-28 | <https://huggingface.co/MiniMaxAI/MiniMax-M2.7> |
+| hf-minimax-m3.1-flash | artifact | model | 2026-11-24 | <https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash> |
+| hf-minimax-m3 | artifact | model | 2026-11-24 | <https://huggingface.co/MiniMaxAI/MiniMax-M3> |
+| hf-minimax-m2.7 | artifact | model | 2026-11-24 | <https://huggingface.co/MiniMaxAI/MiniMax-M2.7> |
+| minimax-releases | vendor | changes | 2026-12-13 | <https://platform.minimax.io/docs/release-notes/models.md> |

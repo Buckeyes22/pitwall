@@ -2,6 +2,117 @@
   "schemaVersion": 1,
   "unit": "families/glm",
   "models": {
+    "glm-5.4": {
+      "status": "current",
+      "displayName": "GLM-5.4",
+      "routes": [
+        {
+          "harness": "opencode",
+          "model": "zai-coding-plan/glm-5.4"
+        },
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/glm-5.4"
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Capability cards, Context Length"
+            }
+          ],
+          "note": "Vendor states 1M; recorded as 1048576 tokens, as for GLM-5.3."
+        },
+        "maxOutput": {
+          "value": 131072,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Capability cards, Maximum Output Tokens"
+            }
+          ],
+          "note": "Vendor states 128K maximum output; recorded as 131072 tokens."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "file"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Capability cards, Input Modality"
+            }
+          ]
+        },
+        "mustReturnReasoning": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-thinking-mode",
+              "locator": "Preserved thinking, Tip, line 39"
+            },
+            {
+              "source": "zai-thinking-mode",
+              "locator": "Interleaved thinking, Tip, line 27"
+            }
+          ],
+          "note": "Preserved thinking is on by default from GLM-5.4, so earlier reasoning_content must be sent back unchanged."
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Model API, text parameters match GLM-5.3"
+            },
+            {
+              "source": "zai-glm-5-3",
+              "locator": "Reasoning parameters, reasoning_effort row"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Model API, text parameters match GLM-5.3"
+            },
+            {
+              "source": "zai-glm-5-3",
+              "locator": "Reasoning parameters, reasoning_effort row"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Model API, Recommended Settings, thinking.type"
+            }
+          ]
+        }
+      }
+    },
     "glm-5.3": {
       "status": "current",
       "displayName": "GLM-5.3",
@@ -10,6 +121,11 @@
         {
           "harness": "opencode",
           "model": "zai-coding-plan/glm-5.3"
+        },
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/glm-5.3"
         }
       ],
       "facts": {
@@ -109,13 +225,13 @@
           "evidence": [
             {
               "source": "zai-thinking-mode",
-              "locator": "Interleaved thinking, Tip, line 26"
+              "locator": "Interleaved thinking, Tip, line 27"
             }
           ],
           "note": "The vendor says thinking blocks should be returned with tool results, so a tool loop keeps them."
         },
         "revision": {
-          "value": "aca966e4e02791568aa6a4ced368624b3d897f42",
+          "value": "ba32f8c19c8738e2c57c71798c601d477a7bf844",
           "method": "extracted",
           "evidence": [
             {
@@ -159,6 +275,16 @@
               "locator": "generation_config.json"
             }
           ]
+        },
+        "successor": {
+          "value": "glm-5.4",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-4",
+              "locator": "Overview, first paragraph (latest flagship)"
+            }
+          ]
         }
       }
     },
@@ -166,7 +292,13 @@
       "status": "current",
       "displayName": "GLM-5.3-Flash",
       "artifact": "zai-org/GLM-5.3-Flash",
-      "routes": [],
+      "routes": [
+        {
+          "harness": "opencode",
+          "host": "opencode-go",
+          "model": "opencode-go/glm-5.3-flash"
+        }
+      ],
       "facts": {
         "contextWindow": {
           "value": 1048576,
@@ -184,7 +316,7 @@
           "evidence": [
             {
               "source": "zai-glm-5-3-flash",
-              "locator": "Capability cards, Maximum Output Tokens, line 45"
+              "locator": "Capability cards, Maximum Output Tokens, line 41"
             }
           ],
           "note": "Vendor states 128K maximum output; recorded as 131072 tokens."
@@ -242,7 +374,7 @@
           "evidence": [
             {
               "source": "zai-glm-5-3-flash",
-              "locator": "Model Overview, line 57"
+              "locator": "How to Use, Model API, Recommended Settings, line 51"
             },
             {
               "source": "zai-thinking-mode",
@@ -256,13 +388,13 @@
           "evidence": [
             {
               "source": "zai-thinking-mode",
-              "locator": "Interleaved thinking, Tip, line 26"
+              "locator": "Interleaved thinking, Tip, line 27"
             }
           ],
           "note": "The vendor says thinking blocks should be returned with tool results, so a tool loop keeps them."
         },
         "revision": {
-          "value": "eb9eb208eb0d988989d07a6a12d0fdeb5f52574a",
+          "value": "46a050bec13002ad29ee795c16e61cf4fa3c4a9c",
           "method": "extracted",
           "evidence": [
             {
@@ -395,7 +527,7 @@
           "evidence": [
             {
               "source": "zai-thinking-mode",
-              "locator": "Interleaved thinking, Tip, line 26"
+              "locator": "Interleaved thinking, Tip, line 27"
             }
           ],
           "note": "The vendor says thinking blocks should be returned with tool results, so a tool loop keeps them."
@@ -484,7 +616,7 @@
           "evidence": [
             {
               "source": "zai-thinking-mode",
-              "locator": "Interleaved thinking, Tip, line 26"
+              "locator": "Interleaved thinking, Tip, line 27"
             }
           ],
           "note": "The vendor says thinking blocks should be returned with tool results, so a tool loop keeps them."
@@ -536,6 +668,92 @@
           ]
         }
       }
+    },
+    "glm-5.3-flashx": {
+      "status": "current",
+      "displayName": "GLM-5.3-FlashX",
+      "routes": [],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-3-flash",
+              "locator": "Capability cards, Context Length"
+            }
+          ],
+          "note": "Vendor states 1M; recorded as 1048576 tokens, as for GLM-5.3."
+        },
+        "maxOutput": {
+          "value": 131072,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-3-flash",
+              "locator": "Capability cards, Maximum Output Tokens"
+            }
+          ],
+          "note": "Vendor states 128K maximum output; recorded as 131072 tokens."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "file"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-3-flash",
+              "locator": "Capability cards, Input Modality"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "max",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-3-flash",
+              "locator": "Model API, text parameters match GLM-5.3"
+            },
+            {
+              "source": "zai-glm-5-3",
+              "locator": "Reasoning parameters, reasoning_effort row"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-3-flash",
+              "locator": "Model API, text parameters match GLM-5.3"
+            },
+            {
+              "source": "zai-glm-5-3",
+              "locator": "Reasoning parameters, reasoning_effort row"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": false,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "zai-glm-5-3-flash",
+              "locator": "Model API, Recommended Settings, thinking.type"
+            }
+          ]
+        }
+      }
     }
   },
   "guidance": [
@@ -579,7 +797,7 @@
       ],
       "class": "vendor",
       "source": "zai-glm-5-3",
-      "locator": "Feature Changes, migration note, line 36",
+      "locator": "Feature Changes, migration note, line 37",
       "surfaces": [
         "card",
         "reference"
@@ -626,7 +844,7 @@
       ],
       "class": "vendor",
       "source": "zai-glm-5-3-flash",
-      "locator": "Model Overview, Recommended Settings, line 57",
+      "locator": "How to Use, Model API, Recommended Settings, line 51",
       "surfaces": [
         "reference"
       ],
@@ -634,19 +852,80 @@
     },
     {
       "id": "glm-flash-vision",
-      "text": "GLM-5.3-Flash accepts images, video, and files as well as text; GLM-5.3, GLM-5.2, and GLM-5.1 take text only.",
+      "text": "GLM-5.4 and GLM-5.3-Flash accept images, video, and files as well as text; GLM-5.3, GLM-5.2, and GLM-5.1 take text only.",
       "applies": [
-        "glm-5.3-flash",
+        "glm-5.2",
         "glm-5.3",
-        "glm-5.2"
+        "glm-5.3-flash",
+        "glm-5.4"
       ],
       "class": "vendor",
       "source": "zai-glm-5-3-flash",
-      "locator": "Capability cards, Input Modality",
+      "locator": "Capability cards, Input Modality (GLM-5.3-Flash page; GLM-5.4 page)",
       "surfaces": [
         "reference"
       ],
-      "reviewedAt": "2026-09-28"
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "glm-54-marathon-thinking",
+      "text": "GLM-5.4 can get stuck in very long thinking loops. The extra reflection usually improves accuracy, so allow generous timeouts and token budgets rather than cutting runs short.",
+      "applies": [
+        "glm-5.4"
+      ],
+      "class": "vendor",
+      "source": "zai-glm-5-4",
+      "locator": "Key Advancements, limitations paragraph",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "glm-54-preserved-default",
+      "text": "From GLM-5.4, preserved thinking is on by default on every endpoint (clear_thinking false), so send earlier reasoning_content back unedited and in order.",
+      "applies": [
+        "glm-5.4"
+      ],
+      "class": "vendor",
+      "source": "zai-thinking-mode",
+      "locator": "Preserved thinking, Tip",
+      "surfaces": [
+        "card",
+        "reference"
+      ],
+      "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "glm-54-coding-plan",
+      "text": "GLM-5.4 is available through the Model API and GLM Coding Plan. Use low effort for lighter work. Thinking stays enabled.",
+      "applies": [
+        "glm-5.4"
+      ],
+      "class": "vendor",
+      "source": "zai-glm-5-4",
+      "locator": "How to Use, Model API and GLM Coding Plan",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "glm-53-flashx-api",
+      "text": "Use glm-5.3-flashx on the Model API for higher throughput. Z.ai excludes FlashX from its GLM Coding Plan.",
+      "applies": [
+        "glm-5.3-flashx"
+      ],
+      "class": "vendor",
+      "source": "zai-glm-5-3-flash",
+      "locator": "How to Use, Model API and GLM Coding Plan",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
     }
   ]
 }

@@ -368,6 +368,13 @@ def known_names(root: Path) -> set[str]:
     return names
 
 
+def _watch_key(watch: dict[str, Any], name: str) -> str:
+    # An API model can ship months before the same name appears as downloadable weights.
+    if watch["kind"] == "huggingface-org":
+        return name_key(f"{watch['org']}/{name}")
+    return name_key(name)
+
+
 def watch_names(watch: dict[str, Any], fetcher: Fetcher) -> list[str] | None:
     """The names a watch entry finds, or None when its page cannot be read."""
     pattern = re.compile(watch["pattern"])
@@ -387,6 +394,9 @@ def watch_names(watch: dict[str, Any], fetcher: Fetcher) -> list[str] | None:
         if result.status != 200:
             return None
         matches = pattern.findall(result.body.decode("utf-8", errors="replace"))
+        if not matches:
+            # A changed documentation URL format can silently break an entire index.
+            return None
         names = [match if isinstance(match, str) else match[0] for match in matches]
     ignored = [re.compile(item) for item in watch["ignore"]]
     unique: list[str] = []
@@ -466,7 +476,7 @@ def run(
                 continue
             seen = {name_key(name) for name in watch.get("seen", [])}
             for name in names:
-                if name_key(name) not in known and name_key(name) not in seen:
+                if _watch_key(watch, name) not in known and name_key(name) not in seen:
                     report.newModels.append({**where, "name": name})
         for model_id, model in (facts or {}).get("models", {}).items():
             retires = model.get("facts", {}).get("retires", {}).get("value")
@@ -525,7 +535,11 @@ def baseline(
         seen = list(watch.get("seen", []))
         for name in names:
             key = name_key(name)
-            if key in known or key in kept or key in {name_key(item) for item in seen}:
+            if (
+                _watch_key(watch, name) in known
+                or key in kept
+                or key in {name_key(item) for item in seen}
+            ):
                 continue
             seen.append(name)
             acknowledged.append(name)

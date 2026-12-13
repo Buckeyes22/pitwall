@@ -1,0 +1,21 @@
+{
+  "clientVersion": "0.177.3",
+  "observedAt": "2026-12-13T05:59:32.288950610Z",
+  "source": "Codex models_cache.json; selected public model metadata only",
+  "models": [
+    {
+      "id": "gpt-6.3-astra",
+      "defaultEffort": "medium",
+      "effortValues": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra",
+        "persistent"
+      ],
+      "contextWindow": 272000
+    }
+  ]
+}

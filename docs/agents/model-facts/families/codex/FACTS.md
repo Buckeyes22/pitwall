@@ -6,6 +6,7 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
+| `gpt-6.3-astra` | codex | direct | `gpt-6.3-astra` | 1,050,000 tokens, output 128,000 | low, medium, high, xhigh, max, cannot be disabled |  |  |
 | `gpt-6.2-astra` | codex | direct | `gpt-6.2-astra` | 1,050,000 tokens, output 128,000 | low, medium, high, xhigh, max, cannot be disabled |  |  |
 | `gpt-6.2-sol` | codex | direct | `gpt-6.2-sol` | 1,050,000 tokens, output 128,000 | low, medium, high, xhigh, max, cannot be disabled |  |  |
 | `gpt-6.1-terra` | codex | direct | `gpt-6.1-terra` | 1,050,000 tokens, output 128,000 | none, low, medium, high, xhigh, max (default medium) |  |  |
@@ -50,6 +51,8 @@
 - Stated by harness (codex-runtime-models, runtime-models.json, models[].effortValues; Codex 0.169.0 cached catalog): Codex 0.169.0 offers low through max plus ultra on both 6.2 models and 6.1 Terra. Ultra enables client delegation; it is not an API effort. runtime-models.json records the reviewed metadata and client defaults.
 - Stated by harness (codex-models, Choose a model, CLI; Recommended models): 6.1 Terra handles visual reasoning, computer use, and writing. Codex CLI needs version 0.159.0 or newer; tool calls require Responses.
 - Stated by vendor (openai-model-gpt-6-cyber, Opening access requirements): GPT-6 Cyber requires Daybreak Red approval. Record its release and limits without offering an ordinary Codex route; its API listing does not establish account access.
+- Stated by vendor (openai-model-gpt-6-3-astra, Overview and fixed reasoning effort): For complex coding, design or research, give GPT-6.3 Astra project conventions and checks to run. In Responses, omit fixed effort when using persistent reasoning.
+- Stated by harness (codex-runtime-0.177.3, runtime-models-0.177.3.json, gpt-6.3-astra): Codex 0.177.3 lists a 272,000-token client window and medium default for GPT-6.3 Astra. It also offers ultra for automatic delegation and persistent for long-running tasks.
 
 ## Disagreements
 
@@ -57,7 +60,26 @@ None recorded.
 
 ## Pending sources
 
-None.
+- openai-gpt-6-guide: changed since it was reviewed
+- openai-gpt-5-6-prompting: changed since it was reviewed
+- openai-models: changed since it was reviewed
+- openai-reasoning: changed since it was reviewed
+- openai-changelog: changed since it was reviewed
+- openai-deprecations: changed since it was reviewed
+- codex-models: changed since it was reviewed
+- openai-model-gpt-5-6-sol: changed since it was reviewed
+- openai-model-gpt-5-6-terra: changed since it was reviewed
+- openai-model-gpt-6-luna: changed since it was reviewed
+- openai-prompt-engineering: changed since it was reviewed
+- openai-prompt-caching: changed since it was reviewed
+- openai-steering: changed since it was reviewed
+- openai-async-tool-calling: changed since it was reviewed
+- openai-model-gpt-6-2-astra: changed since it was reviewed
+- openai-model-gpt-6-2-sol: changed since it was reviewed
+- openai-model-gpt-6-1-terra: changed since it was reviewed
+- openai-model-gpt-6-cyber: changed since it was reviewed
+- openai-gpt-6-2-guide: changed since it was reviewed
+- openai-keep-prefix: changed since it was reviewed
 
 ## Not published
 
@@ -95,3 +117,6 @@ None recorded.
 | openai-keep-prefix | vendor | guidance | 2026-11-17 | <https://developers.openai.com/api/docs/guides/keep-prefix-unchanged.md> |
 | codex-gpt-6-2-prompting | harness | guidance | 2026-11-17 | <https://learn.chatgpt.com/guides/prompting-gpt-6-2-astra.md> |
 | codex-runtime-models | harness | effort | 2026-11-17 | <https://chatgpt.com/backend-api/codex/models?client_version=0.169.0> |
+| codex-runtime-0.177.3 | harness | effort | 2026-12-13 | <https://chatgpt.com/backend-api/codex/models?client_version=0.177.3> |
+| openai-system-card-6-3-astra | vendor | model | 2026-12-13 | <https://deploymentsafety.openai.com/gpt-6-3-astra/gpt-6-3-astra.pdf> |
+| openai-model-gpt-6-3-astra | vendor | model | 2026-12-13 | <https://developers.openai.com/api/docs/models/gpt-6.3-astra.md> |

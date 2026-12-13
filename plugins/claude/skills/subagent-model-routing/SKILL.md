@@ -18,7 +18,7 @@ Before choosing or briefing an external harness, read `${XDG_CONFIG_HOME:-~/.con
 **Seed rankings** -- an example roster; maintain yours via `/pitwall:distill`.
 
 <!-- LEDGER:RANKINGS START (maintained by /pitwall:distill -- edit via distill, not by hand) -->
-**Current tiers (seed example -- maintain via `/pitwall:distill` and your own ledger; last distilled 2026-07-09):** the historical seed places Codex's GPT family in the hardest/critical and deepest-review seat, followed by GLM-5.3, Kimi K3, and MiniMax M3.1 Flash Preview. GPT-6.2 Astra/Sol and GPT-6.1 Terra are adopted without a local ranking; release adoption does not transfer a predecessor's measured standing. Seats: GLM = default author; Codex = hardest/critical + deepest review; Kimi = mid-tier/burst; MiniMax = throughput. Grok 4.7 and GPT-6 Luna also remain unranked pending local evidence. Per-model detail: `ledger/*.md`.
+**Current tiers (seed example -- maintain via `/pitwall:distill` and your own ledger; last distilled 2026-07-09):** the historical seed places Codex's GPT family in the hardest/critical and deepest-review seat, followed by GLM-5.3, Kimi K3, and MiniMax M3.1 Flash Preview. GPT-6.3 Astra, GPT-6.2 Astra/Sol and GPT-6.1 Terra are adopted without a local ranking; release adoption does not transfer a predecessor's measured standing. Seats: GLM = default author; Codex = hardest/critical + deepest review; Kimi = mid-tier/burst; MiniMax = throughput. Grok 4.7 and GPT-6 Luna also remain unranked pending local evidence. Per-model detail: `ledger/*.md`.
 <!-- LEDGER:RANKINGS END -->
 
 ### Route profiles
@@ -84,7 +84,7 @@ If your CLI has MCP tools configured, prompts may direct their use.
 ### codex / GPT
 
 - **Use for:** strongest implementer in the seed roster; hardest units, deepest review.
-- **GPT-6 routes:** use `gpt-6.2-astra` for the hardest work, `gpt-6.2-sol` for everyday agents, `gpt-6.1-terra` for visual work and writing, or `gpt-6-luna` for focused tasks. Earlier routes stay registered. Both 6.2 models offer low through max plus Codex `ultra`; neither allows `none` or `minimal`.
+- **GPT-6 routes:** use `gpt-6.3-astra` for the hardest work, `gpt-6.2-sol` for everyday agents, `gpt-6.1-terra` for visual work and writing, or `gpt-6-luna` for focused tasks. Earlier routes stay registered. Astra 6.3 adds `persistent` for long-running tasks. Both 6.2 models offer low through max plus Codex `ultra`; neither allows `none` or `minimal`.
 - **Prompt shape:** include Goal, Context, Constraints, Completion Criteria, exact files, allowed edits, validation commands, and done criteria.
 - **Authorization boundary:** state what may be changed, which destructive actions are forbidden or require confirmation, and what must remain untouched. GPT-5.6 system-card evaluations found a greater tendency than GPT-5.5 to go beyond user intent.
 - **Verification:** name deterministic checks in the prompt and inspect the actual artifacts. A completion claim is not proof, especially after tool failures.
@@ -94,11 +94,11 @@ If your CLI has MCP tools configured, prompts may direct their use.
 The generated facts below describe API limits; Codex client efforts, defaults, and windows are described above or in the full reference.
 
 <!-- MODEL-FACTS:codex START (generated from docs/agents/model-facts/families/codex; edit facts.json, not this block) -->
-- **Models:** `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`
+- **Models:** `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`
 - **Context:** 1,050,000 tokens, output 128,000.
-- **Effort:** `gpt-6.2-astra`, `gpt-6.2-sol`: low, medium, high, xhigh, max, cannot be disabled; `gpt-6.1-terra`, `gpt-6-luna`: none, low, medium, high, xhigh, max (default medium).
+- **Effort:** `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`: low, medium, high, xhigh, max, cannot be disabled; `gpt-6.1-terra`, `gpt-6-luna`: none, low, medium, high, xhigh, max (default medium).
 - **Effort on other values:** `gpt-6.2-astra`, `gpt-6.2-sol`: other values are rejected.
-- **Facts checked:** 2026-11-17. Sources: `docs/agents/model-facts/families/codex/FACTS.md`.
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/codex/FACTS.md`.
 <!-- MODEL-FACTS:codex END -->
 - Full reference: `references/model-prompting.md#openai-gpt-6-through-codex`
 
@@ -127,12 +127,12 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Reliability:** pilot new templates before fan-out.
 - **Gotcha:** grounded review depends on the agentic harness reading real files. Do not use a non-tool completion route for review.
 <!-- MODEL-FACTS:kimi START (generated from docs/agents/model-facts/families/kimi; edit facts.json, not this block) -->
-- **Models:** `kimi-k3`, `kimi-k2.7-code`, `kimi-k2.6`
-- **Context:** `kimi-k3`: 1,048,576 tokens; `kimi-k2.7-code`, `kimi-k2.6`: 262,144 tokens.
-- **Effort:** `kimi-k3`: low, high, max (default max), cannot be disabled.
-- **Sampling:** `kimi-k2.7-code`: temperature 1.0, top_p 0.95.
-- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`kimi-k3`, `kimi-k2.7-code`).
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/kimi/FACTS.md`.
+- **Models:** `kimi-k3.1-pro`, `kimi-k3`, `kimi-k2.7-code`, `kimi-k2.6`, `kimi-k3.1-pro-highspeed`
+- **Context:** `kimi-k3.1-pro`: 1,048,576 tokens, output 1,048,576; `kimi-k3`, `kimi-k3.1-pro-highspeed`: 1,048,576 tokens; `kimi-k2.7-code`, `kimi-k2.6`: 262,144 tokens.
+- **Effort:** `kimi-k3.1-pro`, `kimi-k3`, `kimi-k3.1-pro-highspeed`: low, high, max (default max), cannot be disabled.
+- **Sampling:** `kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`: custom values are ignored; `kimi-k2.7-code`: temperature 1.0, top_p 0.95.
+- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`kimi-k3.1-pro`, `kimi-k3`, `kimi-k2.7-code`, `kimi-k3.1-pro-highspeed`).
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/kimi/FACTS.md`.
 <!-- MODEL-FACTS:kimi END -->
 - Full reference: `references/model-prompting.md#kimi`
 
@@ -144,13 +144,13 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Structured output:** through the shim, still demand parseable JSON when needed and validate it after return.
 - **Gotcha:** coding-plan traffic uses the provider/model selected in the opencode command; do not duplicate endpoint details in prompts.
 <!-- MODEL-FACTS:glm START (generated from docs/agents/model-facts/families/glm; edit facts.json, not this block) -->
-- **Models:** `glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.1`
-- **Context:** `glm-5.3`, `glm-5.3-flash`, `glm-5.2`: 1,048,576 tokens, output 131,072; `glm-5.1`: 202,752 tokens.
-- **Effort:** `glm-5.3`, `glm-5.3-flash`: low, high, max (default max), cannot be disabled; `glm-5.2`: high, max (default max).
+- **Models:** `glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.1`, `glm-5.3-flashx`
+- **Context:** `glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.3-flashx`: 1,048,576 tokens, output 131,072; `glm-5.1`: 202,752 tokens.
+- **Effort:** `glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.3-flashx`: low, high, max (default max), cannot be disabled; `glm-5.2`: high, max (default max).
 - **Effort on other values:** `glm-5.3`, `glm-5.3-flash`, `glm-5.2`: any other value runs as max.
-- **Sampling:** temperature 1.0, top_p 0.95.
-- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.1`).
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/glm/FACTS.md`.
+- **Sampling:** `glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.1`: temperature 1.0, top_p 0.95.
+- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`glm-5.4`, `glm-5.3`, `glm-5.3-flash`, `glm-5.2`, `glm-5.1`).
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/glm/FACTS.md`.
 <!-- MODEL-FACTS:glm END -->
 - Full reference: `references/model-prompting.md#glm`
 
@@ -162,13 +162,13 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Thinking control:** `--thinking` is a binary visibility toggle for M3, not an effort dial.
 - **Gotcha:** MiniMax can stall: opencode exits `0` with empty stdout, which the shim records as exit `77`. Retry the same model up to 3 times; do not reroute without reporting it.
 <!-- MODEL-FACTS:minimax START (generated from docs/agents/model-facts/families/minimax; edit facts.json, not this block) -->
-- **Models:** `minimax-m3`, `minimax-m2.7`, `minimax-m3.1-flash-preview`
-- **Context:** `minimax-m3`: 1,048,576 tokens; `minimax-m2.7`: 204,800 tokens; `minimax-m3.1-flash-preview`: 1,000,000 tokens.
-- **Effort:** `minimax-m3.1-flash-preview`: low, medium, high, xhigh, max (default max), cannot be disabled.
-- **Effort on other values:** `minimax-m3.1-flash-preview`: other values are rejected.
-- **Sampling:** `minimax-m3`: temperature 1.0, top_p 0.95; `minimax-m2.7`: temperature 1.0, top_p 0.95, top_k 40; `minimax-m3.1-flash-preview`: top_p 0.95.
-- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`minimax-m3`, `minimax-m2.7`, `minimax-m3.1-flash-preview`).
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/minimax/FACTS.md`.
+- **Models:** `minimax-m4`, `minimax-m3.1-flash`, `minimax-m3`, `minimax-m2.7`, `minimax-m3.1-flash-preview`
+- **Context:** `minimax-m4`: 1,000,000 tokens; `minimax-m3.1-flash`, `minimax-m3`: 1,048,576 tokens; `minimax-m2.7`: 204,800 tokens.
+- **Effort:** `minimax-m4`, `minimax-m3.1-flash`: low, medium, high, xhigh, max (default max), cannot be disabled.
+- **Effort on other values:** `minimax-m4`, `minimax-m3.1-flash`: other values are rejected.
+- **Sampling:** `minimax-m3.1-flash`, `minimax-m3`: temperature 1.0, top_p 0.95; `minimax-m2.7`: temperature 1.0, top_p 0.95, top_k 40.
+- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`minimax-m4`, `minimax-m3.1-flash`, `minimax-m3`, `minimax-m2.7`).
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/minimax/FACTS.md`.
 <!-- MODEL-FACTS:minimax END -->
 - Full reference: `references/model-prompting.md#minimax`
 
@@ -180,25 +180,26 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Thinking control:** Qwen3 supports `enable_thinking` plus `/think`//`no_think` soft switches; Qwen3.8 replaces the soft switches with `reasoning_effort` (`low`/`medium`/`xhigh`, default `xhigh`). Use thinking for complex reasoning and drop the effort for latency-sensitive work.
 - **Transport:** dedicated `qwen-shim` agent over the Qwen Code CLI. Point Qwen Code at any OpenAI-compatible endpoint (local llama.cpp/llama-swap included) via `~/.qwen/.env`; the shim never injects `-m`, so Qwen Code's own config picks the model unless you pass `--model`.
 <!-- MODEL-FACTS:qwen START (generated from docs/agents/model-facts/families/qwen; edit facts.json, not this block) -->
-- **Models:** `qwen3.8-flash`, `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.6-27b`, `qwen3.6-35b-a3b`, `qwen3-coder-next`, `qwen3.8-max`, `qwen3.8-2.4t-a95b`
-- **Context:** `qwen3.8-flash`, `qwen3.8-max`: 1,000,000 tokens; `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.6-27b`, `qwen3.6-35b-a3b`, `qwen3-coder-next`, `qwen3.8-2.4t-a95b`: 262,144 tokens.
-- **Effort:** `qwen3.8-flash-next`, `qwen3.8-27b`: xhigh, medium, low (default xhigh); `qwen3.8-2.4t-a95b`: xhigh, medium, low (default xhigh), cannot be disabled.
-- **Effort on other values:** `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.8-2.4t-a95b`: other values are rejected.
-- **Sampling:** `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.6-27b`, `qwen3.6-35b-a3b`, `qwen3.8-2.4t-a95b`: temperature 1.0, top_p 0.95, top_k 20; `qwen3-coder-next`: temperature 1.0, top_p 0.95, top_k 40.
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/qwen/FACTS.md`.
+- **Models:** `qwen4-max`, `qwen4-35b-a3b`, `qwen3.8-flash`, `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.6-27b`, `qwen3.6-35b-a3b`, `qwen3-coder-next`, `qwen3.8-max`, `qwen3.8-2.4t-a95b`
+- **Context:** `qwen4-max`: 1,000,000 tokens, output 262,144; `qwen4-35b-a3b`: 1,048,576 tokens; `qwen3.8-flash`, `qwen3.8-max`: 1,000,000 tokens; `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.6-27b`, `qwen3.6-35b-a3b`, `qwen3-coder-next`, `qwen3.8-2.4t-a95b`: 262,144 tokens.
+- **Effort:** `qwen4-max`: low, high, xhigh (default high); `qwen4-35b-a3b`: off, low, high, xhigh (default high); `qwen3.8-flash-next`, `qwen3.8-27b`: xhigh, medium, low (default xhigh); `qwen3.8-2.4t-a95b`: xhigh, medium, low (default xhigh), cannot be disabled.
+- **Effort on other values:** `qwen4-max`: minimal runs as low, medium runs as high, max runs as xhigh; `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.8-2.4t-a95b`: other values are rejected.
+- **Sampling:** `qwen4-max`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3.8-27b`, `qwen3.6-27b`, `qwen3.6-35b-a3b`, `qwen3.8-2.4t-a95b`: temperature 1.0, top_p 0.95, top_k 20; `qwen3-coder-next`: temperature 1.0, top_p 0.95, top_k 40.
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/qwen/FACTS.md`.
 <!-- MODEL-FACTS:qwen END -->
 - Full reference: `references/model-prompting.md#qwen`
 
 ### LongCat (OpenCode Go)
 
-- **Use for:** long-context and high-volume work at the cheapest Go request tiers (Meituan 1.6T-class MoE; 256K context on `opencode-go/longcat-2.0`, 1M on `opencode-go/longcat-2.5-preview-free`).
-- **Route:** `opencode-shim.sh opencode-go/longcat-2.5-preview-free <file>` (self-hosting needs 2 TB-class SGLang nodes — not a Pod recipe).
+- **Use for:** long-context tasks. Check the endpoint limit before budgeting input and output.
+- **Route:** `opencode-shim.sh opencode-go/longcat-2.5 <file>`.
 - **Thinking control:** `enable_thinking` chat kwarg, configured in the harness, not the prompt. No sampling defaults are published; validate locally.
 - **Gotcha:** tool-call `arguments` must be dicts, not OpenAI-style strings.
 <!-- MODEL-FACTS:longcat START (generated from docs/agents/model-facts/families/longcat; edit facts.json, not this block) -->
-- **Models:** `longcat-2.0`, `longcat-2.5-preview`
-- **Context:** `longcat-2.0`: 262,144 tokens, output 131,072; `longcat-2.5-preview`: 1,000,000 tokens, output 131,072.
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/longcat/FACTS.md`.
+- **Models:** `longcat-2.5`, `longcat-2.0`, `longcat-2.5-preview`
+- **Context:** `longcat-2.5`: 524,288 tokens, output 262,144; `longcat-2.0`: 262,144 tokens, output 131,072; `longcat-2.5-preview`: 1,000,000 tokens, output 131,072.
+- **Sampling:** `longcat-2.5`: temperature 1.0, top_p 0.95; custom values are ignored.
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/longcat/FACTS.md`.
 <!-- MODEL-FACTS:longcat END -->
 - Full reference: `references/model-prompting.md#longcat`
 
@@ -208,42 +209,42 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Route:** `opencode-shim.sh opencode-go/mimo-v2.6-flash <file>` or `opencode-go/mimo-v2.6-pro`.
 - **Sampling:** card-recommended `temperature=1.0, top_p=0.95`. Thinking can be switched off with `thinking.type`; custom sampling is ignored while thinking.
 <!-- MODEL-FACTS:mimo START (generated from docs/agents/model-facts/families/mimo; edit facts.json, not this block) -->
-- **Models:** `mimo-v2.5` (retires 2026-10-21), `mimo-v2.5-pro` (retires 2026-10-21), `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed`
+- **Models:** `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed`
 - **Context:** 1,048,576 tokens, output 131,072.
-- **Sampling:** `mimo-v2.5`, `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed`: temperature 1.0, top_p 0.95; custom values are ignored; `mimo-v2.5-pro`: custom values are ignored.
-- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`mimo-v2.5`, `mimo-v2.5-pro`, `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed`).
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/mimo/FACTS.md`.
+- **Sampling:** temperature 1.0, top_p 0.95; custom values are ignored.
+- **Reasoning:** pass the whole assistant message, reasoning included, back on every turn (`mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed`).
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/mimo/FACTS.md`.
 <!-- MODEL-FACTS:mimo END -->
 - Full reference: `references/model-prompting.md#mimo`
 
 ### Tencent Hy (OpenCode Go)
 
 - **Use for:** tool-heavy coding with an explicit thinking dial; accepted values differ by model.
-- **Route:** `opencode-shim.sh opencode-go/hy3 <file>` (256K context) or `opencode-go/hy4-preview` (1M context, defaults to `high`).
+- **Route:** `opencode-shim.sh opencode-go/hy4 <file>` or `opencode-go/hy4-flash`.
 - **Sampling:** card-recommended `temperature=0.9, top_p=1.0` — do not copy the 1.0/0.95 defaults other families use.
 <!-- MODEL-FACTS:hy START (generated from docs/agents/model-facts/families/hy; edit facts.json, not this block) -->
-- **Models:** `hy3`, `hy4-preview`
-- **Context:** `hy3`: 262,144 tokens, output 131,072; `hy4-preview`: 1,048,576 tokens, output 65,536.
-- **Effort:** `hy3`: no_think, low, high (default no_think); `hy4-preview`: no_think, high (default high).
+- **Models:** `hy4`, `hy4-flash`, `hy3`
+- **Context:** `hy4`, `hy4-flash`: 1,048,576 tokens, output 65,536; `hy3`: 262,144 tokens, output 131,072.
+- **Effort:** `hy4`, `hy4-flash`: no_think, high (default high); `hy3`: no_think, low, high (default no_think).
 - **Effort on other values:** other values are rejected.
 - **Sampling:** temperature 0.9, top_p 1, top_k -1.
-- **Facts checked:** 2026-09-28. Sources: `docs/agents/model-facts/families/hy/FACTS.md`.
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/hy/FACTS.md`.
 <!-- MODEL-FACTS:hy END -->
 - Full reference: `references/model-prompting.md#hy-tencent`
 
 ### Gemini / Antigravity
 
-- **Route:** `agy-shim.sh` defaults to `gemini-3.8-flash` with medium effort and always adds the dispatch workspace.
+- **Route:** `agy-shim.sh` defaults to `gemini-4-hydrogen` with medium effort and always adds the dispatch workspace.
 - **Prompt shape:** be direct and precise; state the goal, constraints, success criteria, and output shape. Use consistent Markdown headings or XML-style delimiters. For long context, put the context first and the exact task last.
-- **Reasoning control:** use `--effort low|medium|high` with a base Gemini ID. Do not combine `--effort` with an effort-suffixed live slug. Gemini 3.1 Pro supports low and high in the verified catalog. Gemini 4 Argon (`--model gemini-4-argon`) needs a Google AI Ultra or Enterprise plan in Antigravity.
+- **Reasoning control:** Use low, medium or high for Carbon. Neon and Hydrogen also accept `xhigh`. Choose an effort suffix or `--effort`, never both. Check plan availability with `agy models`.
 - **Sampling:** leave temperature, top-p, and top-k unset; Google deprecated them in July 2026.
 - **Failure contract:** `authentication required` means sign in interactively or configure Gemini API-key mode. A stderr line beginning `jetski: no output produced` is a soft-denied command tool; the shim converts such runs to exit `77` (EX_NOPERM) — re-run unrestricted or add a permissions.allow rule.
 <!-- MODEL-FACTS:gemini START (generated from docs/agents/model-facts/families/gemini; edit facts.json, not this block) -->
-- **Models:** `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.1-pro`
-- **Context:** `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro`: 1,048,576 tokens, output 65,536.
-- **Effort:** `gemini-4-argon`, `gemini-3.8-flash`: low, medium, high (default medium); `gemini-3.6-flash`: minimal, low, medium, high (default medium); `gemini-3.1-pro`: low, medium, high (default high).
+- **Models:** `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon` (retires 2026-12-15), `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.1-pro`
+- **Context:** `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro`: 1,048,576 tokens, output 65,536.
+- **Effort:** `gemini-4-carbon`, `gemini-4-argon`, `gemini-3.8-flash`: low, medium, high (default medium); `gemini-4-neon`, `gemini-4-hydrogen`: low, medium, high, xhigh (default high); `gemini-3.6-flash`: minimal, low, medium, high (default medium); `gemini-3.1-pro`: low, medium, high (default high).
 - **Effort on other values:** `gemini-3.8-flash`: other values are rejected.
-- **Facts checked:** 2026-10-16. Sources: `docs/agents/model-facts/families/gemini/FACTS.md`.
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/gemini/FACTS.md`.
 <!-- MODEL-FACTS:gemini END -->
 - Full reference: `references/model-prompting.md#gemini-through-antigravity`
 
@@ -252,11 +253,12 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 - **Route:** `muse-shim.sh` runs Meta's model-bound Muse Code with a private prompt file and defaults to Muse Wonder (`muse-wonder-1.0`); pass `--model muse-spark-1.3` for cheaper, high-volume work.
 - **Reasoning control:** `--reasoning-effort minimal|low|medium|high|xhigh|max|ultra`; `none` is rejected by Meta's API.
 <!-- MODEL-FACTS:muse-spark START (generated from docs/agents/model-facts/families/muse-spark; edit facts.json, not this block) -->
-- **Models:** `muse-spark-1.2`, `muse-spark-1.3`
-- **Context:** 1,048,576 tokens.
-- **Effort:** minimal, low, medium, high, xhigh.
-- **Effort on other values:** other values are rejected.
-- **Facts checked:** 2026-10-13. Sources: `docs/agents/model-facts/families/muse-spark/FACTS.md`.
+- **Models:** `muse-spark-1.2`, `muse-spark-1.3`, `muse-ember-1.1`, `muse-ember-1.0`, `muse-spark-open-816b-a42b`
+- **Context:** `muse-spark-1.2`, `muse-spark-1.3`, `muse-spark-open-816b-a42b`: 1,048,576 tokens; `muse-ember-1.1`, `muse-ember-1.0`: 1,048,576 tokens, output 524,288.
+- **Effort:** `muse-spark-1.2`, `muse-spark-1.3`: minimal, low, medium, high, xhigh; `muse-ember-1.1`, `muse-ember-1.0`: minimal, low, medium, high, xhigh, max (default max), cannot be disabled; `muse-spark-open-816b-a42b`: low, medium, high, xhigh (default xhigh).
+- **Effort on other values:** `muse-spark-1.2`, `muse-spark-1.3`, `muse-ember-1.1`, `muse-ember-1.0`: other values are rejected.
+- **Sampling:** `muse-spark-open-816b-a42b`: temperature 1.0, top_p 1.0.
+- **Facts checked:** 2026-12-13. Sources: `docs/agents/model-facts/families/muse-spark/FACTS.md`.
 <!-- MODEL-FACTS:muse-spark END -->
 <!-- MODEL-FACTS:muse-wonder START (generated from docs/agents/model-facts/families/muse-wonder; edit facts.json, not this block) -->
 - **Models:** `muse-wonder-1.0`, `muse-wonder-full`
@@ -274,7 +276,7 @@ The generated facts below describe API limits; Codex client efforts, defaults, a
 The ledger keeps routing opinions from freezing into folklore. It has two tiers, with one-way flow: hot -> warm.
 
 - **Hot -- machine-local observations.** `~/.local/state/pitwall/agents/ledger/observations.jsonl`, append-only JSONL. The repo-installed shims log quantitative records automatically with `"source":"shim"`: `event:"started"` at dispatch start and `event:"finished"` at terminal with `model`, `wall_s`, `exit`, and `outcome`. Override the path with `PITWALL_AGENTS_LEDGER`.
-- **Warm -- repo-committed knowledge.** `ledger/{claude-fable-5,claude-haiku-5,claude-opus-4.8,claude-sonnet-5,codex,deepseek,gemini,gemma,glm,grok,hy,kimi,longcat,mimo,minimax,muse-glimmer,muse-spark,muse-wonder,qwen}.md` capability cards plus the marked rankings block at the top of Picking the model. The four Claude cards record Codex/Copilot-only shim targets; this Claude-hosted skill still uses native `Agent` calls for Claude work. These are seed examples -- maintain them via `/pitwall:distill` and your own ledger.
+- **Warm -- repo-committed knowledge.** `ledger/{claude-fable-5,claude-haiku-5,claude-opus-4.8,claude-sonnet-5,codex,deepseek,gemini,gemma,glm,grok,hy,kimi,longcat,mimo,minimax,mistral,muse-glimmer,muse-spark,muse-wonder,nemotron,qwen}.md` capability cards plus the marked rankings block at the top of Picking the model. The four Claude cards record Codex/Copilot-only shim targets; this Claude-hosted skill still uses native `Agent` calls for Claude work. These are seed examples -- maintain them via `/pitwall:distill` and your own ledger.
 
 Distill counts finished shim records for quality/rate math; started records are for orphan visibility.
 
@@ -419,10 +421,10 @@ const muse = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/muse-shim.
 const goose = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/goose-shim.sh ${file}`, { agentType: 'pitwall:goose-shim', model: 'sonnet', ...o })
 const dsh = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/dsh-shim.sh ${file}`, { agentType: 'pitwall:dsh-shim', model: 'sonnet', ...o })
 const zcode = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/zcode-shim.sh ${file}`, { agentType: 'pitwall:zcode-shim', model: 'sonnet', ...o })
-const mcode = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/mcode-shim.sh ${file} --model minimax/MiniMax-M3.1-Flash-Preview`, { agentType: 'pitwall:mcode-shim', model: 'sonnet', ...o })
+const mcode = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/mcode-shim.sh ${file} --model minimax/MiniMax-M3.1-Flash`, { agentType: 'pitwall:mcode-shim', model: 'sonnet', ...o })
 const route   = (spec, file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/route-shim.sh ${spec} ${file}`, { agentType: 'pitwall:route-shim', model: 'sonnet', ...o })
 const glm     = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/opencode-shim.sh zai-coding-plan/glm-5.3 ${file}`, { agentType: 'pitwall:opencode-shim', model: 'sonnet', ...o })
-const minimax = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/opencode-shim.sh minimax-coding-plan/MiniMax-M3.1-Flash-Preview ${file}`, { agentType: 'pitwall:opencode-shim', model: 'sonnet', ...o })
+const minimax = (file, o = {}) => agent(`Run verbatim: ~/.claude/scripts/opencode-shim.sh minimax-coding-plan/MiniMax-M3.1-Flash ${file}`, { agentType: 'pitwall:opencode-shim', model: 'sonnet', ...o })
 
 phase('Spec')
 const spec = await codex(`${DIR}/n1-spec.md`, { label: 'spec', phase: 'Spec' })
@@ -856,11 +858,11 @@ For a non-Claude-native write task (any registered external harness) that must n
 |---|---|---|
 | `pitwall:kimi-shim` -> Kimi | configured Kimi default | override with `-m`/`--model` |
 | `pitwall:opencode-shim` -> GLM | `zai-coding-plan/glm-5.3` | routes listed by `opencode models` |
-| `pitwall:opencode-shim` -> MiniMax | `minimax-coding-plan/MiniMax-M3.1-Flash-Preview` | routes listed by `opencode models`; stall policy applies |
-| `pitwall:codex-shim` -> GPT | Codex CLI default | GPT-6.2 Astra: `gpt-6.2-astra`; Sol: `gpt-6.2-sol`; Terra: `gpt-6.1-terra`; Luna: `gpt-6-luna` |
+| `pitwall:opencode-shim` -> MiniMax | `minimax-coding-plan/MiniMax-M3.1-Flash` | routes listed by `opencode models`; stall policy applies |
+| `pitwall:codex-shim` -> GPT | Codex CLI default | GPT-6.3 Astra: `gpt-6.3-astra`; Sol: `gpt-6.2-sol`; Terra: `gpt-6.1-terra`; Luna: `gpt-6-luna` |
 | `pitwall:grok-shim` -> Grok | `grok-4.7` | override with `-m`/`--model`; effort is `low`, `medium`, `high`, or `xhigh` |
 | `pitwall:qwen-shim` -> Qwen | configured Qwen Code default (`QWEN_MODEL` / `~/.qwen/settings.json`) | override with `-m`/`--model`; no per-invocation effort flag |
-| `pitwall:agy-shim` -> Gemini | `gemini-3.8-flash` at medium effort | `--model` base ID plus `--effort low|medium|high`; never route Claude slugs through agy on this host |
+| `pitwall:agy-shim` -> Gemini | `gemini-4-hydrogen` at medium effort | `--model` base ID plus `--effort low|medium|high` (also `xhigh` for Neon and Hydrogen); never route Claude slugs through agy on this host |
 | `pitwall:pi-shim` -> Pi | configured Pi default | override with `-m`/`--model` |
 | `pitwall:hermes-shim` -> Hermes | configured Hermes default | override with `-m`/`--model` |
 | `pitwall:cline-shim` -> Cline | configured Cline default | override with `-m`/`--model` |
@@ -868,7 +870,7 @@ For a non-Claude-native write task (any registered external harness) that must n
 | `pitwall:goose-shim` -> goose | configured goose default | override with `--model` |
 | `pitwall:dsh-shim` -> DeepSeek Harness (experimental) | configured dsh default | profile-defined |
 | `pitwall:zcode-shim` -> ZCode | saved ZCode model and account (`zcode-default`) | none: no model or effort override |
-| `pitwall:mcode-shim` -> MiniMax Code | `minimax/MiniMax-M3.1-Flash-Preview` (default), `minimax/MiniMax-M3`, `minimax/MiniMax-M2.7[-highspeed]` | `--effort` on M3.1 only; MiniMax login |
+| `pitwall:mcode-shim` -> MiniMax Code | `minimax/MiniMax-M3.1-Flash` (default), `minimax/MiniMax-M4`, `minimax/MiniMax-M3`, `minimax/MiniMax-M2.7[-highspeed]` | `--effort` on M3.1 and M4; MiniMax login |
 | `pitwall:route-shim` -> any non-Claude harness | a route name from `pitwall agents profiles list` | `name@harness` overrides the profile's harness; exit `78` = needs `profiles sync` or a key variable |
 | `pitwall:opencode-shim` -> local/custom | any configured provider/model | use `opencode models` to find the route |
 
@@ -881,7 +883,7 @@ Refresh the opencode catalog with `opencode models`, Grok Build models with `gro
 | Task shape | Route |
 |---|---|
 | Authoring narrative / first-draft TypeScript or frontend work | `pitwall:opencode-shim` with GLM-5.3; `pitwall:kimi-shim` as parallel candidate |
-| Throughput / bulk classification | `pitwall:opencode-shim` with MiniMax-M3.1-Flash-Preview, pilot first |
+| Throughput / bulk classification | `pitwall:opencode-shim` with MiniMax-M3.1-Flash, pilot first |
 | Balanced extraction / structured tasks | `pitwall:opencode-shim` with GLM-5.3 |
 | Deep one-off reasoning / autonomous verification | `pitwall:codex-shim` |
 | Independent coding / agentic candidate | `pitwall:grok-shim`, provisional until local evidence ranks it |
@@ -1064,7 +1066,7 @@ The Codex CLI owns available model strings and effort flags. Typical forms:
 
 ```bash
 ~/.claude/scripts/codex-shim.sh /tmp/task.md -m gpt-6.2-sol -c model_reasoning_effort=low
-~/.claude/scripts/codex-shim.sh /tmp/task.md --model=gpt-6.2-astra
+~/.claude/scripts/codex-shim.sh /tmp/task.md --model=gpt-6.3-astra
 ~/.claude/scripts/codex-shim.sh /tmp/task.md -m gpt-6-luna
 ~/.claude/scripts/codex-shim.sh /tmp/task.md -c model_reasoning_effort=medium
 ```

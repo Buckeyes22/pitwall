@@ -4,8 +4,292 @@
   "promptReference": "prompting/google-gemini-prompting-reference.md",
   "runtimeReference": "references/model-prompting.md#gemini-through-antigravity",
   "models": {
-    "gemini-4-argon": {
+    "gemini-4-carbon": {
       "status": "current",
+      "displayName": "Gemini 4 Carbon",
+      "routes": [
+        {
+          "harness": "agy",
+          "model": "gemini-4-carbon",
+          "register": true
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-carbon",
+              "locator": "Token limits, unified context window"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-carbon",
+              "locator": "Token limits, synchronous max output"
+            },
+            {
+              "source": "google-long-decode",
+              "locator": "Output limits, automatic continuation and background execution"
+            }
+          ],
+          "note": "Default response limit. Long decode allows up to 1,048,576 tokens minus input across multiple hops."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf",
+            "office",
+            "opendocument"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-carbon",
+              "locator": "Supported data types, Inputs"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-carbon",
+              "locator": "Capabilities, Thinking"
+            },
+            {
+              "source": "antigravity-models",
+              "locator": "Reasoning model, thinking levels and Extra availability"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "medium",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-thinking",
+              "locator": "Controlling thinking, gemini-4-carbon row"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-11-10",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-changelog",
+              "locator": "November 10, 2026, Gemini 4 Carbon generally available"
+            }
+          ]
+        }
+      }
+    },
+    "gemini-4-neon": {
+      "status": "current",
+      "displayName": "Gemini 4 Neon",
+      "routes": [
+        {
+          "harness": "agy",
+          "model": "gemini-4-neon",
+          "register": true
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-neon",
+              "locator": "Token limits, unified context window"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-neon",
+              "locator": "Token limits, synchronous max output"
+            },
+            {
+              "source": "google-long-decode",
+              "locator": "Output limits, automatic continuation and background execution"
+            }
+          ],
+          "note": "Default response limit. Long decode allows up to 1,048,576 tokens minus input across multiple hops."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf",
+            "office",
+            "opendocument"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-neon",
+              "locator": "Supported data types, Inputs"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-neon",
+              "locator": "Capabilities, Thinking"
+            },
+            {
+              "source": "antigravity-models",
+              "locator": "Reasoning model, thinking levels and Extra availability"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-thinking",
+              "locator": "Controlling thinking, gemini-4-neon row"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-11-18",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-changelog",
+              "locator": "November 18, 2026, Gemini 4 Neon generally available"
+            }
+          ]
+        }
+      }
+    },
+    "gemini-4-hydrogen": {
+      "status": "current",
+      "displayName": "Gemini 4 Hydrogen",
+      "routes": [
+        {
+          "harness": "agy",
+          "model": "gemini-4-hydrogen",
+          "register": true
+        }
+      ],
+      "facts": {
+        "contextWindow": {
+          "value": 1048576,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-hydrogen",
+              "locator": "Token limits, unified context window"
+            }
+          ]
+        },
+        "maxOutput": {
+          "value": 65536,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-hydrogen",
+              "locator": "Token limits, synchronous max output"
+            },
+            {
+              "source": "google-long-decode",
+              "locator": "Output limits, automatic continuation and background execution"
+            }
+          ],
+          "note": "Default response limit. Long decode allows up to 1,048,576 tokens minus input across multiple hops."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image",
+            "video",
+            "audio",
+            "pdf",
+            "office",
+            "opendocument"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-hydrogen",
+              "locator": "Supported data types, Inputs"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-gemini-4-hydrogen",
+              "locator": "Capabilities, Thinking"
+            },
+            {
+              "source": "antigravity-models",
+              "locator": "Reasoning model, thinking levels and Extra availability"
+            }
+          ]
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-thinking",
+              "locator": "Controlling thinking, gemini-4-hydrogen row"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-11-12",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-changelog",
+              "locator": "November 12, 2026, Gemini 4 Hydrogen generally available"
+            }
+          ]
+        }
+      }
+    },
+    "gemini-4-argon": {
+      "status": "retiring",
       "displayName": "Gemini 4 Argon",
       "routes": [
         {
@@ -24,7 +308,7 @@
               "locator": "Token limits, context window (unified input and output)"
             },
             {
-              "source": "google-latest-model",
+              "source": "google-whats-new-4-argon",
               "locator": "What's new in Gemini 4 Argon, unified 1M input-output limit"
             }
           ],
@@ -43,7 +327,7 @@
               "locator": "Output limits, table, background: false row"
             }
           ],
-          "note": "65,536 is the synchronous limit. With background execution (long decode) one response can reach 1,048,576 tokens less the input."
+          "note": "Default response limit. Long decode allows up to 1,048,576 tokens minus input across multiple hops."
         },
         "inputModalities": {
           "value": [
@@ -78,7 +362,7 @@
               "locator": "Capabilities, Thinking"
             },
             {
-              "source": "google-latest-model",
+              "source": "google-whats-new-4-argon",
               "locator": "Understanding thinking levels, table"
             }
           ]
@@ -92,7 +376,7 @@
               "locator": "Controlling thinking, table, gemini-4-argon row"
             },
             {
-              "source": "google-latest-model",
+              "source": "google-whats-new-4-argon",
               "locator": "New model, table, default thinking level"
             }
           ]
@@ -104,6 +388,27 @@
             {
               "source": "google-changelog",
               "locator": "October 13, 2026, Gemini 4 Argon generally available"
+            }
+          ]
+        },
+        "retires": {
+          "value": "2026-12-15",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-changelog",
+              "locator": "December 2, 2026, Gemini 4 Argon deprecation"
+            }
+          ],
+          "note": "The Gemini API will forward Argon requests to Carbon. Antigravity availability depends on the account."
+        },
+        "successor": {
+          "value": "gemini-4-carbon",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "google-changelog",
+              "locator": "December 2, 2026, Gemini 4 Argon deprecation"
             }
           ]
         }
@@ -417,7 +722,7 @@
               "locator": "Controlling thinking, table, gemini-3.1-pro-preview row"
             }
           ],
-          "note": "The agy route keeps the low and high range Antigravity listed on 2026-09-28; its models page no longer lists effort levels."
+          "note": "The agy route keeps the low and high range Antigravity listed for this model on 2026-09-28."
         },
         "effortDefault": {
           "value": "high",
@@ -450,7 +755,7 @@
     },
     {
       "id": "gemini-agy-plan-availability",
-      "text": "agy serves Gemini 4 Argon on paid Google AI Pro, Ultra, and Enterprise plans, not on Free, Plus, or a Pro trial; 3.7 Flash, 3.6 Flash, and 3.1 Pro are Enterprise only. Run agy models to see what an account can pin.",
+      "text": "Antigravity offers Hydrogen on all plans. Carbon and Neon require eligible Pro, Ultra or Enterprise access. Argon and 3.8 Flash are Enterprise-only. Check agy models before pinning a route.",
       "applies": [
         "*"
       ],
@@ -461,7 +766,40 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-10-16"
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "gemini-4-agy-effort",
+      "text": "Antigravity defaults to medium. Neon and Hydrogen allow xhigh via --effort xhigh or an -xhigh model suffix. Use one form per request. Carbon tops out at high.",
+      "applies": [
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen"
+      ],
+      "class": "harness",
+      "source": "antigravity-models",
+      "locator": "Reasoning model, Extra level and Gemini 4 Neon thinking levels",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "gemini-4-argon-migration",
+      "text": "From December 15, 2026, the Gemini API redirects Argon to Carbon. Check thinking budgets and timeouts because Carbon can spend more tokens on difficult tasks.",
+      "applies": [
+        "gemini-4-argon",
+        "gemini-4-carbon"
+      ],
+      "class": "vendor",
+      "source": "google-changelog",
+      "locator": "December 2, 2026, Gemini 4 Argon deprecation",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "gemini-thinking-dynamic",
@@ -485,7 +823,7 @@
         "gemini-4-argon"
       ],
       "class": "vendor",
-      "source": "google-latest-model",
+      "source": "google-whats-new-4-argon",
       "locator": "Understanding thinking levels",
       "surfaces": [
         "card",
@@ -500,7 +838,7 @@
         "gemini-4-argon"
       ],
       "class": "vendor",
-      "source": "google-latest-model",
+      "source": "google-whats-new-4-argon",
       "locator": "Setting output token limits",
       "surfaces": [
         "card",
@@ -509,9 +847,12 @@
       "reviewedAt": "2026-10-13"
     },
     {
-      "id": "gemini-4-argon-sync-cap",
-      "text": "A synchronous Gemini 4 Argon request is capped at 65,536 output tokens, and a higher max_output_tokens returns a 400. Longer answers need background execution (long decode).",
+      "id": "gemini-4-long-decode",
+      "text": "Gemini 4 responses default to 65,536 tokens. For longer output on the Interactions API, raise max_output_tokens and use SDK automatic continuation, manual continuation or background execution.",
       "applies": [
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
         "gemini-4-argon"
       ],
       "class": "vendor",
@@ -521,37 +862,37 @@
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-10-13"
+      "reviewedAt": "2026-12-13"
     },
     {
-      "id": "gemini-4-argon-no-explicit-cache",
-      "text": "Gemini 4 Argon does not support explicit context caching. Remove cachedContents use; implicit caching covers prompts of 4,096 tokens or more.",
+      "id": "gemini-4-carbon-cache",
+      "text": "Remove explicit cache references when migrating to Carbon. Implicit caching starts at 4,096 tokens.",
       "applies": [
-        "gemini-4-argon"
+        "gemini-4-carbon"
       ],
       "class": "vendor",
-      "source": "google-latest-model",
-      "locator": "Migration checklist, explicit context caching",
+      "source": "google-whats-new-4-carbon",
+      "locator": "Migration checklist, Move off explicit context caching",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-10-13"
+      "reviewedAt": "2026-12-13"
     },
     {
-      "id": "gemini-4-argon-timeouts",
-      "text": "Hard Gemini 4 Argon prompts can take several minutes. Give the client at least a 15-minute timeout, or run the request in the background.",
+      "id": "gemini-4-carbon-timeouts",
+      "text": "For difficult Carbon requests, set HTTP timeouts to at least 15 minutes or use background execution. Allow at least 32,768 output tokens for reasoning and the answer.",
       "applies": [
-        "gemini-4-argon"
+        "gemini-4-carbon"
       ],
       "class": "vendor",
-      "source": "google-latest-model",
-      "locator": "Migration checklist, client timeouts",
+      "source": "google-whats-new-4-carbon",
+      "locator": "Migration checklist, Increase client timeouts and Review max_output_tokens",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-10-13"
+      "reviewedAt": "2026-12-13"
     },
     {
       "id": "gemini-minimal-not-on-3-7",
@@ -576,7 +917,7 @@
       ],
       "class": "vendor",
       "source": "google-whats-new-3-8",
-      "locator": "Introductory pricing, note on token use",
+      "locator": "Token use on long and complex tasks",
       "surfaces": [
         "reference",
         "ledger"

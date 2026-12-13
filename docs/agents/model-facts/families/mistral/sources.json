@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "unit": "families/mistral",
+  "sources": [
+    {
+      "id": "mistral-large-4",
+      "url": "https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "mistralai/Mistral-Large-4-1T-A52B",
+      "observedHash": "revision:6c0166e17ab8a3d504ff1553804abec9fb0993dc",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:6c0166e17ab8a3d504ff1553804abec9fb0993dc",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "mistral-large-4-effort",
+      "url": "https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/chat_template.jinja",
+      "kind": "artifact",
+      "pageType": "effort",
+      "fetch": "http",
+      "format": "text",
+      "observedHash": "sha256:f37f4624404c86ee012f15ee5c33b680ff13e4673a0daeffda35cbaacd8cc0ab",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:f37f4624404c86ee012f15ee5c33b680ff13e4673a0daeffda35cbaacd8cc0ab",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "mistral-large-4-guidance",
+      "url": "https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/README.md",
+      "kind": "artifact",
+      "pageType": "guidance",
+      "fetch": "http",
+      "format": "markdown",
+      "observedHash": "sha256:498bf4121e75f5582ee276f8ad6c6d96eea78885c878819dd1551c2dd84dc92c",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "sha256:498bf4121e75f5582ee276f8ad6c6d96eea78885c878819dd1551c2dd84dc92c",
+      "reviewedAt": "2026-12-13"
+    },
+    {
+      "id": "mistral-small-4",
+      "url": "https://huggingface.co/mistralai/Mistral-Small-4-119B-2603",
+      "kind": "artifact",
+      "pageType": "changes",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "mistralai/Mistral-Small-4-119B-2603",
+      "observedHash": "revision:7ecb947bde3885a67436a956c76681660eb32456",
+      "observedAt": "2026-12-13",
+      "reviewedHash": "revision:7ecb947bde3885a67436a956c76681660eb32456",
+      "reviewedAt": "2026-12-13"
+    }
+  ],
+  "notPublished": [],
+  "watch": [
+    {
+      "id": "mistral-releases",
+      "kind": "huggingface-org",
+      "org": "mistralai",
+      "pattern": "Mistral-(?:Small|Medium|Large)-[0-9][0-9A-Za-z.-]*",
+      "ignore": [
+        ".*-(?:NVFP4|FP8|Base-BF16|DFlash|EAGLE)"
+      ],
+      "seen": [
+        "Mistral-Large-3-675B-Base-2512",
+        "Mistral-Large-3-675B-Instruct-2512",
+        "Mistral-Large-3-675B-Instruct-2512-BF16",
+        "Mistral-Large-3-675B-Instruct-2512-Eagle",
+        "Mistral-Medium-3.5-128B",
+        "Mistral-Small-24B-Base-2501",
+        "Mistral-Small-24B-Instruct-2501",
+        "Mistral-Small-3.1-24B-Base-2503",
+        "Mistral-Small-3.1-24B-Instruct-2503",
+        "Mistral-Small-3.2-24B-Instruct-2506",
+        "Mistral-Small-4-119B-2603-eagle"
+      ]
+    }
+  ]
+}

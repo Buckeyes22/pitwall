@@ -28,7 +28,11 @@ None recorded.
 
 ## Pending sources
 
-None.
+- opencode-cli: changed since it was reviewed
+- opencode-agents: changed since it was reviewed
+- opencode-permissions: changed since it was reviewed
+- opencode-rules: changed since it was reviewed
+- opencode-models: changed since it was reviewed
 
 ## Not published
 

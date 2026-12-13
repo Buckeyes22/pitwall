@@ -6,13 +6,13 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
-| `claude-fable-5.1` | claude | direct | `fable` | 1,000,000 tokens, output 128,000 | low, medium, high, xhigh, max (default high), cannot be disabled |  |  |
+| `claude-fable-5.2` | claude | direct | `fable` | 1,000,000 tokens, output 128,000 | low, medium, high, xhigh, max (default high), cannot be disabled |  |  |
 
 ## Statements
 
 - Stated by vendor (anthropic-fable-5-prompting, Consider all effort levels): Start at high effort. Use xhigh for the most capability-sensitive work and medium or low for routine work; low effort still often beats xhigh on older models.
 - Stated by vendor (anthropic-fable-5-prompting, Longer turns by default): Hard tasks at high effort can run many minutes per request and autonomous runs can last hours. Raise client timeouts and prefer asynchronous check-ins over blocking.
-- Stated by vendor (anthropic-fable-5-migration, Model overview and migration guide, thinking bullets): Thinking is always on. Disabling it or setting a thinking budget returns a 400 error, and sampling parameters must stay at defaults; steer cost with effort instead.
+- Stated by vendor (anthropic-fable-5-2-migration, Migrating to Claude Fable 5.2 from Claude Fable 5, opening paragraph (always-on adaptive thinking matches Fable 5)): Thinking is always on. Disabling it or setting a thinking budget returns a 400 error, and sampling parameters must stay at defaults; steer cost with effort instead.
 - Stated by vendor (anthropic-fable-5-prompting, Recommended scaffolding changes): Do not tell the model to echo or explain its reasoning in the reply; that can trigger a reasoning_extraction refusal, which fallback does not retry. Read thinking blocks instead.
 - Stated by vendor (anthropic-fable-5-prompting, Ground progress claims during long runs): On long runs, tell it to check each progress claim against a tool result from the session and to say plainly what is unverified; this nearly eliminated fabricated status reports.
 - Stated by vendor (anthropic-fable-5-prompting, State the boundaries): It can take unrequested actions, such as drafting email or making backup branches. State what it may and may not do, and say that a described problem needs an assessment, not a fix.
@@ -20,25 +20,40 @@
 - Stated by vendor (anthropic-fable-5-prompting, Parallel subagents): It dispatches parallel subagents readily. Give explicit delegation guidance and prefer asynchronous communication; long-lived subagents save cost through cache reads.
 - Stated by vendor (anthropic-fable-5-prompting, Rare cases of early stopping): Late in long sessions it may end a turn on a stated intent without the tool call, or ask permission needlessly. For autonomous runs, tell it nobody can answer and to finish the work.
 - Stated by vendor (anthropic-fable-5-prompting, Rare cases of context-budget concern): Avoid showing it a remaining-token countdown; that can make it suggest a new session or trim work. If unavoidable, tell it that ample context remains.
-- Stated by harness (cc-model-config, Fable alias resolution): In Claude Code the fable alias reaches Fable 5.1, except in Claude apps gateway sessions where it stays on Fable 5. Select claude-fable-5 by name to get Fable 5.
 - Stated by vendor (anthropic-fable-5-1-prompting, Consider all effort levels): Start at high, the default. At medium it roughly matches Fable 5 at lower cost, and at low it often rivals Opus and Sonnet models on cost per task. Re-run sweeps, as levels are recalibrated.
-- Stated by vendor (anthropic-fable-5-1-whats-new, Breaking changes; Unchanged from Claude Fable 5): Thinking is always on. Disabled and budget_tokens return 400, as do forced tool use and non-default sampling parameters. Steer cost with effort.
+- Stated by vendor (anthropic-fable-5-2-migration, Migrating to Claude Fable 5.2 from Claude Fable 5.1, opening paragraph): Thinking is always on. Disabled and budget_tokens return 400, as do forced tool use and non-default sampling parameters. Steer cost with effort.
 - Stated by vendor (anthropic-fable-5-1-prompting, Ask for user-facing progress updates): It writes fewer updates during long tool runs. Set thinking display to updates to receive them, remove lines that hold findings for the end, and ask for a standalone recap.
 - Stated by vendor (anthropic-fable-5-1-prompting, Finish the whole task): On autonomous runs it may announce a next step instead of doing it, or ask permission for work already requested. Tell it nobody can answer and to proceed on reversible steps.
 - Stated by vendor (anthropic-fable-5-1-prompting, Leave room for long outputs at xhigh and max effort): At xhigh and max it may draft a long deliverable in thinking and again in the reply. Prefer high for such requests and set max_tokens for thinking plus reply.
 - Stated by vendor (anthropic-fable-5-1-prompting, Search triggering at low effort): At low effort it searches less and answers from memory. Raise effort for turns needing fresh facts, or add a nudge to verify with a search tool.
 - Stated by vendor (anthropic-fable-5-1-prompting, Prefer targeted edits over whole-file rewrites): It tends to rewrite a whole file for a small change, costing output tokens. Ask for targeted edits and to keep changes and tests to what the task asks.
-- Stated by vendor (anthropic-fable-5-1-whats-new, Breaking changes): Thinking blocks are bound to the model and conversation, and earlier models cannot read them. Editing earlier turns can fail with a 400, so keep history append-only.
+- Stated by vendor (anthropic-fable-5-1-prompting, Keep the conversation history append-only): Thinking blocks pass only while everything before them is unchanged, and a failed prefix check may return a 400. Keep history append-only and send changes as mid-conversation system messages.
 - Stated by vendor (anthropic-mythos-5-1, Page header and Availability paragraph): Mythos 5.1 is the same model, specs and price as Fable 5.1 under the id claude-mythos-5-1. It is open only to organizations verified through an Anthropic program, such as the Cyber Verification Program; apply to the program that fits.
-- Stated by vendor (anthropic-fable-5-1-migration, Migrating to Claude Mythos 5.1 from Claude Mythos 5): Unlike Fable 5.1 it does not run the check that rejects thinking blocks after earlier turns change, though edits still restart the prompt cache. Keep history append-only anyway to keep cache hits.
+- Stated by vendor (anthropic-fable-5-2-migration, Migrating to Claude Mythos 5.2 from Claude Mythos 5.1, second paragraph): On Amazon Bedrock it does not reject thinking blocks after earlier turns change; Mythos 5.2 does. Keep history append-only anyway, since edits also restart the prompt cache.
+- Stated by harness (cc-model-config, Fable alias resolution, Fable version requirements and Adjust effort level): In Claude Code v2.1.321 and later, fable selects Fable 5.2 except in Claude apps gateway sessions, where it selects Fable 5. ANTHROPIC_DEFAULT_FABLE_MODEL overrides the alias. Fable 5.2 defaults to medium in Claude Code and high in the API.
+- Stated by vendor (anthropic-fable-5-2-prompting, Calibrate effort): Start at high; most of the capability gain is already there. Use medium for interactive work, xhigh only where evals show a gain, and re-run the effort sweep instead of reusing Fable 5.1 settings.
+- Stated by vendor (anthropic-fable-5-2-whats-new, Breaking changes, Editing earlier turns invalidates thinking blocks): Changing the system prompt, tools or any earlier message mid-conversation now fails the prefix check with a 400. Keep history append-only; Claude Code and the Agent SDK already do.
+- Stated by vendor (anthropic-fable-5-2-whats-new, Thinking and tool choice): Forced tool choice (any, or a named tool) returns a 400, as does disabling thinking. For schema-valid output keep tool_choice auto and use strict tool use or JSON outputs.
+- Stated by vendor (anthropic-fable-5-2-prompting, Calibrate effort; Review prompts and harnesses designed for earlier models): Lines asking it to answer without deliberating no longer stop thinking at medium effort and above. Remove them and lower effort for easy turns; keep max_tokens large enough for thinking plus text.
+- Stated by vendor (anthropic-fable-5-2-prompting, Finish the whole task): On long tasks it may stop early with a list of what remains or an offer to continue, more often at low and medium effort. For unattended runs, tell it to work through ordinary obstacles and finish.
+- Stated by vendor (anthropic-fable-5-2-prompting, Say who owns the code): Telling it the code is its own makes it consolidate duplicates and fix nearby problems, with far more tokens and unrequested changes. Omit that where the user wants minimal edits, and check its PR summaries against the diff.
+- Stated by vendor (anthropic-fable-5-2-prompting, Keep caution from piling up): It follows accumulated cautions closely and reads any rule with never as absolute. Prune stale notes and memory, and list the routine steps it may take without approval.
+- Stated by vendor (anthropic-fable-5-2-prompting, Keep users informed during long turns): Its updates between tool calls arrive as thinking blocks that are empty at the default display, so long turns look silent. Set thinking display to updates or summarized.
+- Stated by vendor (anthropic-fable-5-2-prompting, Set expectations for subagents): It plans and orchestrates other models well, and at xhigh and max it may start subagents to review its own work. Check which model subagents use, since they can dominate session cost.
+- Stated by vendor (anthropic-mythos-5-2, Claude Fable 5.2 and Claude Mythos 5.2 section): Mythos 5.2 shares Fable 5.2's specs and price under the id claude-mythos-5-2, but only organizations verified through an Anthropic program, such as the Cyber Verification Program, can use it.
 
 ## Disagreements
 
-None recorded.
+- `claude-fable-5.2` effortDefault: cc-model-config states `"medium"`; kept `"high"`. The API default is high; Claude Code starts Fable 5.2 at medium unless a level is set.
 
 ## Pending sources
 
-None.
+- anthropic-fable-5: changed since it was reviewed
+- anthropic-fable-5-prompting: changed since it was reviewed
+- anthropic-deprecations: changed since it was reviewed
+- anthropic-fable-5-1: changed since it was reviewed
+- anthropic-fable-5-1-prompting: changed since it was reviewed
+- anthropic-mythos-5-1: changed since it was reviewed
 
 ## Not published
 
@@ -49,13 +64,15 @@ None recorded.
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
 | anthropic-fable-5 | vendor | model | 2026-10-07 | <https://platform.claude.com/docs/en/models/fable-5/overview.md> |
-| anthropic-effort | vendor | effort | 2026-10-07 | <https://platform.claude.com/docs/en/build-with-claude/effort.md> |
+| anthropic-effort | vendor | effort | 2026-12-13 | <https://platform.claude.com/docs/en/build-with-claude/effort.md> |
 | anthropic-fable-5-prompting | vendor | guidance | 2026-10-07 | <https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5.md> |
-| anthropic-fable-5-migration | vendor | changes | 2026-10-07 | <https://platform.claude.com/docs/en/models/fable-5/migration-guide.md> |
 | anthropic-deprecations | vendor | changes | 2026-10-07 | <https://platform.claude.com/docs/en/about-claude/model-deprecations.md> |
-| cc-model-config | harness | harness | 2026-10-07 | <https://code.claude.com/docs/en/model-config.md> |
+| cc-model-config | harness | harness | 2026-12-13 | <https://code.claude.com/docs/en/model-config.md> |
 | anthropic-fable-5-1 | vendor | model | 2026-10-07 | <https://platform.claude.com/docs/en/models/fable-5-1/overview.md> |
 | anthropic-fable-5-1-prompting | vendor | guidance | 2026-10-07 | <https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1.md> |
-| anthropic-fable-5-1-whats-new | vendor | changes | 2026-10-07 | <https://platform.claude.com/docs/en/models/fable-5-1/whats-new-fable-5-1.md> |
-| anthropic-fable-5-1-migration | vendor | changes | 2026-10-07 | <https://platform.claude.com/docs/en/models/fable-5-1/migration-guide.md> |
 | anthropic-mythos-5-1 | vendor | model | 2026-10-07 | <https://platform.claude.com/docs/en/models/mythos-5-1/overview.md> |
+| anthropic-fable-5-2 | vendor | model | 2026-12-13 | <https://platform.claude.com/docs/en/models/fable-5-2/overview.md> |
+| anthropic-fable-5-2-whats-new | vendor | changes | 2026-12-13 | <https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2.md> |
+| anthropic-fable-5-2-migration | vendor | changes | 2026-12-13 | <https://platform.claude.com/docs/en/models/fable-5-2/migration-guide.md> |
+| anthropic-fable-5-2-prompting | vendor | guidance | 2026-12-13 | <https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md> |
+| anthropic-mythos-5-2 | vendor | model | 2026-12-13 | <https://platform.claude.com/docs/en/models/mythos-5-2/overview.md> |

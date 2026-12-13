@@ -6,22 +6,64 @@
 
 | Fact | Value | Sources |
 |---|---|---|
-| none | | |
+| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1017): contextWindow | `1000000` | opencode-go-models |
+| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1017): maxOutput | `384000` | opencode-go-models |
+| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1017): effortValues | `["low", "high", "max"]` | opencode-go-models |
+| kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): contextWindow | `1048576` | opencode-go-models |
+| kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): maxOutput | `1048576` | opencode-go-models |
+| kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): effortValues | `["low", "high", "max"]` | opencode-go-models |
+| kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): effortDefault | `"max"` | opencode-go-models |
+| qwen4-max (serves families/qwen#qwen4-max): contextWindow | `1000000` | opencode-go-models |
+| qwen4-max (serves families/qwen#qwen4-max): maxOutput | `262144` | opencode-go-models |
+| qwen4-max (serves families/qwen#qwen4-max): effortValues | `["low", "high", "xhigh"]` | opencode-go-models |
+| minimax-m3.1-flash (serves families/minimax#minimax-m3.1-flash): contextWindow | `1000000` | opencode-go-models |
+| minimax-m3.1-flash (serves families/minimax#minimax-m3.1-flash): maxOutput | `524288` | opencode-go-models |
+| minimax-m3.1-flash (serves families/minimax#minimax-m3.1-flash): effortValues | `["low", "medium", "high", "xhigh", "max"]` | opencode-go-models |
+| hy4 (serves families/hy#hy4): contextWindow | `1048576` | opencode-go-models |
+| hy4 (serves families/hy#hy4): maxOutput | `65536` | opencode-go-models |
+| hy4 (serves families/hy#hy4): maxInput | `983040` | opencode-go-models |
+| hy4 (serves families/hy#hy4): effortValues | `["none", "high"]` | opencode-go-models |
+| longcat-2.5 (serves families/longcat#longcat-2.5): contextWindow | `1000000` | opencode-go-models |
+| longcat-2.5 (serves families/longcat#longcat-2.5): maxOutput | `262144` | opencode-go-models |
+| hy4-flash (serves families/hy#hy4-flash): contextWindow | `1048576` | opencode-go-models |
+| hy4-flash (serves families/hy#hy4-flash): maxOutput | `65536` | opencode-go-models |
+| hy4-flash (serves families/hy#hy4-flash): maxInput | `983040` | opencode-go-models |
+| hy4-flash (serves families/hy#hy4-flash): effortValues | `["none", "high"]` | opencode-go-models |
+| glm-5.3 (serves families/glm#glm-5.3): contextWindow | `1000000` | opencode-go-models |
+| glm-5.3 (serves families/glm#glm-5.3): maxOutput | `131072` | opencode-go-models |
+| glm-5.3 (serves families/glm#glm-5.3): effortValues | `["low", "high", "max"]` | opencode-go-models |
+| glm-5.3-flash (serves families/glm#glm-5.3-flash): contextWindow | `1000000` | opencode-go-models |
+| glm-5.3-flash (serves families/glm#glm-5.3-flash): maxOutput | `131072` | opencode-go-models |
+| glm-5.3-flash (serves families/glm#glm-5.3-flash): effortValues | `["low", "high", "max"]` | opencode-go-models |
+| glm-5.4 (serves families/glm#glm-5.4): contextWindow | `1000000` | opencode-go-models |
+| glm-5.4 (serves families/glm#glm-5.4): maxOutput | `131072` | opencode-go-models |
+| glm-5.4 (serves families/glm#glm-5.4): effortValues | `["low", "high", "max"]` | opencode-go-models |
+| minimax-m4 (serves families/minimax#minimax-m4): contextWindow | `1000000` | opencode-go-models |
+| minimax-m4 (serves families/minimax#minimax-m4): maxOutput | `262144` | opencode-go-models |
+| minimax-m4 (serves families/minimax#minimax-m4): effortValues | `["low", "medium", "high", "xhigh", "max"]` | opencode-go-models |
+| minimax-m4 (serves families/minimax#minimax-m4): effortDefault | `"max"` | opencode-go-models |
+| muse-ember-1.1-free (serves families/muse-spark#muse-ember-1.1): contextWindow | `1048576` | opencode-go-models |
+| muse-ember-1.1-free (serves families/muse-spark#muse-ember-1.1): maxOutput | `270000` | opencode-go-models |
+| muse-ember-1.1-free (serves families/muse-spark#muse-ember-1.1): effortValues | `["minimal", "low", "medium", "high", "xhigh", "max"]` | opencode-go-models |
+| deepseek-v4-pro (serves families/deepseek#deepseek-v4-pro): contextWindow | `1000000` | opencode-go-models |
+| deepseek-v4-pro (serves families/deepseek#deepseek-v4-pro): maxOutput | `384000` | opencode-go-models |
+| deepseek-v4-pro (serves families/deepseek#deepseek-v4-pro): effortValues | `["high", "max"]` | opencode-go-models |
 
 ## Statements
 
 - Stated by host (opencode-go-docs, Where can I use it?): Go routes and caches by session: identify the client with its own user agent and send a stable x-opencode-session per conversation, unless the client sends a native session header Go recognises.
-- Stated by host (opencode-go-docs, Validated Clients): Go names Hermes, Claude Code, Codex, ZCode, Pi, jcode, and Kilo Code CLI as working clients. Hermes, jcode, and Kilo Code CLI need a build with the session-header fix.
-- Stated by host (opencode-go-docs, Known Problematic Clients): Go reports incomplete session support for DeepSeek Harness, GitHub Copilot Chat, Kimi Code, and MiMo Code, so cache reuse and routing through them may be weaker.
+- Stated by host (opencode-go-docs, Validated clients): Go names Hermes, Claude Code, Codex, ZCode, Pi, jcode, and Kilo Code CLI as working clients. Hermes, jcode, and Kilo Code CLI need a build with the session-header fix.
+- Stated by host (opencode-go-docs, Known problematic clients): Go reports incomplete session support for DeepSeek Harness, GitHub Copilot Chat, Kimi Code, and MiMo Code, so cache reuse and routing through them may be weaker.
 - Stated by host (opencode-go-docs, Usage limits): Go caps each model by dollar spend: 20% of its monthly limit per 5 hours and 50% per week. Costlier models such as Kimi K3, Grok 4.7, and Qwen3.8 Max run out fastest; batch work accordingly.
-- Stated by host (opencode-go-docs, Estimated requests, Kimi K3 row): Kimi K3 has one of the smallest monthly allowances on Go, about 490 requests a month at typical usage on the base plan. Save it for work that needs it.
-- Stated by host (opencode-go-docs, Privacy, Grok 4.7/4.6 note): On Go, zero data retention for Grok 4.7 and 4.6 disables the stateful Responses API, Files and Collections, and the Batch API. Do not plan on those through this route.
+- Stated by host (opencode-go-models, kimi-k3 and kimi-k3.1-pro records, go.monthly_usage and cost): On base Go, Kimi K3 has a $15 monthly limit, one of the smallest, while Kimi K3.1 Pro gets $60 at lower token prices. Prefer K3.1 Pro on Go.
+- Stated by host (opencode-go-docs, Privacy, Grok 4.7 note): On Go, zero data retention for Grok 4.7 disables the stateful Responses API, Files and Collections, and the Batch API. Do not plan on those features there.
 - Stated by host (opencode-go-docs, Privacy, Muse Spark 1.3 Contributor note): The Muse Spark contributor route on Go is discounted because Meta may train on your prompts and completions, and it is limited to permitted regions. Send no private code through it.
-- Stated by host (opencode-go-docs, Usage limits, GPT 6 Luna rows): GPT 6 Luna prices step up for requests above 272K tokens (input $0.10 to $0.20, output $0.50 to $0.75 per 1M), so keep prompts under that size.
-- Stated by host (opencode-go-docs, Usage limits, Grok 4.7 and Grok 4.6 rows): Grok 4.7 and 4.6 cost double per token once a request passes 200K tokens on Go, so keep prompts under that size.
-- Stated by host (opencode-go-docs, Usage limits, DeepSeek peak-hours note): DeepSeek V4.1 Flash costs double during peak hours on Go, 01:00-04:00 and 06:00-10:00 UTC on weekdays. Schedule bulk work off-peak.
-- Stated by host (opencode-go-docs, Usage limits, LongCat 2.5 Preview Free row): LongCat 2.5 Preview Free costs nothing on Go and has no usage cap, but only for a limited time. Do not build a standing route on it.
-- Stated by host (opencode-go-docs, Estimated requests, Qwen3.8 Max row): Qwen3.8 Max has one of the smallest monthly allowances on Go, about 810 requests a month at typical usage on the base plan. Save it for work that needs it.
+- Stated by host (opencode-go-models, gpt-6-luna record, cost overrides above 272000 tokens): GPT 6 Luna prices step up for requests above 272K tokens (input $0.10 to $0.20, output $0.50 to $0.75 per 1M), so keep prompts under that size.
+- Stated by host (opencode-go-models, grok-4.7 record, cost overrides above 200000 tokens): Grok 4.7 costs double per token once a request passes 200K tokens on Go, so keep prompts under that size.
+- Stated by host (opencode-go-models, deepseek-v4.1-flash record, cost.multipliers): DeepSeek V4.1 Flash costs double during peak hours on Go, 01:00-04:00 and 06:00-10:00 UTC on weekdays. Schedule bulk work off-peak.
+- Stated by host (opencode-go-models, qwen3.8-max and qwen4-max records, go.monthly_usage and cost): Qwen3.8 Max and Qwen4 Max each have a $15 monthly limit on base Go, among the smallest; Qwen4 Max costs less per token, so it stretches further.
+- Stated by host (opencode-go-docs, Enable restricted models; Privacy, LongCat 2.5 note): LongCat-2.5 on Go is hosted in China and needs Global regions enabled in the workspace privacy settings; DeepSeek models need the same setting.
+- Stated by host (opencode-go-models, hy4 and hy4-flash, capabilities.reasoning.effort): On OpenCode Go choose none or high for Hy4 and Hy4 flash. The native chat template uses no_think to turn off thinking.
 
 ## Disagreements
 
@@ -39,5 +81,5 @@ None recorded.
 
 | Id | Kind | Page type | Reviewed | Link |
 |---|---|---|---|---|
-| opencode-go-docs | host | model | 2026-09-28 | <https://opencode.ai/docs/go/> |
-| opencode-go-models | host | changes | 2026-09-28 | <https://opencode.ai/zen/go/v1/models> |
+| opencode-go-docs | host | model | 2026-12-13 | <https://opencode.ai/docs/go/> |
+| opencode-go-models | host | changes | 2026-12-13 | <https://opencode.ai/zen/go/v1/models> |

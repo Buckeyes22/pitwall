@@ -7,12 +7,19 @@ This is the canonical project reference for routing Claude Fable 5 through `clau
 - Canonical source: [Claude Fable 5 & Claude Mythos 5 System Card](https://www.anthropic.com/claude-fable-5-mythos-5-system-card)
 - System-card date: June 9, 2026
 - Anthropic prompting guide: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5.md
-- Anthropic prompting guide for the current Fable 5.1 (the `fable` alias): https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1.md
-- Verified-organization id: the model facts record `claude-mythos-5-1` as the same model as Fable 5.1, open only to organizations verified through an Anthropic program such as the Cyber Verification Program. It is recorded for reference only and has no route here.
+- Anthropic prompting guide for Fable 5.1: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1.md
+- [Fable 5.2 prompting guide](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md)
+- [Mythos 5.2](https://platform.claude.com/docs/en/models/mythos-5-2/overview) and Mythos 5.1 require verification. Pitwall records their facts without offering routes.
 - Route: `~/.claude/scripts/claude-shim.sh <prompt-file> --model fable`
 - Transport behavior: see [Anthropic Claude Code prompting and transport reference](anthropic-claude-code-prompting-reference.md)
 
-The `fable` alias selects the latest Fable model exposed by Claude Code. Confirm it still resolves to Fable 5.1 after model updates; use a full name for exact pinning when the CLI exposes one.
+[Claude Code](https://code.claude.com/docs/en/model-config) v2.1.321 and later resolves `fable` to Fable 5.2 by default. Claude apps gateway sessions use Fable 5. Check `ANTHROPIC_DEFAULT_FABLE_MODEL` for an override. Use `claude-fable-5-2` for an exact pin where supported.
+
+## Fable 5.2
+
+The API defaults to high effort and Claude Code defaults to medium. Retest effort after migrating from 5.1. For unattended tasks, state what to verify and when to finish. Ask for a focused diff and compare the summary with the edits.
+
+Keep history append-only. Changing the prefix can invalidate earlier thinking blocks. Leave thinking enabled and use automatic tool choice. Forced tool selection fails on this model. The original system card below covers Fable 5.
 
 ## Evidence-backed capability profile
 

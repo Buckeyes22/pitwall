@@ -27,7 +27,7 @@ _RESERVED_FLAGS = (
     "--continue",
     "--conversation",
 )
-_EFFORT_SUFFIX = re.compile(r"-(low|medium|high)$")
+_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh)$")
 # Antigravity's headless mode auto-denies un-permitted tools, keeps exit 0, and
 # prints exactly one diagnostic beginning with this marker (verified live on 1.1.22).
 _SOFT_DENIAL_MARKER = b"jetski: no output produced"
@@ -40,6 +40,7 @@ class AgyAdapter(HarnessAdapter):
         "low",
         "medium",
         "high",
+        "xhigh",
     )
     model_bound = True
     prompt_delivery = "argv"
@@ -91,7 +92,7 @@ class AgyAdapter(HarnessAdapter):
             if flag in _RESERVED_FLAGS:
                 raise UsageError(f"agy-shim: {flag} is managed by the shim")
 
-        model, has_model = self.parse_model_flag(argv[1:], "gemini-3.8-flash")
+        model, has_model = self.parse_model_flag(argv[1:], "gemini-4-hydrogen")
         effort: str | None = None
         previous = ""
         for argument in argv[1:]:
