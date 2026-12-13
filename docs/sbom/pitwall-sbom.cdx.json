@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "serialNumber": "urn:uuid:3ccdcc3e-7f37-451d-98b6-9b5d63daa3ae",
+  "serialNumber": "urn:uuid:ce8bd735-f42d-415e-8848-8a6eeaef238d",
   "metadata": {
-    "timestamp": "2026-11-18T03:39:08.450238805Z",
+    "timestamp": "2026-12-13T07:11:40.518808030Z",
     "tools": [
       {
         "vendor": "Astral Software Inc.",
@@ -159,10 +159,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "brotlicffi-19@1.2.0.2",
+      "bom-ref": "brotlicffi-19@1.2.1.0",
       "name": "brotlicffi",
-      "version": "1.2.0.2",
-      "purl": "pkg:pypi/brotlicffi@1.2.0.2",
+      "version": "1.2.1.0",
+      "purl": "pkg:pypi/brotlicffi@1.2.1.0",
       "properties": [
         {
           "name": "uv:package:marker",
@@ -955,7 +955,7 @@
         "aiosignal-7@1.4.0",
         "attrs-13@26.1.0",
         "brotli-18@1.2.1",
-        "brotlicffi-19@1.2.0.2",
+        "brotlicffi-19@1.2.1.0",
         "frozenlist-33@1.8.0",
         "multidict-58@6.9.1",
         "propcache-73@0.5.4",
@@ -1026,7 +1026,7 @@
       "ref": "brotli-18@1.2.1"
     },
     {
-      "ref": "brotlicffi-19@1.2.0.2",
+      "ref": "brotlicffi-19@1.2.1.0",
       "dependsOn": [
         "cffi-21@2.1.1"
       ]
