@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from pitwall.agents.errors import ProfileConfigError
 from pitwall.agents.failure import Failure
 from pitwall.agents.registry import load_registry
 from tests.agents.shim_test_support import ShimSandbox
+from tests.agents.test_dispatch_rests import git_repository
 from tests.agents.test_failure import F1_CODEX
 
 GROUP = "cheap-read"
@@ -115,9 +117,7 @@ def test_first_member_success_stops(sandbox: ShimSandbox) -> None:
 
 def test_quota_on_read_task_fails_over(sandbox: ShimSandbox) -> None:
     env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
-    completed = sandbox.run_route(
-        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
-    )
+    completed = isolated_group(sandbox, env)
 
     assert completed.returncode == 0, completed.stderr
     runs = sandbox.run_directories()
@@ -218,9 +218,7 @@ def test_last_member_failing_over_safely_returns_its_exit_code(sandbox: ShimSand
             b_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "3"},
         ),
     )
-    completed = sandbox.run_route(
-        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
-    )
+    completed = isolated_group(sandbox, env)
 
     assert completed.returncode == 3, completed.stderr
     lines = [line for line in completed.stdout.decode().splitlines() if "SHIM-DONE" in line]
@@ -286,9 +284,7 @@ def test_failover_with_only_a_resting_member_returns_the_failed_exit_code(
     # group reports a's failure code rather than success or the all-resting 69.
     env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
     write_rest(env, sandbox, "eb")
-    completed = sandbox.run_route(
-        [GROUP, str(sandbox.prompt(PROMPT_TEXT)), "--routing-task-mode=read"], env=env
-    )
+    completed = isolated_group(sandbox, env)
 
     assert completed.returncode == 1, completed.stderr
     runs = sandbox.run_directories()
@@ -368,3 +364,62 @@ def test_group_skips_only_the_resting_login(sandbox: ShimSandbox) -> None:
     group = result_document(single_run(sandbox))["group"]
     assert group["member"] == "b"
     assert group["skipped"][0]["route"] == "a"
+
+
+def isolated_group(sandbox, env):
+    repo = git_repository(sandbox)
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    env["PITWALL_AGENTS_REPLAY_BASE"] = base
+    return subprocess.run(
+        [
+            str(sandbox.bin / "pitwall"),
+            "agents",
+            "_shim",
+            "route",
+            GROUP,
+            str(sandbox.prompt(PROMPT_TEXT)),
+            "--routing-task-mode=read",
+            "--routing-workspace=isolated",
+            f"--routing-base={base}",
+        ],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+
+
+def test_changed_shared_read_preserves_marker_without_replay(sandbox, monkeypatch):
+    monkeypatch.chdir(sandbox.root)
+    env = start(
+        sandbox,
+        routes(a_env={"FAKE_WRITE_RELATIVE": "marker", "FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}),
+    )
+    completed = sandbox.run_route(
+        [GROUP, str(sandbox.prompt()), "--routing-task-mode=read"], env=env
+    )
+    assert completed.returncode == 1
+    assert (sandbox.root / "marker").read_text() == "fake edit\n"
+    assert result_document(single_run(sandbox))["failure"]["failoverSafe"] is False
+    assert b"try b" not in completed.stderr
+
+
+@pytest.mark.parametrize("change", ["ignored", "dirty", "staged", "untracked", "commit"])
+def test_replay_snapshot_refuses_mutation(sandbox, change):
+    from pitwall.agents.replay import clean_snapshot
+
+    repo = git_repository(sandbox)
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    assert clean_snapshot(repo, base)
+    if change == "ignored":
+        (repo / ".git/info/exclude").write_text("marker\n")
+    if change == "commit":
+        subprocess.run(["git", "commit", "--allow-empty", "-qm", "changed"], cwd=repo, check=True)
+    else:
+        target = repo / ("base.txt" if change in {"dirty", "staged"} else "marker")
+        target.write_text("first")
+        if change == "staged":
+            subprocess.run(["git", "add", "base.txt"], cwd=repo, check=True)
+        assert clean_snapshot(repo, base) is None
+        target.write_text("other")
+    assert clean_snapshot(repo, base) is None

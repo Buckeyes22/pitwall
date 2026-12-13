@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import rests
+from . import replay, rests
 from .broker import PitwallError
 from .decisions import park, record_inspection_guard
 from .errors import ProfileConfigError, UsageError
@@ -1076,7 +1076,10 @@ def _route_failover_available(
     except ProfilesError:
         return False
     members = _group_members(name, routes)
-    if not members:
+    if not members or len(record.get("attempts", [])) >= len(members):
+        return False
+    latest = _last_attempt(record)
+    if not replay.can_retry(latest.get("resultPath"), latest.get("dispatchId", "")):
         return False
     subject = _failure_rest_subject(failure)
     exclude = frozenset({subject}) if subject is not None else frozenset()

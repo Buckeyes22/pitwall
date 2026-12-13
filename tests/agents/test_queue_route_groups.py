@@ -134,7 +134,18 @@ class ScriptedRunner:
         if step.get("subject") is not None:
             failure["rest"] = {"until": step.get("until", UNTIL), "subject": step["subject"]}
         result = self.directory / f"{dispatch_id}.json"
-        result.write_text(json.dumps({"failure": failure}), encoding="utf-8")
+        if step.get("marker"):
+            (repo_root / "marker").write_text("retained")
+        result.write_text(
+            json.dumps(
+                {
+                    "failure": failure,
+                    "dispatchId": dispatch_id,
+                    "status": "failed" if step.get("marker") else "preflight_failed",
+                }
+            ),
+            encoding="utf-8",
+        )
         return AttemptOutcome(
             dispatch_id,
             str(step.get("status", "failed")),
@@ -482,3 +493,18 @@ def test_failover_uses_each_members_login_directory(fixture: QueueFixture) -> No
 
     assert result["tasks"]["T-001"]["state"] == "succeeded", result
     assert [call["route"]["name"] for call in runner.calls] == ["a", "b"]
+
+
+def test_shared_read_cannot_reuse_old_safe_flag(fixture: QueueFixture):
+    default_profiles(fixture)
+    fixture.store.add([queue_task(title="grouped", mode="read", route=GROUP)])
+    result, runner = run(
+        fixture,
+        [
+            {**limited("quota", subject=subject_of(fixture, "alpha/model-a")), "marker": True},
+            success(),
+        ],
+    )
+    assert result["tasks"]["T-001"]["state"] == "parked"
+    assert len(runner.calls) == 1
+    assert (fixture.store.repo_root / "marker").read_text() == "retained"

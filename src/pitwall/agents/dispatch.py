@@ -16,6 +16,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from . import replay
+
 if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
 
@@ -968,6 +970,7 @@ class _LegacyDispatch:
         self.ledger_started = False
         self.ledger_started_monotonic = time.monotonic()
         self.worktree_metadata: Any = None
+        self.replay_snapshot: str | None = None
         self.workspace_result: dict[str, Any] = {}
         self._terminal_record: dict[str, Any] | None = None
         # The subject this dispatch's account rests on, computed once by check_rest.
@@ -1388,6 +1391,16 @@ class _LegacyDispatch:
                     "baseSha": self.worktree_metadata.baseSha,
                     "finalSha": self.worktree_metadata.baseSha,
                 }
+                base = env.get(replay.POLICY)
+                if (
+                    base
+                    and base == self.worktree_metadata.baseSha
+                    and routing.base == base
+                    and not routing.adopt
+                    and not self.resume_mode
+                    and self.request.source != "-"
+                ):
+                    self.replay_snapshot = replay.clean_snapshot(self.workspace_path, base)
             self.lifecycle.transition("workspace_ready")
             self.emitter.emit(
                 "dispatch.workspace_ready",
@@ -1481,7 +1494,7 @@ class _LegacyDispatch:
                     terminal_stdout_fd=None if managed or json_mode else 1,
                     terminal_stderr_fd=None if managed else 2,
                     on_start=self.lifecycle.record_harness,
-                    capture_cleanup=_owned_cleanup(env, store),
+                    capture_cleanup=_owned_cleanup(env, store) or self.replay_snapshot is not None,
                 )
         except OSError as exc:
             print(f"{self.harness_id}-shim: cannot execute {self.binary}: {exc}", file=sys.stderr)
@@ -1720,8 +1733,8 @@ class _LegacyDispatch:
         """Whether another account can take this attempt over without losing any work."""
         if kind not in {"quota", "rate", "credit"}:
             return False
-        if self.routing.task_mode == "read":
-            return True
+        if self.replay_snapshot is None:
+            return False
         changeset = self.changeset
         return (
             self.workspace_result.get("mode") != "shared"
@@ -1813,11 +1826,35 @@ class _LegacyDispatch:
                 group=self.group,
             )
             document["timeout"] = {"seconds": self.timeout_seconds, "expired": result.timed_out}
+            if (
+                self.replay_snapshot
+                and state != "succeeded"
+                and (
+                    not replay.safe_execution(
+                        self.replay_snapshot,
+                        self.workspace_path,
+                        env[replay.POLICY],
+                        result.cleanup,
+                    )
+                    or _read_prompt(self.request.source) != self.prompt
+                )
+            ):
+                self.replay_snapshot = None
             failure = self._failure_member(state)
             if failure is not None:
                 document["failure"] = failure
             validate_result(document)
             store.write_json("result.json", document)
+            if self.replay_snapshot and state in {"failed", "timed_out"}:
+                store.write_json(
+                    "result.replay.json",
+                    {
+                        "snapshot": self.replay_snapshot,
+                        "sha256": hashlib.sha256(
+                            store.artifact("result.json").read_bytes()
+                        ).hexdigest(),
+                    },
+                )
             unacked = self.watcher.report_unacked_at_exit()
             terminal_data: dict[str, Any] = {"exitCode": result.exit_code, "outcome": outcome}
             if unacked:

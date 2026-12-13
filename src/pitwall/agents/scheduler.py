@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import replay
 from .delivery import deliver
 from .errors import ProfileConfigError, UsageError
 from .evidence import EvidenceStore, GateRunLog
@@ -126,6 +127,7 @@ class AttemptOutcome:
     transport_error: bool = False
     stdout_path: str | None = None
     stderr_path: str | None = None
+    not_started: bool = False
 
 
 class TaskRunner(Protocol):
@@ -479,6 +481,7 @@ class _ProductionRunner:
                 "failed",
                 127,
                 transport_error=True,
+                not_started=True,
                 stdout_path=str(stdout_path),
                 stderr_path=str(stderr_path),
             )
@@ -692,6 +695,10 @@ def _run_verification(
 def _should_retry(task: Mapping[str, Any], outcome: AttemptOutcome, attempt_in_run: int) -> bool:
     retry = task["retry"]
     if attempt_in_run >= retry["maxAttempts"] or outcome.exit_code in {64, 66}:
+        return False
+    if not replay.can_retry(
+        outcome.result_path, outcome.dispatch_id, not_started=outcome.not_started
+    ):
         return False
     reasons = set(retry["on"])
     return (outcome.status == "timed_out" and "timeout" in reasons) or (
@@ -1688,7 +1695,7 @@ def _execute_task(
                     outcome,
                 )
             if outcome.status != "paused":
-                if not _should_retry(task, outcome, attempt_in_run):
+                if not _should_retry(task, outcome, attempt):
                     return ("timed_out" if outcome.status == "timed_out" else "failed"), None
                 if cancel_event.wait(float(task["retry"]["backoffSeconds"])):
                     return "cancelled", None
@@ -1787,7 +1794,7 @@ def _execute_task(
                 )
         if outcome is not None and outcome.status == "paused":
             continue
-        if not _should_retry(task, outcome, attempt_in_run):
+        if not _should_retry(task, outcome, attempt):
             return ("timed_out" if outcome.status == "timed_out" else "failed"), None
         if cancel_event.wait(float(task["retry"]["backoffSeconds"])):
             return "cancelled", None
@@ -2181,6 +2188,12 @@ def resume_workflow(
             record["pausedDispatchId"] = latest_dispatch
             record["finishedAt"] = None
         elif record["state"] in TERMINAL_FAILURE | {"pending", "ready"}:
+            if record["attempts"]:
+                prior = record["attempts"][-1]
+                if len(record["attempts"]) >= normalized["tasks"][task_id]["retry"][
+                    "maxAttempts"
+                ] or not replay.can_retry(prior.get("resultPath"), prior.get("dispatchId", "")):
+                    raise WorkflowRunError(f"task {task_id} needs reconciliation before replay")
             record["state"] = "pending"
             record["finishedAt"] = None
     state.update(

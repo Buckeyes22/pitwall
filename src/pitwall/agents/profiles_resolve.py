@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from pitwall.providers.model_studio import catalog as model_studio
 
-from . import endpoints, rests
+from . import endpoints, replay, rests
 from .broker import (
     PITWALL_TOKEN_ENV,
     PitwallError,
@@ -743,6 +743,8 @@ def _dispatch_group(
             isinstance(failure, Mapping)
             and failure.get("failoverSafe") is True
             and position < len(members)
+            and replay.can_retry(str(find_run(child_env, dispatch_id) / "result.json"), dispatch_id)
+            and (result.get("status") == "preflight_failed" or env.get(replay.POLICY))
         ):
             print(
                 f"route-shim: group {name}: {member} ran out ({failure_kind}); "
