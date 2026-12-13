@@ -72,7 +72,7 @@
       "source": "docs/support-matrix.md:12",
       "scope": {"patterns": ["cli:*", "migrations:*"], "selector_status": "provisional", "implies_tested_coverage": false},
       "boundaries": {
-        "platform": [{"text": "Managed Python 3.14.7", "source": "docs/support-matrix.md:12"}],
+        "platform": [{"text": "Managed Python 3.14.10", "source": "docs/support-matrix.md:12"}],
         "install": [],
         "provider": [],
         "backend": [],
@@ -80,7 +80,7 @@
         "transport": [{"text": "stable human/JSON output; explicit confirmations for human-operated spend/destruction", "source": "docs/support-matrix.md:12"}]
       },
       "required_proof_lanes": ["hermetic", "integration"],
-      "stated_limitations": ["Managed Python 3.14.7; stable human/JSON output; explicit confirmations for human-operated spend/destruction"],
+      "stated_limitations": ["Managed Python 3.14.10; stable human/JSON output; explicit confirmations for human-operated spend/destruction"],
       "verification_state": "static_declaration_only",
       "secondary_sources": ["docs/support-matrix.md:34"]
     },
@@ -524,7 +524,7 @@
       "source": "docs/support-matrix.md:34",
       "scope": {"patterns": ["agent-routing:platform:macos"], "selector_status": "provisional", "implies_tested_coverage": false},
       "boundaries": {
-        "platform": [{"text": "Managed Python 3.14.7 Agent Routing smoke; broker images and Compose remain Linux-only", "source": "docs/support-matrix.md:34"}],
+        "platform": [{"text": "Managed Python 3.14.10 Agent Routing smoke; broker images and Compose remain Linux-only", "source": "docs/support-matrix.md:34"}],
         "install": [],
         "provider": [],
         "backend": [],
@@ -534,7 +534,7 @@
       "required_proof_lanes": ["release"],
       "stated_limitations": [
         "Hosted portable lane is a component smoke, not a broker or image lane",
-        "Managed Python 3.14.7 Agent Routing smoke; broker images and Compose remain Linux-only"
+        "Managed Python 3.14.10 Agent Routing smoke; broker images and Compose remain Linux-only"
       ],
       "verification_state": "static_declaration_only",
       "secondary_sources": []
@@ -1003,7 +1003,7 @@
   "native_host_exclusions": [
     {
       "host_boundary": "Broker images, Compose, and full supported runtime remain Linux-only",
-      "wording": "Managed Python 3.14.7 Agent Routing smoke; broker images and Compose remain Linux-only",
+      "wording": "Managed Python 3.14.10 Agent Routing smoke; broker images and Compose remain Linux-only",
       "source": "docs/support-matrix.md:34",
       "secondary_sources": [
         "docs/release/external-release-gates.md:16-19"

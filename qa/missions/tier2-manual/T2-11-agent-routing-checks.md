@@ -28,7 +28,7 @@ No test stack. Stay in the repository root; Agent Routing uses the same environm
 Pitwall.
 
 ```bash
-uv sync --frozen --extra dev --python 3.14.7 2>&1 | tail -3
+uv sync --frozen --extra dev --python 3.14.10 2>&1 | tail -3
 ```
 
 Expected: the `tail` line shows no error from `uv sync`.

@@ -132,7 +132,7 @@ See [Agent Routing](docs/agents/routing-readme.md),
 
 ### Install Pitwall
 
-Install the release wheel with [`uv`](https://docs.astral.sh/uv/) 0.12.2 or newer to add
+Install the release wheel with [`uv`](https://docs.astral.sh/uv/) 0.13.15 or newer to add
 `pitwall` and the service commands to your `PATH`:
 
 ```bash
@@ -292,7 +292,7 @@ lookup and routing without live GPU discovery or paid RunPod work.
 ```bash
 git clone --branch v0.3.0a1 https://github.com/Buckeyes22/pitwall.git
 cd pitwall
-uv sync --frozen --extra dev --python 3.14.7
+uv sync --frozen --extra dev --python 3.14.10
 
 docker compose -f docker-compose.testinfra.yml up -d --wait
 

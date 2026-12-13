@@ -42,7 +42,7 @@ uv sync --frozen --extra dev
 uv run python --version
 ```
 
-Expected: the first command finishes with no error; the second prints `Python 3.14.7`
+Expected: the first command finishes with no error; the second prints `Python 3.14.10`
 (the repository pin).
 
 Note in the progress file whether CONTRIBUTING's clone line `git clone

@@ -17,7 +17,7 @@ different version, and the imports fail.
 uv run python --version
 ```
 
-Expected: `Python 3.14.7`. If you see any other version, your `uv run` is not pointing at the
+Expected: `Python 3.14.10`. If you see any other version, your `uv run` is not pointing at the
 project's `.venv`.
 
 ## Common confusions

@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Pin Python 3.14.10 across development, CI and broker images. Use uv 0.13.15 to install it.
+
 - Unflagged shims enable ask support only while the launching Claude session has a fresh monitor
   heartbeat. `--routing-ask-support` still forces it on and `--routing-no-ask-support` forces it
   off. The launch guard and DAG tripwire policy permit shim Agent dispatch and inspectable native

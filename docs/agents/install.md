@@ -12,7 +12,7 @@ Pitwall needs Python 3.14, managed through `uv`. The registry path also needs Do
 Install the pinned dependency set:
 
 ```bash
-uv sync --frozen --extra dev --python 3.14.7
+uv sync --frozen --extra dev --python 3.14.10
 ```
 
 Verify:
@@ -160,7 +160,7 @@ related checks; `fix` is the suggested remedy. Where the check prints a `next:` 
 
 | id | phase | meaning | fix |
 | --- | --- | --- | --- |
-| `install.python` | install | Pitwall requires Python 3.14. | `uv sync --frozen --extra dev --python 3.14.7` |
+| `install.python` | install | Pitwall requires Python 3.14. | `uv sync --frozen --extra dev --python 3.14.10` |
 | `config.file` | config | Whether an optional `pitwall.toml` loaded, or failed to load. | Fix the file named in the detail, then rerun `pitwall doctor`. |
 | `personal.runpod_credential` | config | Personal mode only. Whether a RunPod credential was found, from `RUNPOD_API_KEY` or `runpodctl`'s own config. | Export `RUNPOD_API_KEY`, or run `runpodctl doctor`. |
 | `personal.endpoint_key` | config | Personal mode only. Whether the local endpoint key exists and `PITWALL_ENDPOINT_KEY` is exported in this shell. | Run `pitwall setup`, or export `PITWALL_ENDPOINT_KEY` in a new shell. |
