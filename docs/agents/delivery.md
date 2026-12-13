@@ -324,8 +324,15 @@ through unchecked.
   fast-forwards. Both the maintainer's commit and the run's work remain.
 - A conflict or a red tip leaves the base untouched; a red tip made by merging
   a moved base resets the integration branch first.
-- After a successful land the integration branch and its worktree are removed.
-  The next merge creates a new integration branch from the new base.
+- Landing refuses uncommitted tracked changes in the integration checkout,
+  including when recovering a previous fast-forward. Commit or stash your
+  edits before retrying.
+- After a successful fast-forward, Git removes the integration worktree and
+  branch without force. If untracked files prevent removal, the land reports
+  `cleanup incomplete` and retains the metadata for a retry. Save the files
+  elsewhere and rerun `runs land`. Recovery only removes a leftover branch if
+  the worktree is absent and its metadata matches the queue. A different
+  checkout at the old path is left alone.
 
 Nothing in `land` pushes; the base branch is the only ref outside
 `pitwall-queue/*` that moves.

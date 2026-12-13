@@ -106,6 +106,25 @@ gateway seat routes `gw/…` model ids through the loopback gateway, whose `mode
 serving provider. The seat is a routing label only: it grants no additional broker authority, and
 gateway consumption uses the same API-token contract as every other consumer route.
 
+## Project queue and delivery
+
+The [project queue](../agents/queue.md) shares a private store across a repository's linked
+worktrees. The foreground runner re-reads the task graph and dispatches ready tasks through
+the workflow scheduler. A parked task blocks its dependents until the operator resolves it
+(`src/pitwall/agents/queue_store.py:87`, `src/pitwall/agents/queue_runner.py:1002`).
+Shared gate commands require explicit trust when syncing repository settings
+(`src/pitwall/agents/queue_shared_config.py:120`). The optional loopback board presents the
+same queue and decisions to a browser (`src/pitwall/agents/board.py:236`).
+
+[Verified delivery](../agents/delivery.md) records gate evidence against the commit under
+test and serializes task merges onto a dedicated integration branch
+(`src/pitwall/agents/gates.py:255`, `src/pitwall/agents/merge.py:569`).
+Only `runs land` fast-forwards the checked-out base. It checks local upstream status and
+base health and gates a merge if the base advanced. It rejects tracked edits to the
+integration checkout and preserves recovery metadata when Git refuses cleanup
+(`src/pitwall/agents/landing.py:365`, `src/pitwall/agents/landing.py:187`).
+Landing never pushes.
+
 ## Subscription usage
 
 `pitwall usage` reports one row per subscription plan and account
