@@ -1685,6 +1685,17 @@ def _check_accepted(
         )
         if record.get("verificationPath"):
             observed["verificationDigest"] = _artifact_hash(Path(record["verificationPath"]))
+        route = record.get("route")
+        if isinstance(route, Mapping) and route.get("group") and proof["expect"] == "answer":
+            from .group_result import group_path, selected_artifact
+
+            group = group_path(env, latest["dispatchId"])
+            if (
+                record.get("groupResultPath") != str(group)
+                or selected_artifact(group)
+                != state_root(env) / "runs" / latest["dispatchId"] / "stdout.log"
+            ):
+                raise WorkflowRunError("queue group answer changed, reconcile before continuing")
         if observed != proof:
             raise WorkflowRunError("task evidence changed, reconcile before continuing")
     except (OSError, ValueError, TypeError, KeyError, IndexError, WorkspaceError) as exc:
