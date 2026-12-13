@@ -16,7 +16,7 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | R16 units U1 (timing record) and U4 (paired benchmark harness) in parallel; U2 and U3 wire the record once U1 lands. |
+| Next action | Integrate U4 and U2; then start R17-A and R16-U3. |
 
 ## Packages
 
@@ -77,7 +77,10 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 
 | Unit | Worker | Base | Checkpoint | Failing case / positive control | Tests | Exclusions | Result |
 |---|---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — | — |
+| R16-U1 timing record | GLM-5.4 via OpenCode | 036c920d | report + diff | none before; fake-clock phases, null not zero, interval union | 24 unit tests, import weight | dispatch wiring | Integrated 00198637. Integrator verified 24 passed, mypy clean, no suppressions. |
+| R16-U4 paired benchmark | Gemini via Antigravity | 036c920d | report + diff | alternating pairs, timeouts kept, gate verdict | stats unit tests + 2-pair smoke | src/ | Running |
+| R16-U2 dispatch wiring | GLM-5.4 via OpenCode | 66384e56 | report + diff | every terminal path writes a record; timing failure changes nothing | dispatch timing tests, agents suite | scheduler, queue | Running |
+| R17-A streaming ledger | Gemini via Antigravity | 66384e56 | report + diff | audit baseline 1.19 MB → 30.02 MB peak; equivalence with old algorithm | memory bound and equivalence tests | dispatch, retention | Queued for the next free slot |
 
 ## Release 2 closure
 
