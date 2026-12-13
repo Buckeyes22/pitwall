@@ -71,6 +71,10 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | Tokens, spend `advisory` | Known consumption is summed after each attempt and the next launch is refused once it reaches the limit. Unknown consumption stays `unknown`, never zero, and blocks further launches under that limit. Estimates are labelled advisory. |
 | Interruption | A reservation whose process died without settlement becomes `uncertain` and stays counted until an operator settles it. |
 
+**Launch paths outside the dispatch gate.** Three paths reach a model or spend without passing through dispatch, so each gets its own check against the same scope: workflow and queue auto-answers (`channel_policy.request_choice`) are refused under a `local-only` policy unless the answer endpoint is local, and count against tokens and spend as unknown; route self-heal (broker `POST /v1/serve`) is refused under any policy with a `spendUsd` limit, because its spend is per hour rather than per task; a resumed run takes its route identity from the scope's reservation record, since `resume.json` does not keep the route name. Managed dispatch accepts no policy declaration in this release and is documented as such; a managed child still enforces a scope it inherits.
+
+**Declaration surfaces.** `--routing-policy <file>` on shim and route dispatch (including route groups, where the group is the task), and a `policy` object in workflow and queue task specs. Scope keys: workflow `workflow/<workflowId>/<taskId>`, queue `queue/<queueId>/<taskId>`, route group `group/<groupId>`, otherwise `dispatch/<dispatchId>`.
+
 **Privacy and boundaries.** Reasons and state never include prompts, credentials, private URLs or account identifiers. Agent Routing keeps no private account accounting and calls the broker only over existing HTTP contracts. No payment provider, inferred spending authority or purchase.
 
 ## Assignments
