@@ -416,6 +416,18 @@ def read_evidence(path: Path, result: Mapping[str, Any]) -> dict[str, Any] | Non
     return value
 
 
+def response_issue(
+    response: str, expected: str, has_answer: bool, identity: str, strict_identity: bool
+) -> str | None:
+    if response in {"provider-error", "incomplete", "unparseable"}:
+        return "provider-error"
+    if expected == "answer" and (response != "valid" or not has_answer):
+        return "missing-answer"
+    if strict_identity and identity != "match":
+        return "identity-unconfirmed"
+    return None
+
+
 def verdict(
     result: Mapping[str, Any],
     evidence: Mapping[str, Any] | None,
@@ -441,18 +453,19 @@ def verdict(
         return "recorded"
     if evidence["childExit"]:
         return "failed"
-    if evidence["response"] in {"provider-error", "incomplete", "unparseable"}:
-        return "provider-error"
     expected = evidence["expected"]
-    if expected == "answer" and (
-        evidence["response"] != "valid"
-        or not answer
-        or not answer.strip()
-        or hashlib.sha256(answer).hexdigest() != evidence["answerDigest"]
+    if issue := response_issue(
+        evidence["response"],
+        expected,
+        bool(
+            answer
+            and answer.strip()
+            and hashlib.sha256(answer).hexdigest() == evidence["answerDigest"]
+        ),
+        evidence["identity"],
+        evidence["strictIdentity"],
     ):
-        return "missing-answer"
-    if evidence["strictIdentity"] and evidence["identity"] != "match":
-        return "identity-unconfirmed"
+        return issue
     if verified is False:
         return "verification-failed"
     if expected == "transport":

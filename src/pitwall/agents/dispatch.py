@@ -52,7 +52,15 @@ from .mailbox import DEFAULT_MAX_ASKS, MAX_DEADLINE_S, derive_deadline_s
 from .pids import process_identity
 from .process import ProcessResult, run_process
 from .profiles import resolved_endpoint
-from .result import validate_group, validate_result
+from .result import (
+    EVIDENCE_FILE,
+    POLICY_VERSION,
+    response_issue,
+    result_digest,
+    validate_evidence,
+    validate_group,
+    validate_result,
+)
 from .run_store import (
     FILE_MODE,
     MANAGED_LAUNCH_ENV,
@@ -244,6 +252,8 @@ class RoutingOptions:
     adopt: str | None = None
     ask_support: bool | None = None
     max_asks: int | None = None
+    expected: str | None = None
+    strict_identity: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -293,12 +303,17 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             options.ask_support = True
             index += 1
             continue
+        if argument == "--routing-strict-identity":
+            options.strict_identity = True
+            index += 1
+            continue
         if argument == "--routing-no-ask-support":
             options.ask_support = False
             index += 1
             continue
         matched = False
         for flag, field, choices in (
+            ("--routing-expect", "expected", {"answer", "change", "no-change", "transport"}),
             ("--routing-workspace", "workspace", {"shared", "isolated", "auto"}),
             ("--routing-task-mode", "task_mode", {"read", "write"}),
             ("--routing-base", "base", None),
@@ -924,6 +939,7 @@ def _dispatch_legacy(
     run.launch_child()
     run.render_output()
     run.apply_soft_denial()
+    run.check_response()
     return run.finish()
 
 
@@ -1500,6 +1516,7 @@ class _LegacyDispatch:
             self.process_result = ProcessResult(127, None, False, False, 0, 0, 0)
 
     def render_output(self) -> None:
+        self.child_exit = self.process_result.exit_code
         self.usage: TokenUsage | None = None
         self.usage_error: str | None = None
         mode = self.adapter.output_mode
@@ -1561,6 +1578,14 @@ class _LegacyDispatch:
         if (
             soft_denial is None
             and self.adapter.empty_stdout_is_failure
+            and (
+                not hasattr(self, "routing")
+                or (
+                    self.routing.expected
+                    or ("change" if self.routing.task_mode == "write" else "answer")
+                )
+                == "answer"
+            )
             and _stdout_is_blank(result.stdout_bytes, output_tails[1])
         ):
             soft_denial = "exited 0 without writing anything to stdout; recording exit 77"
@@ -1568,6 +1593,54 @@ class _LegacyDispatch:
             print(f"{self.harness_id}-shim: {soft_denial}", file=sys.stderr)
             self.soft_denial_reason = soft_denial
             self.process_result = replace(result, exit_code=EX_NOPERM)
+
+    def check_response(self) -> None:
+        from .response import inspect_response
+
+        self.expected = self.routing.expected or (
+            "change" if self.routing.task_mode == "write" else "answer"
+        )
+        self.answer_digest: str | None = None
+        try:
+            answer = self.store.artifact("stdout.log").read_bytes()
+            raw = (
+                self.store.artifact("harness-output.jsonl").read_bytes()
+                if self.adapter.output_mode == "json"
+                else answer
+            )
+            self.response, self.reported_model, self.identity = inspect_response(
+                self.harness_id,
+                raw,
+                answer,
+                self.request.model,
+                usage_report=self.store.artifact("harness-usage.json").read_bytes()
+                if self.adapter.output_mode == "usage-file"
+                and self.store.artifact("harness-usage.json").is_file()
+                else None,
+            )
+        except ValueError, OSError:
+            answer = b""
+            self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
+        if self.response == "valid" and answer.strip():
+            self.answer_digest = hashlib.sha256(answer).hexdigest()
+        if self.identity == "mismatch":
+            print(
+                f"{self.harness_id}-shim: reported model differs from requested target",
+                file=sys.stderr,
+            )
+        if self.process_result.exit_code != 0:
+            return
+        reason = response_issue(
+            self.response,
+            self.expected,
+            self.answer_digest is not None,
+            self.identity,
+            self.routing.strict_identity,
+        )
+        if reason:
+            print(f"{self.harness_id}-shim: {reason}, recording exit 77", file=sys.stderr)
+            self.soft_denial_reason = reason
+            self.process_result = replace(self.process_result, exit_code=EX_NOPERM)
 
     def _classify(self) -> tuple[str, str, str]:
         result = self.process_result
@@ -1678,7 +1751,7 @@ class _LegacyDispatch:
                         "requested": stopped,
                         "delivered": stops,
                         "acknowledged": [k for k in stops if k in acked],
-                        "childExit": result.exit_code,
+                        "childExit": self.child_exit,
                         "control": self.control,
                         "cleanupConfirmed": confirmed,
                     },
@@ -1715,15 +1788,18 @@ class _LegacyDispatch:
                 f"{self.harness_id}-shim: cannot finalize run metadata, reconcile before retry",
                 file=sys.stderr,
             )
-            if not self.store.artifact("result.json").is_file():
+            if (
+                not self.store.artifact("result.json").is_file()
+                or not self.store.artifact(EVIDENCE_FILE).is_file()
+            ):
                 code = code or 74
                 if self._terminal_record is not None:
                     self._terminal_record = {
                         **self._terminal_record,
-                        "childExit": result.exit_code,
+                        "childExit": self.child_exit,
                         "exit": code,
                         "outcome": "error",
-                        "resultSaved": False,
+                        "resultSaved": self.store.artifact("result.json").is_file(),
                     }
         finally:
             _emit_sentinel(
@@ -1913,6 +1989,23 @@ class _LegacyDispatch:
             validate_result(document)
             store.write_json("result.json", document)
             self._terminal_record = ledger_repair.publish(env, self._terminal_record, staged=staged)
+            evidence = {
+                "schemaVersion": 2,
+                "policyVersion": POLICY_VERSION,
+                "dispatchId": self.dispatch_id,
+                "resultDigest": result_digest(document),
+                "answerDigest": self.answer_digest,
+                "childExit": self.child_exit,
+                "response": self.response,
+                "identity": self.identity,
+                "reportedModel": self.reported_model,
+                "strictIdentity": self.routing.strict_identity,
+                "expected": self.expected,
+                "control": self.control,
+                "persistence": self._terminal_record.get("persistence", "appended"),
+            }
+            validate_evidence(document, evidence)
+            store.write_json(EVIDENCE_FILE, evidence)
             if self.replay_snapshot and state in {"failed", "timed_out"}:
                 store.write_json(
                     "result.replay.json",

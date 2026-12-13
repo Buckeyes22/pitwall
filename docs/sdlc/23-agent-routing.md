@@ -37,14 +37,14 @@ reference anchors; the doctor's installation-only mode skips harness probing
 (`pitwall agents doctor --installation-only`).
 
 The build hook stamps the checkout commit into the source distribution and wheel
-(`src/build_hook.py:18`). Installation-only doctor reports that revision when available,
+(`build_hook:RevisionHook`). Installation-only doctor reports that revision when available,
 the registry and parser digests, schema ranges, PATH and shim targets, and host plugin
 copies. It checks the selected parser's supported sections without importing that package.
 A configured groups table with a known older parser fails preflight even for a plain route
-(`src/pitwall/agents/doctor.py:2693`). See [build diagnostics](../agents/doctor.md#which-build-will-run-a-route).
+(`pitwall.agents.doctor:_check_build`). See [build diagnostics](../agents/doctor.md#which-build-will-run-a-route).
 
 The offline upgrade starts with a staged wheel and an existing installation.
-It verifies installed hashes (`src/pitwall/agents/installation_upgrade.py:36`),
+It verifies installed hashes (`pitwall.agents.installation_upgrade:_verify_wheel`),
 checks the profile reader and host caches, and pins the proposed file changes.
 A private snapshot supports recovery. The executable symlink changes last.
 The workflow check prevents switching readers with pending work. See the
@@ -178,24 +178,35 @@ The routing skill tells the caller to take the lowest rank.
 The OpenCode Go row now reads the Zen usage endpoint, and a new DeepSeek row shows the account
 balance with no windows.
 
+## Response acceptance
+
+A direct read defaults to an answer. Empty answers, invalid structured responses
+and terminal provider errors fail with wrapper exit 77 after a zero child exit.
+The original exit and the observed identity remain in the versioned outcome.
+The v1 model fields describe selection. Only provider evidence can establish
+a match. Use `--routing-strict-identity` to require one. For a quiet write,
+`--routing-expect=change` records execution pending artifact verification.
+Explicit `--routing-expect=transport` does not provide dependency evidence.
+Raw diagnostics remain available for inspection. See the [run record guide](../agents/run-records.md).
+
 ## Failure classes and rests
 
 The failure classifier reads terminal provider error events and transport statuses before
 considering a complete diagnostic from a text stream. When the raw event stream is available,
 the classifier skips rendered stdout. A pattern in an answer, prompt, stack trace or quoted
 fixture can supply a diagnostic hint only. It cannot authorize another attempt or rest the
-account (`src/pitwall/agents/failure.py:300`). The v1 failure record uses short evidence
+account (`pitwall.agents.failure:classify_run`). The v1 failure record uses short evidence
 codes to identify the stream, signal and class without copying the message.
 
 Confirmed `quota`, `rate`, `credit` and `restricted` failures rest the affected subject.
 Only the first three can qualify for failover, subject to replay safety checks. The subject
 is an endpoint, a login directory or a plan. The rest records its expiry source as a
-provider reset, a default or a ladder step (`src/pitwall/agents/rests.py:205`,
-`src/pitwall/agents/rests.py:348`). Active rests at `<state root>/rests/<subject>.json`
+provider reset, a default or a ladder step (`pitwall.agents.rests:subject_for`,
+`pitwall.agents.rests:_until`). Active rests at `<state root>/rests/<subject>.json`
 refuse dispatch with exit `69`. A subject lock and the latest attempt start time protect
 updates from late completions. A success clears a ladder only if the rest had already
-ended when that attempt started (`src/pitwall/agents/rests.py:407`,
-`src/pitwall/agents/rests.py:418`). See [run records](../agents/run-records.md)
+ended when that attempt started (`pitwall.agents.rests:record_success`,
+`pitwall.agents.rests:record_failure`). See [run records](../agents/run-records.md)
 and [subscription usage](../agents/usage.md).
 
 The route shim and queue both apply each member's environment before checking its account

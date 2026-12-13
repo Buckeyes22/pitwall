@@ -100,11 +100,10 @@ class EmptyOutputTests(unittest.TestCase):
         data: dict[str, Any] = terminal["data"]
         return data
 
-    def test_codex_keeps_exit_0_on_empty_stdout(self) -> None:
+    def test_codex_refuses_empty_answer(self) -> None:
         code, result, _ = self._dispatch("codex", "")
-        self.assertEqual((0, "succeeded"), (code, result["status"]))
-        self.assertNotIn("softDenialReason", result)
-        self.assertNotIn("softDenialReason", self._run_document())
+        self.assertEqual((77, "failed"), (code, result["status"]))
+        self._assert_reason_everywhere(result, "missing-answer")
 
     def test_opencode_timed_out_run_with_empty_stdout_stays_timed_out(self) -> None:
         code, result, stderr = self._dispatch(

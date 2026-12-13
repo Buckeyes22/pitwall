@@ -22,7 +22,10 @@ from pitwall.agents.token_usage import ParsedOutput, TokenUsage
 from tests.agents.shim_test_support import ShimSandbox
 from tests.agents.test_result import valid_result
 
-RAW = '{"type":"turn.completed"}\n'
+RAW = (
+    '{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}\n'
+    + '{"type":"turn.completed"}\n'
+)
 
 
 class FakeJsonCodex(CodexAdapter):
@@ -145,8 +148,8 @@ def test_unparseable_output_reaches_the_caller_unchanged(sandbox: ShimSandbox) -
     completed = sandbox.run(
         "codex", [str(sandbox.prompt())], env=sandbox.environment(FAKE_STDOUT=raw)
     )
-    assert completed.returncode == 0, completed.stderr
-    assert completed.stdout == raw.encode() + b"\nSHIM-DONE exit=0\n"
+    assert completed.returncode == 77, completed.stderr
+    assert completed.stdout == raw.encode() + b"\nSHIM-DONE exit=77\n"
     (run,) = sandbox.run_directories()
     assert (run / "stdout.log").read_bytes() == raw.encode()
     assert (run / "harness-output.jsonl").read_bytes() == raw.encode()
