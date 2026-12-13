@@ -175,3 +175,58 @@ owns dispatch and writer activation. Compare B01 and B05 against valid
 answer, controlled quiet change and identity fixtures. Run adapter and
 dispatch pytest and validate schemas. Stop at [R06](scope.md#r06)
 and the bounded adapter part of R24.
+
+### E13 checkpoint
+
+Minimuse e746593d integrated at 0a6a93c4. 38 installation and build tests
+passed. Disposable October and December installs with inert Qwen exercised
+grouped plain route before and after upgrade and plain route on rollback.
+Exit triples were 78/0/0 and 0/0/0. The integration rehearsal initially
+lacked the in-progress R06 response module. Both cases passed with it.
+A read-only preview revealed unrelated edits in registration files, preserved
+timeout overrides and a parallel legacy cache. Correct preview handling and
+retest without changing user configuration before accepting R13.
+
+### E06 checkpoint
+
+Preliminary combined test run had three obsolete usage expectations and 104
+passes. Added a terminal answer to the positive stream and asserted diagnostic
+retention with refusal for a traceback. The dispatch usage and response
+suite passed 77 tests, and 49 outcome, empty, upgrade, reference and response
+checks passed. The fixture runner reproduced exit 77 for all 15 blanks,
+malformed and provider error, exit 3 unchanged, one launch for each blank
+producer and a visible deferred ledger warning. Strict source typing passed
+after binding the child exit in the output step. Adapter matrix still pending.
+
+### E06 results and R24 adapter coverage
+
+Gemini 36f9a4da integrated as 8bf78535 with writer 7949f2c2. See
+[adapter matrix](../provider-responses.md). Worker passed 169 fixtures,
+including 48 response checks. Integrated pytest on tests/agents/test_{response,response_dispatch,dispatch_usage,empty_output,harness_usage_parsers}.py
+passed 251. No blank accepted, strict mismatch refused, unknown observations
+retained. Text alone cannot prove identity or independent completion.
+No live vendor certification. Remaining review is at R15.
+
+### E13 results
+
+Correction ab89ec0d integrated as 14e7a28c and 045c82c0. Install, doctor build
+and registration suites passed 106 tests and 43 subtests. Additional
+integration pytest on test_install_upgrade and test_no_line_references
+passed 30. Read-only compatibility preview now preserves bounded timeout
+overrides, legacy plugin files and unrelated host configuration. Only the
+expected unstamped editable-build restrictions remain. Require a separately
+staged stamped wheel at R15. No live change made during preflight.
+
+## E07 · R07
+
+2026-12-13 · Integrator at 045c82c0 on feat/routing-reliability. Own workflow
+schema, scheduler, queue translation, tests and guidance. Reproduce B02
+with absent and no-op verifier versus verified answer and quiet patch.
+Run workflow, scheduler and queue pytest. Stop at [R07](scope.md#r07).
+
+## E10 · R10
+
+2026-12-13 · Gemini at 045c82c0 on fix/r1-groups. Own group resolver, group
+summary, tests and guidance. Contrast mixed sentinel and all-skipped cases
+with a single selected answer after confirmed limit. Run group pytest.
+Integrator handles scheduler consumer coordination. Stop at [R10](scope.md#r10).
