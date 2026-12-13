@@ -23,7 +23,7 @@ class RevisionHook(BuildHookInterface[Any]):
         if version == "editable" or not (root / ".git").exists() or not git:
             return
         try:
-            head = subprocess.run(  # noqa: S603
+            head = subprocess.run(  # noqa: S603  # reason: resolved Git executable and fixed revision arguments
                 [git, "rev-parse", "--verify", "HEAD"],
                 cwd=root,
                 capture_output=True,
