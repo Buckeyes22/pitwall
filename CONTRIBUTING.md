@@ -11,9 +11,9 @@ git clone https://github.com/<your-github-user>/pitwall.git   # your fork of Buc
 cd pitwall
 
 # Create the venv and install all dependencies (including dev)
-uv sync --frozen --extra dev --python 3.14.7
+uv sync --frozen --extra dev --python 3.14.10
 
-# Python 3.14 is the only supported series (requires-python >=3.14,<3.15); the pin is 3.14.7
+# Python 3.14 is the only supported series (requires-python >=3.14,<3.15); the pin is 3.14.10
 uv run python --version
 ```
 

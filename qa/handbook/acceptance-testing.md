@@ -60,7 +60,7 @@ changes it (`src/pitwall/agents/`, `tests/agents/`, `plugins/`), run its checks 
 guide says (`docs/agents/CONTRIBUTING.md`):
 
 ```bash
-uv sync --frozen --extra dev --python 3.14.7
+uv sync --frozen --extra dev --python 3.14.10
 uv run pytest tests/agents -q -p no:randomly -p no:cov 2>&1 | tail -4
 ```
 

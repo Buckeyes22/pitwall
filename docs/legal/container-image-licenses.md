@@ -1,7 +1,7 @@
 # Container image license obligations
 
 Each published image (`api`, `reconciler`, `webhook`, `cost-exporter`, `mcp`) is built on
-`python:3.14.7-slim@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d`
+`python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604`
 (Debian). The reconciler adds `postgresql-client-<major>` from apt.postgresql.org.
 
 - **Python packages:** the base license profile (`tools/security/check_licenses.py`, no extras).

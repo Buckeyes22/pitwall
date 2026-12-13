@@ -34,7 +34,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Check that uv.lock matches pyproject.toml
@@ -138,7 +138,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install frozen dependencies
@@ -158,7 +158,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install frozen dependencies
@@ -178,7 +178,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
 
       - name: Validate internal Markdown links and anchors
         run: uv run python tools/ci/check_markdown_links.py
@@ -200,7 +200,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
 
       - name: Install frozen dependencies
         run: uv sync --frozen --extra dev
@@ -290,7 +290,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
       - run: uv sync --frozen --all-extras
       - name: bandit (fail only on findings new vs baseline)
         run: |
@@ -329,7 +329,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
       - run: uv sync --frozen --extra dev
       - name: detect-secrets (audit baseline up to date)
         run: |
@@ -344,7 +344,7 @@ jobs:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
       - run: uv sync --frozen --extra dev
       - name: schemathesis fuzz of public and authenticated admin routes (no server errors on any input)
         run: uv run pytest -m "fuzz and not live" tests/security -p no:randomly -p no:cov -q
@@ -356,7 +356,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
@@ -375,7 +375,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install frozen dependencies
@@ -439,7 +439,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install frozen dependencies
@@ -494,7 +494,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install portable test prerequisite
@@ -532,7 +532,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
 
       - name: Resolve ${{ matrix.resolution }} compatible dependencies
         run: uv lock --upgrade --resolution "${{ matrix.resolution }}"
@@ -573,7 +573,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install frozen dependencies
@@ -623,7 +623,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.12.23"
+          version: "0.13.15"
           enable-cache: true
 
       - name: Install frozen dependencies

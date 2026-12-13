@@ -1,7 +1,7 @@
 # Compatibility policy
 
 Pitwall follows semantic versioning, but `0.x` releases are alpha.
-Python 3.14 on Linux is supported, with 3.14.7 pinned for development, CI, and
+Python 3.14 on Linux is supported, with 3.14.10 pinned for development, CI, and
 service images. Postgres 16 and Redis 7 are the
 canonical deployment versions for the first alpha. Other operating systems are
 not claimed until they have a maintained CI lane.

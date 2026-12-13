@@ -36,7 +36,7 @@ removed from a v2 request.
 Before deployment, run:
 
 ```bash
-uv sync --frozen --extra dev --python 3.14.7
+uv sync --frozen --extra dev --python 3.14.10
 uv run --frozen pytest -q tests/runpod_client
 uv run --frozen pytest -q tests/providers/test_runpod_adapter.py tests/leases/test_launch.py
 ```

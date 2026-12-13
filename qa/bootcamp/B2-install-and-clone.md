@@ -101,7 +101,7 @@ Expected: `origin` points at `github.com/Buckeyes22/pitwall`; `On branch main` a
 
 ### Step 8 — The project environment
 
-Coach: `uv sync` downloads Python 3.14.7 and the exact packages into `.venv`; the first run takes several minutes. Tester does:
+Coach: `uv sync` downloads Python 3.14.10 and the exact packages into `.venv`; the first run takes several minutes. Tester does:
 
 ```bash
 uv sync --frozen --extra dev 2>&1 | tail -3; ls -d .venv

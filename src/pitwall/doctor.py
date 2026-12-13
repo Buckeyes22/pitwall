@@ -412,7 +412,7 @@ def _python_check() -> DoctorCheck:
         "install",
         "fail",
         f"Pitwall supports Python 3.14 only; this is {found}",
-        "uv sync --frozen --extra dev --python 3.14.7",
+        "uv sync --frozen --extra dev --python 3.14.10",
     )
 
 

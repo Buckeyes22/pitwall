@@ -9,7 +9,7 @@ this release.
 | --- | --- | --- |
 | REST API on loopback or authenticated non-loopback | Supported | Single-operator deployment; scoped bearer authorization and admin-secret controls |
 | MCP over local stdio | Supported | 81 statically registered tools; network MCP remains unavailable |
-| Operational CLI and database migrations | Supported | Managed Python 3.14.7; stable human/JSON output; explicit confirmations for human-operated spend/destruction |
+| Operational CLI and database migrations | Supported | Managed Python 3.14.10; stable human/JSON output; explicit confirmations for human-operated spend/destruction |
 | Textual dashboard | Supported hermetically | Overview, Providers, Leases, Models, Serve, Pods, Routes, Cost, Resources, and Operations; injectable sources and Pilot coverage |
 | Postgres, Redis, reconciler, inbound webhook, and cost exporter | Supported | Canonical Compose topology; loopback host bindings by default |
 | Provider-neutral runtime and persisted external identifiers | Supported hermetically | Static built-in adapters; credential references only; RunPod compatibility identifiers retained |
@@ -31,7 +31,7 @@ this release.
 | Outbound signed webhooks | Supported | Public HTTPS:443 destinations only, plus plain HTTP to exact loopback `host:port` targets the operator lists in `PITWALL_WEBHOOK_LOOPBACK_ALLOWLIST`; version 1 envelope |
 | Pitwall Agent Routing wheel/sdist and CLI | Supported component | Part of the one `pitwall` package and lock (Python 3.14); `pitwall agents`; `pitwall agents migrate` moves a standalone install |
 | Agent Routing source plugins and shims | Supported component | `pitwall agents install` writes the shims and the Claude Code, Codex, and GitHub Copilot CLI plugins from package data; no clone required |
-| Agent Routing on macOS | Hosted portable lane | Managed Python 3.14.7 Agent Routing smoke; broker images and Compose remain Linux-only |
+| Agent Routing on macOS | Hosted portable lane | Managed Python 3.14.10 Agent Routing smoke; broker images and Compose remain Linux-only |
 | Free-tier gateway catalog sync and drift gate | Supported hermetically | Pinned upstream release with SHA-256 provenance, regenerated seeds, and a catalog drift gate; upstream is data only |
 | Free-tier gateway fork and loopback supervisor | Supported component | Python gateway (`pitwall gateway serve`) in the one `pitwall` package; loopback-only sidecar supervised with bearer `PITWALL_GATEWAY_TOKEN` |
 | Pi Workbench | Limited component | `pitwall workbench` in the one `pitwall` package; pinned Pi installed by `pitwall agents setup pi`, so Node 22.22.1 or later, Linux, and `flock` (util-linux); the workbench runs on Linux only, and `pitwall workbench launch` refuses to start on other systems; optional Bubblewrap restricted mode requires permitted user namespaces and util-linux 2.41 or later for `setpriv --seccomp-filter`; no unfinished native-child resume, no network allowlist, and no per-child credential sandbox |

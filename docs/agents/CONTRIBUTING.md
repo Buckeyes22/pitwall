@@ -10,7 +10,7 @@ changes on a branch of the Pitwall repository and submit them through its review
 Set up once with the root toolchain, then run the agents checks CI runs:
 
 ```bash
-uv sync --frozen --extra dev --python 3.14.7
+uv sync --frozen --extra dev --python 3.14.10
 uv run mypy tools/agents
 uv run python tools/agents/validate_json_schemas.py
 uv run python tools/agents/validate_plugins.py

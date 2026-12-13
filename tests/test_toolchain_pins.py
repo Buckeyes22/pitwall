@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
 DOCKERFILES = sorted((ROOT / "docker").glob("Dockerfile.*"))
 SMOKE = ROOT / "scripts" / "release" / "smoke_compose.sh"
-# First uv release that can install CPython 3.14.7.
-MIN_UV_FOR_PYTHON = (0, 12, 2)
+# Verified uv baseline for downloading CPython 3.14.10.
+MIN_UV_FOR_PYTHON = (0, 13, 15)
 
 
 def _python_version() -> str:
