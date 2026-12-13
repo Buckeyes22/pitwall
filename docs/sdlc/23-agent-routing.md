@@ -173,15 +173,23 @@ balance with no windows.
 
 ## Failure classes and rests
 
-A dispatch that ends any way other than `succeeded` is classified from its harness output as
-`quota`, `rate`, `credit`, `auth`, `restricted`, or `other`; `auth` and `other` are reported but
-write no rest. The other four write a rest for the account at
-`<state root>/rests/<subject>.json` that lasts until the provider's reported reset, else the
-next rung of the ladder below. While an account rests every dispatch to it exits `69`, and the
-stderr line names the reset time and the rest file; a success clears the rest. `result.json`
-gains a `failure` member with the kind, source, reset, evidence, whether failover is safe, and
-the rest that was written. See [run records](../agents/run-records.md) and
-[subscription usage](../agents/usage.md).
+The failure classifier reads terminal provider error events and transport statuses before
+considering a complete diagnostic from a text stream. When the raw event stream is available,
+the classifier skips rendered stdout. A pattern in an answer, prompt, stack trace or quoted
+fixture can supply a diagnostic hint only. It cannot authorize another attempt or rest the
+account (`src/pitwall/agents/failure.py:300`). The v1 failure record uses short evidence
+codes to identify the stream, signal and class without copying the message.
+
+Confirmed `quota`, `rate`, `credit` and `restricted` failures rest the affected subject.
+Only the first three can qualify for failover, subject to replay safety checks. The subject
+is an endpoint, a login directory or a plan. The rest records its expiry source as a
+provider reset, a default or a ladder step (`src/pitwall/agents/rests.py:205`,
+`src/pitwall/agents/rests.py:348`). Active rests at `<state root>/rests/<subject>.json`
+refuse dispatch with exit `69`. A subject lock and the latest attempt start time protect
+updates from late completions. A success clears a ladder only if the rest had already
+ended when that attempt started (`src/pitwall/agents/rests.py:407`,
+`src/pitwall/agents/rests.py:418`). See [run records](../agents/run-records.md)
+and [subscription usage](../agents/usage.md).
 
 The route shim and queue both apply each member's environment before checking its account
 rest. This keeps the login directory and state root consistent with dispatch

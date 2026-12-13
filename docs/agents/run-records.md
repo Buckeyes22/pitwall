@@ -46,7 +46,7 @@ these keys:
 - `kind`: one of `quota`, `rate`, `credit`, `auth`, `restricted`, `other`.
 - `source`: `output` for a class read from the run's own logs, or `rest` when dispatch refused to start because the subject was resting.
 - `resetsAt`: the provider reset time as an ISO 8601 string, or `null`.
-- `evidence`: the scrubbed line that named the failure.
+- `evidence` records the stream and reason code, for example `harness-output.event.quota`. A `hint` code cannot trigger failover or a rest. Older records can contain a scrubbed diagnostic line.
 - `failoverSafe`: `true` only for `quota`, `rate`, or `credit` when nothing was left behind: a `read` task, or an isolated workspace with no changed files and no commits.
 - `rest`: `null`, or an object with `subject`, `until`, `rung`, and `untilSource` describing the rest the failure wrote.
 
