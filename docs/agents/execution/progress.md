@@ -4,25 +4,25 @@
 
 ## Handoff
 
-At 2a9c71d6 on feat/routing-reliability. Reader tests and schemas passed. Next R09 persistence, R02 minimuse and R03 gemini in progress. No PR yet.
+Integration bb515894 on feat/routing-reliability. 104 combined controls passed. R06 gemini and integrator, R13 minimuse. Next activate evidence writer against adapter matrix. No PR yet.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
 | ID | Target | Depends on | State | Owner role | Evidence or blocker |
 |---|---|---|---|---|---|
 | [R01](scope.md#r01) | Capture the failures and establish a baseline | none | Done | QA | E01 |
-| [R02](scope.md#r02) | Make the running build identifiable | R01 | Active | Release | — |
-| [R03](scope.md#r03) | Stop false provider cooldowns | R01 | Active | Adapters | — |
+| [R02](scope.md#r02) | Make the running build identifiable | R01 | Done | Release | E02 |
+| [R03](scope.md#r03) | Stop false provider cooldowns | R01 | Done | Adapters | E03 |
 | [R04](scope.md#r04) | Make replay safe across every retry path | R01 | Done | Runtime | E04 |
 | [R05](scope.md#r05) | Introduce compatible result readers and one acceptance predicate | R01 | Done | Runtime | E05 |
-| [R06](scope.md#r06) | Validate provider outputs and identify what ran | R03, R05 | Waiting | Adapters | — |
+| [R06](scope.md#r06) | Validate provider outputs and identify what ran | R03, R05 | Active | Adapters | — |
 | [R07](scope.md#r07) | Enforce task expectations and dependency evidence | R05, R06 | Waiting | Scheduler | — |
-| [R08](scope.md#r08) | Separate stop, pause, cleanup and completion | R05 | Ready | Channel | — |
-| [R09](scope.md#r09) | Make receipts and ledger persistence honest | R05 | Active | Runtime | — |
+| [R08](scope.md#r08) | Separate stop, pause, cleanup and completion | R05 | Done | Channel | E08 |
+| [R09](scope.md#r09) | Make receipts and ledger persistence honest | R05 | Done | Runtime | E09 |
 | [R10](scope.md#r10) | Give groups a single authoritative final answer | R03, R04, R06, R09 | Waiting | Runtime | — |
 | [R11](scope.md#r11) | Carry the decision through every public surface | R07, R08, R09, R10 | Waiting | Integration | — |
 | [R12](scope.md#r12) | Protect gate evidence and resumability | R07, R08, R09 | Waiting | Delivery | — |
-| [R13](scope.md#r13) | Preflight and upgrade the installation as one unit | R02, R05 | Waiting | Release | — |
+| [R13](scope.md#r13) | Preflight and upgrade the installation as one unit | R02, R05 | Active | Release | — |
 | [R14](scope.md#r14) | Correct product claims and operator guidance | R02, R11 | Waiting | Documentation | — |
 | [R15](scope.md#r15) | Ship the correctness release and rehearse rollback | R11, R12, R13, R14 | Waiting | Release | — |
 

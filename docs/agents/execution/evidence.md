@@ -104,3 +104,74 @@ and release review remain due at R11 and R15.
 receipt and result persistence, CLI repair, tests and guidance. B06 versus
 a saved result and healthy ledger. Run ledger and dispatch tests. Close at
 [R09 acceptance](scope.md#r09) without new services or model retries.
+
+### E02 results
+
+Minimuse 9e418d89 integrated as 962a3f0d. Inert comparison with 2b29c467
+and fdbb3a4c gave FAIL and WARN on old grouped and plain configurations,
+PASS and PASS on the newer pair. Old grouped exit 78 with zero launches.
+Other cases exited zero with one launch. pytest tests/agents/test_*doctor*.py
+passed 89 plus 12 subtests, pytest -m release tests/release/test_artifact_build_contract.py
+passed 5 including offline sdist to wheel provenance. SIGTERM in combined
+runs recovered with reduced plugin loading. Integrator repeated the five
+doctor build tests. Custom wrappers can remain unknown. Review due R15.
+
+## E13 · R13
+
+2026-12-13 · Minimuse on fix/r1-install from 962a3f0d owns offline
+installation, preview and rollback fixtures with focused install tests.
+Use B07 versus restored plain profile. Stop at [R13](scope.md#r13).
+No live deployment, provider update or changes to user files.
+
+### E09 results
+
+Candidate 3161118f. pytest tests/agents/test_ledger_repair.py passed 6 tests
+covering short writes, denied, interrupted and full storage, corrupt tails,
+concurrent and repeated repair and failed private result writes. B06 now
+returns a visible deferred warning with one run after four repairs. A lost
+authoritative result after child zero reports exit 74. Ruff passed. Wider
+receipt checks and release review remain due.
+
+## E08 · R08
+
+2026-12-13 · Integrator from 3161118f on feat/routing-reliability. Own control
+state at channel and dispatch, cleanup guards, tests and guide. B08 versus
+scope steer success and pause controls. Run pytest channel steer, stop and
+cleanup suites. Stop at [R08](scope.md#r08), preserving existing transports.
+
+### E08 results
+
+2833297c · pytest tests/agents/test_{channel_steer_integration,project_stop,steer_cli,steer_log_ordering,worktree_cleanup}.py
+passed 98 cases on the implementation. They include cooperative stop with
+child zero, ordinary scope steer, duplicate requests, changed identity,
+detached child, pause and crash recovery. Cleanup also rechecks unconfirmed
+stop state at deletion. Stop admission and completion use one lock. Ruff
+passed. Dependency enforcement is checked again at R07 and R11.
+
+### E09 broader checks
+
+The receipt, dispatch contract and channel ledger tests passed 33 tests and
+126 subtests during integration. The five release build tests for E02 also
+passed on the integration branch with the explicit release marker.
+
+### E03 results
+
+Gemini a73a1649 integrated as e96904e4 plus dispatch wiring bb515894.
+The eight worker suites (failure, rests, dispatch_rests, route_groups,
+dispatch_model_studio, cooldown_evidence, rests_legacy_lockout and
+usage_rests_overlay) passed 233 tests. Integration pytest on
+tests/agents/test_{channel_steer_integration,channel_ledger,dispatch_rests,route_groups,cooldown_evidence,ledger_repair}.py
+passed 104 including the extra E08 retention case and final E09 event
+ordering. Quoted diagnostics and bare codes launch only A both times.
+Confirmed limits launch A then B followed by B alone on authorized isolated
+replay. Time-ordered writes preserve competing successes and account scopes.
+Independent review remains due.
+
+## E06 · R06
+
+2026-12-13 · From bb515894. Gemini on fix/r1-output owns adapter inspection,
+fixture matrix and capability guide. Integrator on feat/routing-reliability
+owns dispatch and writer activation. Compare B01 and B05 against valid
+answer, controlled quiet change and identity fixtures. Run adapter and
+dispatch pytest and validate schemas. Stop at [R06](scope.md#r06)
+and the bounded adapter part of R24.
