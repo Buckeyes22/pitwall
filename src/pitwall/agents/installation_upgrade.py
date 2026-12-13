@@ -77,6 +77,19 @@ def _pending(env: Mapping[str, str]) -> int:
                 pending += 1
         except OSError, ValueError:
             pending += 1
+    for queue in (state_root(env) / "queues").glob("*/queue.json"):
+        try:
+            tasks = json.loads(queue.read_bytes())["tasks"]
+            if not isinstance(tasks, list):
+                raise ValueError("invalid task list")
+            pending += sum(
+                1
+                for task in tasks
+                if not isinstance(task, dict)
+                or task.get("state") not in {"succeeded", "merged", "cancelled"}
+            )
+        except OSError, ValueError, TypeError, KeyError:
+            pending += 1
     return pending
 
 
@@ -229,7 +242,7 @@ def _prepare(
             "the previous parser rejects groups even for plain profiles; set PITWALL_AGENTS_PROFILES to a plain copy before rollback"
         )
     if report["pendingWorkflows"]:
-        problems.append("finish or suspend pending workflows before switching")
+        problems.append("finish or suspend pending workflows or queues before switching")
     if (
         not launcher.is_symlink()
         or not launcher.is_file()
@@ -374,7 +387,13 @@ def _restore(snapshot: Path, launcher: Path) -> None:
     ):
         raise InstallationError("snapshot must be private and owned by the current user")
     doc = json.loads(snapshot.read_bytes())
-    if not (launcher.parent / doc["old"]).is_file():
+    previous = launcher.parent / doc["old"]
+    if (
+        not previous.is_file()
+        or not os.access(previous, os.X_OK)
+        or previous.is_symlink()
+        or _hash(previous.read_bytes()) != doc.get("oldDigest")
+    ):
         raise InstallationError("the previous executable is unavailable")
     if os.readlink(launcher) not in {doc["old"], doc["new"]}:
         raise InstallationError("launcher changed after upgrade")
@@ -414,7 +433,15 @@ def _apply(
                 "mode": stat.S_IMODE(path.stat().st_mode) if path.exists() else None,
             }
         )
-    doc = {"old": os.readlink(launcher), "new": str(candidate), "files": entries}
+    previous = launcher.parent / os.readlink(launcher)
+    if previous.is_symlink() or not previous.is_file() or not os.access(previous, os.X_OK):
+        raise InstallationError("the previous executable is unavailable")
+    doc = {
+        "old": os.readlink(launcher),
+        "oldDigest": _hash(previous.read_bytes()),
+        "new": str(candidate),
+        "files": entries,
+    }
     snapshot.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if snapshot.exists() and snapshot.read_bytes() != json.dumps(doc).encode():
         raise InstallationError("snapshot already exists; inspect the prior upgrade")
@@ -457,7 +484,7 @@ def upgrade(
         if rollback is not None:
             if _pending(env):
                 raise InstallationError(
-                    "pending workflows require the compatible reader; rollback suspended"
+                    "pending workflows or queues require the compatible reader; rollback suspended"
                 )
             _restore(snapshot, launcher)
             return {"restored": pin}

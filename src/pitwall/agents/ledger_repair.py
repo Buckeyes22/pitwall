@@ -56,7 +56,10 @@ def _deliver(
 ) -> None:
     name = f"ledger-{record['attempt']}-{record['event']}.json"
     pending = run / name
-    with (run / "ledger.lock").open("a") as lock:
+    with os.fdopen(
+        os.open(run / "ledger.lock", os.O_APPEND | os.O_WRONLY | os.O_CREAT, FILE_MODE), "a"
+    ) as lock:
+        os.fchmod(lock.fileno(), FILE_MODE)
         fcntl.flock(lock, fcntl.LOCK_EX)
         if (repair or staged) and not pending.exists():
             return

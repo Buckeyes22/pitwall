@@ -300,7 +300,7 @@ def test_compatible_codex_overrides_and_side_by_side_legacy_cache(staged) -> Non
     )
     cached = sandbox.home / ".codex/plugins/cache"
     current = cached / "pitwall-local/pitwall-codex/current"
-    legacy = cached / "legacy/subagent-model-routing-codex/older"
+    legacy = cached / "legacy" / f"{installation.REFERENCES.parent.name}-codex" / "older"
     shutil.copytree(root, current)
     shutil.copytree(root, legacy)
     old_skill = legacy / installation.REFERENCES.parent / "SKILL.md"
@@ -357,3 +357,23 @@ def test_integral_toml_timeouts_keep_original_spelling():
     before = re.sub(r"(timeout_sec\s*=\s*\d+)", r"\1.0", render_entry("codex", "/old")).encode()
     assert b".0" in before
     assert _retarget("codex", before, "/old", "/new") == before.replace(b"/old", b"/new")
+
+
+@pytest.mark.parametrize("damage", ["queue", "permissions", "replacement"])
+def test_rollback_requires_quiescence_and_intact_executable(staged, damage):
+    _, env, launcher, candidate, loc = staged
+    previous = launcher.resolve()
+    pin = upgrade.upgrade(env, candidate)["sha256"]
+    upgrade.upgrade(env, candidate, apply=pin)
+    manifest = loc.manifest.read_bytes()
+    if damage == "queue":
+        path = state_root(env) / "queues" / "repo" / "queue.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"tasks": [{"state": "pending", "strictIdentity": True}]}))
+    elif damage == "permissions":
+        previous.chmod(0o600)
+    else:
+        previous.write_text("replaced")
+    with pytest.raises(InstallationError, match="queue|executable"):
+        upgrade.upgrade(env, candidate, rollback=pin)
+    assert launcher.resolve() == candidate and loc.manifest.read_bytes() == manifest

@@ -1894,14 +1894,14 @@ class _LegacyDispatch:
         abort_reason = self.watcher.reason or (
             self.abort_reasons[0] if self.abort_reasons else None
         )
-        if self.control == "stopped":
-            ledger_outcome = "cancelled"
-        elif result.aborted:
+        if result.aborted:
             ledger_outcome = "killed" if result.killed else "cancelled"
             if channel_fields is None:
                 channel_fields = {}
             if abort_reason:
                 channel_fields["abortReason"] = abort_reason
+        elif self.control == "stopped":
+            ledger_outcome = "cancelled"
         else:
             ledger_outcome = (
                 "timeout" if result.exit_code == 124 else "ok" if result.exit_code == 0 else "error"
