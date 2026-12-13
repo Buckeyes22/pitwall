@@ -202,10 +202,21 @@ can repair a known older PATH parser. Keep a private copy of your profiles
 without the groups table for use with that older parser after rollback.
 The preview validates the candidate's installed RECORD hashes and profiles.
 A missing managed plugin file can be restored. Unknown local changes,
-duplicate caches, broken launcher links and unfinished workflows block
-the switch. Resolve them before retrying. If a host owns registration via
-its CLI, point its channel at the stable symlink separately and repeat the
-preview. The upgrade never invokes a host CLI.
+duplicate Pitwall caches, broken launcher links and unfinished workflows block
+the switch. An older standalone plugin can appear alongside Pitwall. Doctor
+warns about the duplicate, but the upgrade leaves the legacy cache untouched.
+
+The upgrade checks each managed channel against its expected settings, including
+Claude's `mcpServers.pitwall-channel`. It replaces only the single old command
+path and verifies the updated entry. Unrelated settings, comments and line
+endings remain intact. A changed channel or ambiguous executable path blocks
+the switch. The upgrade never invokes a host CLI.
+
+Review `preservedHooks` before applying. Codex steering timeouts may be longer
+than the packaged defaults, up to 75 seconds for the outer hook and 60 seconds
+for its subprocess, with a margin of at least five seconds. The upgrade
+preserves these overrides only if the rest of the steering logic matches.
+The preserved files remain user-owned, including during uninstall.
 
 For MiniMax Code 0.6.12 explicitly select
 `minimax/MiniMax-M3.1-Flash-Preview` in profiles and direct calls, or upgrade

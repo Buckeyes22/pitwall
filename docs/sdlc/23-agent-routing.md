@@ -46,6 +46,9 @@ A configured groups table with a known older parser fails preflight even for a p
 The offline upgrade starts with a staged wheel and an existing installation.
 It verifies installed hashes (`pitwall.agents.installation_upgrade:_verify_wheel`),
 checks the profile reader and host caches, and pins the proposed file changes.
+Shared host files receive only a verified channel command substitution
+(`pitwall.agents.installation_upgrade:_retarget`). Legacy plugin caches and
+compatible Codex timeout overrides stay outside the upgrade's write set.
 A private snapshot supports recovery. The executable symlink changes last.
 The workflow check prevents switching readers with pending work. See the
 [upgrade procedure](../agents/install.md#upgrade-an-existing-router-offline).

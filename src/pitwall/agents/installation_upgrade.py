@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import fcntl
 import hashlib
@@ -13,15 +14,18 @@ import re
 import shutil
 import stat
 import sys
+import tomllib
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from . import installation as install
+from . import mcp_registration as mcp
+from . import yaml_channel
 from .build_identity import UNKNOWN, _target_package, inspect_build
+from .capability_inventory import CHANNEL_SERVER_NAME, CHANNEL_YAML_SECTION, channel_config_path
 from .installation import InstallationError, InstallLocations
-from .mcp_registration import RegistrationError, plan_registration
 from .paths import state_root
 from .profiles import ProfilesError, load_profiles, profiles_path
 from .registry import load_registry
@@ -102,6 +106,98 @@ def _file_id(path: Path) -> str:
     return _hash(path.read_bytes())
 
 
+def _unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError("ambiguous JSON")
+    return obj
+
+
+def _check_channel(host: str, content: bytes, command: str) -> None:
+    """Reject changed channel settings, even where the old executable still occurs."""
+    expected = mcp.render_entry(host, command)
+    text = content.decode("utf-8")
+    if host in mcp._TOML_HARNESSES:
+        expected = tomllib.loads(expected)["mcp_servers"][CHANNEL_SERVER_NAME]
+        entry = tomllib.loads(text)["mcp_servers"][CHANNEL_SERVER_NAME]
+    elif host in CHANNEL_YAML_SECTION:
+        section = CHANNEL_YAML_SECTION[host]
+        entry = yaml_channel.read_entry(text, section, CHANNEL_SERVER_NAME)
+        # safe_load keeps the last duplicate. Check the keys along this path
+        # before trusting the effective command, including block-style rewrites.
+        import yaml  # type: ignore[import-untyped]  # reason: PyYAML ships no type stubs
+
+        node = yaml.compose(text, Loader=yaml.SafeLoader)
+        for key in (section, CHANNEL_SERVER_NAME, None):
+            if not isinstance(node, yaml.MappingNode):
+                raise ValueError("invalid YAML channel")
+            fields = _unique([(name.value, value) for name, value in node.value])
+            if key is not None:
+                node = fields[key]
+    else:
+        data = json.loads(text, object_pairs_hook=_unique)
+        entry = mcp._get_section(data, host)[CHANNEL_SERVER_NAME]
+    if json.dumps(entry, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("modified channel")
+
+
+def _retarget(host: str, before: bytes, old: str, new: str) -> bytes:
+    """Change exactly one occurrence in a confirmed managed command field."""
+    _check_channel(host, before, old)
+    if not Path(old).is_absolute() or before.count(old.encode()) != 1:
+        raise ValueError("ambiguous channel executable")
+    after = before.replace(old.encode(), new.encode(), 1)
+    _check_channel(host, after, new)
+    if host in CHANNEL_YAML_SECTION:
+        yaml_channel._check_result(
+            before.decode(),
+            after.decode(),
+            CHANNEL_YAML_SECTION[host],
+            CHANNEL_SERVER_NAME,
+            mcp.render_entry(host, new),
+        )
+    return after
+
+
+_WHEEL_URL = re.compile(
+    rb"https://github\.com/Buckeyes22/pitwall/releases/download/v([0-9][0-9A-Za-z.]+)/pitwall-\1-py3-none-any\.whl"
+)
+
+
+def _timeout_overrides(root: Path, planned: Files) -> set[Path]:
+    """Preserve only bounded Codex timeout increases with identical steering logic."""
+    hooks = root / "hooks/hooks.json"
+    gate = root / "hooks/steer-gate.py"
+    if not all(p in planned and p.is_file() and not p.is_symlink() for p in (hooks, gate)):
+        return set()
+    try:
+        existing = json.loads(hooks.read_bytes(), object_pairs_hook=_unique)
+        outer = existing["hooks"]["PreToolUse"][0]["hooks"][0]
+        timeout = outer["timeout"]
+        outer["timeout"] = 15
+        if (
+            type(timeout) is not int
+            or not 15 <= timeout <= 75
+            or existing != json.loads(planned[hooks])
+        ):
+            return set()
+        script = gate.read_bytes()
+        seconds = re.search(rb"(?m)^TIMEOUT_SECONDS = ([0-9]+)\b", script)
+        if not seconds or not 10 <= int(seconds[1]) <= min(timeout - 5, 60):
+            return set()
+        normalized = script[: seconds.start(1)] + b"10" + script[seconds.end(1) :]
+        if not ast.compare(
+            ast.parse(_WHEEL_URL.sub(b"release-url", normalized).decode()),
+            ast.parse(_WHEEL_URL.sub(b"release-url", planned[gate]).decode()),
+        ):
+            return set()
+        return {
+            p for p, changed in ((hooks, timeout > 15), (gate, int(seconds[1]) > 10)) if changed
+        }
+    except OSError, ValueError, KeyError, IndexError, SyntaxError, TypeError, RecursionError:
+        return set()
+
+
 def _prepare(
     env: Mapping[str, str], candidate: Path
 ) -> tuple[dict[str, Any], Files, dict[Path, str]]:
@@ -172,8 +268,11 @@ def _prepare(
         for p in install._missing_directories(list(planned))
         if str(p) not in manifest["directories"]
     )
+    codex_roots = [loc.plugins / "codex"]
     for host, inventory in details["plugins"].items():
-        copies = inventory["cached"]
+        # The standalone predecessor may be enabled side by side. Inventory
+        # and warn in doctor, but never treat its files as this plugin's.
+        copies = [item for item in inventory["cached"] if item["managedCache"]]
         if len(copies) > 1:
             problems.append(f"resolve duplicate {host} plugin caches before switching")
         elif copies:
@@ -182,26 +281,39 @@ def _prepare(
             if not cache.is_relative_to(home):
                 problems.append(f"{host} cache outside home")
                 continue
+            if host == "codex":
+                codex_roots.append(cache)
             for path, content in list(planned.items()):
                 if path.is_relative_to(root):
                     copy = cache / path.relative_to(root)
                     expected[copy] = expected.get(path)
                     planned[copy] = content
+    preserved = set().union(*(_timeout_overrides(root, planned) for root in codex_roots))
+    report["preservedHooks"] = sorted(str(p) for p in preserved)
+    for override in preserved:
+        manifest["fileHashes"].pop(str(override), None)
+    manifest["files"] = sorted(set(manifest["files"]) - set(report["preservedHooks"]))
+    original = manifest["mcpCommand"]
     manifest["mcpCommand"] = str(launcher)
     for host, registration in manifest["mcpRegistrations"].items():
         try:
-            plan = plan_registration(host, env, home, command=str(launcher))
-        except RegistrationError, KeyError, ValueError:
+            path = channel_config_path(host, env, home)
+            if str(path) != registration["path"] or not path.is_file() or path.is_symlink():
+                raise ValueError("channel path has changed")
+            prior_config = path.read_bytes()
+            updated = _retarget(host, prior_config, original, str(launcher))
+        except OSError, KeyError, ValueError, TypeError, RecursionError:
             problems.append(f"cannot safely update {host} channel registration")
             continue
-        if plan.commands:
-            problems.append(
-                f"{host} channel registration requires its host CLI; point it at the stable launcher separately"
-            )
-        elif plan.changed:
-            expected[plan.path] = registration["installedSha256"]
-            planned[plan.path] = plan.after.encode()
-            registration["installedSha256"] = _hash(planned[plan.path])
+        expected[path] = _hash(prior_config)
+        planned[path] = updated
+        if registration.get("installedSha256") == expected[path] and host != "claude":
+            registration["installedSha256"] = _hash(updated)
+        else:
+            # Only the channel is ours. A future uninstall must keep this
+            # shared file and its backups even when it is otherwise empty.
+            registration["created"] = False
+            registration["installedSha256"] = None
     planned[loc.manifest] = (json.dumps(manifest, indent=2) + "\n").encode()
     writes: Files = {}
     before: dict[Path, str] = {}
@@ -220,7 +332,9 @@ def _prepare(
                 if found == _hash(data) and os.access(path, os.X_OK)
                 else "changed"
             )
-        if found == _hash(data) and (not install._executable(path) or os.access(path, os.X_OK)):
+        if path in preserved or (
+            found == _hash(data) and (not install._executable(path) or os.access(path, os.X_OK))
+        ):
             continue
         if found not in ("missing", expected.get(path)) and path != loc.manifest:
             problems.append(f"user-edited or unmanaged file: {path}")

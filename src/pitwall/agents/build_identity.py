@@ -153,7 +153,10 @@ def _plugins(
         }
         local = locations.plugins / host
         installed = _plugin(host, local) if local.is_dir() else None
-        cached = [_plugin(host, p) for p in sorted(paths)]
+        cached = [
+            {**_plugin(host, p), "managedCache": p.name == name or p.parent.name == name}
+            for p in sorted(paths)
+        ]
         inventory[host] = {"installed": installed or UNKNOWN, "cached": cached}
         if len(paths) > 1:
             warnings.append(f"duplicate {host} plugin copies")

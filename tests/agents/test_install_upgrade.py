@@ -218,3 +218,131 @@ def test_rollback_refuses_later_edits(staged) -> None:
         upgrade.upgrade(env, candidate, rollback=pin)
     assert config.read_text() == "user changes"
     assert launcher.resolve() == candidate
+
+
+def test_shared_channels_only_change_owned_field_and_keep_backups(staged) -> None:
+    sandbox, env, launcher, candidate, loc = staged
+    previous = str(launcher.resolve())
+    manifest = json.loads(loc.manifest.read_bytes())
+    codex = Path(manifest["mcpRegistrations"]["codex"]["path"])
+    codex.write_bytes(b"# unrelated preference\r\n" + codex.read_bytes().replace(b"\n", b"\r\n"))
+    claude = sandbox.home / ".claude.json"
+    entry = upgrade.mcp.render_entry("claude", previous)
+    config = {"user": {"token": "fixture-private"}, "mcpServers": {"pitwall-channel": entry}}
+    claude.write_bytes(json.dumps(config, indent=3).encode() + b"\r\n")
+    manifest["mcpRegistrations"]["claude"] = {
+        "path": str(claude),
+        "created": True,
+        "backup": None,
+        "installedSha256": upgrade._hash(b""),
+    }
+    loc.manifest.write_text(json.dumps(manifest))
+    prior = {p: p.read_bytes() for p in (codex, claude)}
+    preview = upgrade.upgrade(env, candidate)
+    assert not preview["blockers"]
+    assert "fixture-private" not in json.dumps(preview)
+    upgrade.upgrade(env, candidate, apply=preview["sha256"])
+    updated = json.loads(loc.manifest.read_bytes())
+    for name, file in [("codex", codex), ("claude", claude)]:
+        registration = updated["mcpRegistrations"][name]
+        assert registration["created"] is False and registration["installedSha256"] is None
+        assert file.read_bytes() == prior[file].replace(previous.encode(), str(launcher).encode())
+    upgrade.upgrade(env, candidate, rollback=preview["sha256"])
+    assert all(file.read_bytes() == original for file, original in prior.items())
+
+
+@pytest.mark.parametrize("host", upgrade.mcp.CHANNEL_HARNESSES)
+def test_retarget_only_one_unchanged_channel(tmp_path: Path, host: str) -> None:
+    env = {"HOME": str(tmp_path)}
+    old = "/old/bin/pitwall"
+    new = "/bin/pitwall"
+    if host == "claude":
+        entry = upgrade.mcp.render_entry(host, old)
+        before = json.dumps({"mcpServers": {"pitwall-channel": entry}}).encode()
+    else:
+        before = upgrade.mcp.plan_registration(host, env, tmp_path, command=old).after.encode()
+    assert upgrade._retarget(host, before, old, new) == before.replace(old.encode(), new.encode())
+    with pytest.raises(ValueError):
+        upgrade._retarget(host, before.replace(b'"serve"', b'"modified"'), old, new)
+    with pytest.raises(ValueError):
+        upgrade._retarget(host, before, old + "/other", new)
+
+
+def test_retarget_rejects_ambiguous_command_or_unrelated_field(staged) -> None:
+    _, env, launcher, candidate, loc = staged
+    path = Path(json.loads(loc.manifest.read_bytes())["mcpRegistrations"]["codex"]["path"])
+    original = path.read_bytes()
+    old = str(launcher.resolve()).encode()
+    for changed in [original, original.replace(old, b"/other/pitwall")]:
+        path.write_bytes(changed + b"\n# " + old + b"\n")
+        assert "codex" in str(upgrade.upgrade(env, candidate)["blockers"])
+    claude = upgrade.mcp.render_entry("claude", old.decode())
+    entry = json.dumps(claude).replace('"command":', '"command":"bad", "command":')
+    with pytest.raises(ValueError, match="ambiguous"):
+        upgrade._retarget(
+            "claude",
+            ('{"mcpServers":{"pitwall-channel":' + entry + "}}").encode(),
+            old.decode(),
+            str(launcher),
+        )
+
+
+def test_compatible_codex_overrides_and_side_by_side_legacy_cache(staged) -> None:
+    sandbox, env, _, candidate, loc = staged
+    root = loc.plugins / "codex"
+    hooks = root / "hooks/hooks.json"
+    script = root / "hooks/steer-gate.py"
+    hooks.write_bytes(hooks.read_bytes().replace(b'"timeout": 15', b'"timeout": 75'))
+    script.write_bytes(
+        script.read_bytes().replace(
+            b"TIMEOUT_SECONDS = 10", b"TIMEOUT_SECONDS = 60  # longer local timeout"
+        )
+    )
+    cached = sandbox.home / ".codex/plugins/cache"
+    current = cached / "pitwall-local/pitwall-codex/current"
+    legacy = cached / "legacy/subagent-model-routing-codex/older"
+    shutil.copytree(root, current)
+    shutil.copytree(root, legacy)
+    old_skill = legacy / installation.REFERENCES.parent / "SKILL.md"
+    old_skill.write_text("legacy content")
+    protected = {
+        p: p.read_bytes()
+        for base in (root, current)
+        for p in (base / "hooks/hooks.json", base / "hooks/steer-gate.py")
+    }
+    preview = upgrade.upgrade(env, candidate)
+    assert "duplicate codex" in str(preview["build"]["warnings"])
+    assert not preview["blockers"]
+    assert set(preview["preservedHooks"]) == {str(p) for p in protected}
+    assert not any(path.startswith(str(legacy)) for path in preview["changes"])
+    upgrade.upgrade(env, candidate, apply=preview["sha256"])
+    installation.uninstall(env, sandbox.home, runner=lambda _: pytest.fail("host command"))
+    assert old_skill.read_text() == "legacy content"
+    assert all(path.read_bytes() == data for path, data in protected.items())
+
+
+@pytest.mark.parametrize("change", ["timeout", "logic", "matcher"])
+def test_incompatible_steering_is_never_preserved(staged, change: str) -> None:
+    _, env, _, candidate, loc = staged
+    hooks = loc.plugins / "codex/hooks/hooks.json"
+    gate = loc.plugins / "codex/hooks/steer-gate.py"
+    hooks.write_bytes(hooks.read_bytes().replace(b'"timeout": 15', b'"timeout": 75'))
+    gate.write_bytes(gate.read_bytes().replace(b"TIMEOUT_SECONDS = 10", b"TIMEOUT_SECONDS = 60"))
+    if change == "timeout":
+        hooks.write_bytes(hooks.read_bytes().replace(b'"timeout": 75', b'"timeout": 900'))
+    elif change == "logic":
+        gate.write_bytes(gate.read_bytes() + b"\nprint('edited')\n")
+    else:
+        hooks.write_bytes(hooks.read_bytes().replace(b'"matcher": "*"', b'"matcher": "Read"'))
+    report = upgrade.upgrade(env, candidate)
+    assert report["blockers"] and not report["preservedHooks"]
+
+
+def test_duplicate_yaml_command_is_not_retargeted(tmp_path: Path) -> None:
+    old = "/old/bin/pitwall"
+    before = upgrade.mcp.plan_registration(
+        "hermes", {"HOME": str(tmp_path)}, tmp_path, command=old
+    ).after.encode()
+    duplicate = before.replace(b'"command":', b'"command": "/other/pitwall", "command":')
+    with pytest.raises(ValueError, match="ambiguous"):
+        upgrade._retarget("hermes", duplicate, old, "/bin/pitwall")
