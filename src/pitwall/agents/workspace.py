@@ -1202,7 +1202,11 @@ def discard_run(env: Mapping[str, str], dispatch_id: str, *, yes: bool = False) 
     branch = metadata.branch
     store = _run_store(env, dispatch_id)
 
+    from .run_store import uncertain_stop
+
     with RepositoryLock(env, common_dir):
+        if uncertain_stop(store.path):
+            raise OwnershipError("stop cleanup is unconfirmed, preserving worktree")
         # Refuse to delete anything that no longer matches our ownership record.
         branch_present = _branch_exists(common_dir, branch)
         current = _worktree_path_for_branch(common_dir, branch)

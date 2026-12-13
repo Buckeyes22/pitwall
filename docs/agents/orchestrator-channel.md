@@ -257,3 +257,14 @@ Raw channel Q&A is private and expires with its run: `runs cleanup` removes the 
 Lifecycle events: `dispatch.paused` (with `reason`), `dispatch.resumed`, `ask.created` (`askId`, `question`, `options`, `default`, `deadlineS`, `blockedOn`, `severity`, `tier`, `orchestratorSession`, `harness`), `ask.resolved` (`askId`, `resolvedBy`), `ask.escalated` (`askId`, `reason`, `orchestratorSession`, `harness`), `steer.sent`, `steer.acked`, `steer.unacked`, `steer.failed` (a steer whose publish failed after its `steer.sent` was logged), and `dispatch.cancelled`. Hooks receive them like any other event; see `docs/agents/lifecycle-hooks.md`.
 
 The `finished` ledger row gains channel aggregates whenever the run has a mailbox (§9.3): `askCount`, `askRatePerHour` (covers every attempt across pauses), `askResolutions` (`"<ask-id>:<answered-by>"`), `steerCount`, `steerAckLatencyS`, and `unackedSteerIds` (blocking steers still unacknowledged at exit). These are routing-quality signal, never question content.
+
+### Stop and completion ordering
+
+Stop admission and final control recording share a lock. A stop admitted
+first prevents normal completion, even when the child exits zero. The
+private control record distinguishes a request, published steer IDs,
+acknowledgments, child exit and confirmed cleanup. The v1 status for stopped
+work is cancelled. A cooperative zero becomes wrapper exit 130. A later
+stop can observe cleanup without changing completed work. Retain the run
+and worktree when termination cannot be confirmed. Acknowledgment alone
+establishes neither successful work nor process termination.

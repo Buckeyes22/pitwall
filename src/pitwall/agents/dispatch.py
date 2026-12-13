@@ -61,6 +61,7 @@ from .run_store import (
     RunStore,
     find_run,
     ledger_path,
+    locked,
     state_root,
     utc_now,
 )
@@ -399,7 +400,6 @@ class Lifecycle:
         attempt is recorded in ``run.json`` and the state moves
         ``paused -> preflighting``. Anything but a paused run is a caller bug.
         """
-        from .project_control import locked
 
         # A project stop publishes project-stop.json under this same lock, so a crash can
         # never leave a durable stop with resume still allowed. Leaving "paused" happens under
@@ -1489,7 +1489,9 @@ class _LegacyDispatch:
                     terminal_stdout_fd=None if managed or json_mode else 1,
                     terminal_stderr_fd=None if managed else 2,
                     on_start=self.lifecycle.record_harness,
-                    capture_cleanup=_owned_cleanup(env, store) or self.replay_snapshot is not None,
+                    capture_cleanup=_owned_cleanup(env, store)
+                    or self.replay_snapshot is not None
+                    or (store.path / "channel.json").exists(),
                 )
         except OSError as exc:
             print(f"{self.harness_id}-shim: cannot execute {self.binary}: {exc}", file=sys.stderr)
@@ -1641,7 +1643,51 @@ class _LegacyDispatch:
             if byte_count:
                 self.emitter.emit("dispatch.output", {"channel": channel, "bytes": byte_count})
         state, outcome, terminal_event = self._classify()
-        pause_reason = self._pause_reason(state)
+        with locked(store.path / "stop-resume-admission"):
+            box = store.mailbox_if_present()
+            stops = (
+                [r["steer_id"] for r in box.steers() if r["kind"] == "stop"]
+                if box is not None
+                else []
+            )
+            stopped = bool(stops) or store.artifact("project-stop.json").exists()
+            pause_reason = None if stopped else self._pause_reason(state)
+            if not pause_reason:
+                cleanup = result.cleanup or {}
+                confirmed = (
+                    all(
+                        cleanup.get(k) is True
+                        for k in ("identity_bound_cleanup", "group_absent", "leader_reaped")
+                    )
+                    and cleanup.get("known_escaped_descendants") is False
+                )
+                acked = {a["steer_id"] for a in box.acks()} if stops and box is not None else set()
+                self.control = (
+                    "stopped"
+                    if stopped
+                    else {"cancelled": "cancelled", "timed_out": "timed-out"}.get(
+                        state, "completed"
+                    )
+                )
+                store.write_json(
+                    "control.json",
+                    {
+                        "schemaVersion": 1,
+                        "dispatchId": self.dispatch_id,
+                        "attempt": self.context.attempt,
+                        "requested": stopped,
+                        "delivered": stops,
+                        "acknowledged": [k for k in stops if k in acked],
+                        "childExit": result.exit_code,
+                        "control": self.control,
+                        "cleanupConfirmed": confirmed,
+                    },
+                )
+                if stopped:
+                    self.process_result = result = replace(
+                        result, exit_code=result.exit_code or 130
+                    )
+                    state, outcome, terminal_event = "cancelled", "cancelled", "dispatch.cancelled"
         if pause_reason is not None:
             return _finish_paused(
                 env=env,
@@ -1763,7 +1809,9 @@ class _LegacyDispatch:
         abort_reason = self.watcher.reason or (
             self.abort_reasons[0] if self.abort_reasons else None
         )
-        if result.aborted:
+        if self.control == "stopped":
+            ledger_outcome = "cancelled"
+        elif result.aborted:
             ledger_outcome = "killed" if result.killed else "cancelled"
             if channel_fields is None:
                 channel_fields = {}
