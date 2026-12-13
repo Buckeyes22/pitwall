@@ -733,10 +733,15 @@ class OrchestratorTools:
             raise ToolError("ask_support must be a boolean")
         if not raw:
             raise ToolError("managed dispatches require ask_support=true")
-        harness = self._harness_for_request(args)
-        try:
-            from .capability_inventory import mcp_channel_registered
+        from .capability_inventory import CHANNEL_HARNESSES, mcp_channel_registered
 
+        harness = self._harness_for_request(args)
+        if harness not in CHANNEL_HARNESSES:
+            raise ToolError(
+                f"child harness {harness!r} does not support managed interactive dispatch; "
+                "use a direct shim with file-backed pause/resume instead"
+            )
+        try:
             home = Path(self.env.get("HOME", "~")).expanduser()
             registered = mcp_channel_registered(harness, self.env, home)
         except (
