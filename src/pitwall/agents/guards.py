@@ -648,7 +648,7 @@ def _matches_guard_commit(repo: Path, tip: str, state: Mapping[str, Any]) -> boo
 
 
 def approved_guard_tip(
-    store: EvidenceStore, queue_id: str, config: GateConfig, entry: EvidenceEntry
+    store: EvidenceStore, queue_id: str, config: GateConfig, entry: EvidenceEntry, repo: Path
 ) -> bool:
     """Guard commits gate their own integration tip, without an executor delivery."""
     key = entry.task_id
@@ -671,9 +671,7 @@ def approved_guard_tip(
             and _guard_step_done(state, "gates")
             and state.get("commitSha") == state.get("tipSha") == entry.sha
             and state.get("gateGreen") is True
-            and _matches_guard_commit(
-                store.directory.parent.parent / "integration" / queue_id, entry.sha, state
-            )
+            and _matches_guard_commit(repo, entry.sha, state)
         ):
             return True
     return False

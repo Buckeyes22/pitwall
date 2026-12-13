@@ -229,6 +229,7 @@ def _green_tip_evidence(
     sha: str,
     config: GateConfig,
     queue_id: str,
+    repo: Path,
 ) -> bool:
     """Only the operation which actually merged this tip can supply its proof."""
     from .merge import MergeStateError, _read_state, _validate_identifier
@@ -241,7 +242,7 @@ def _green_tip_evidence(
         if entry.dispatch_id == f"guard:{entry.task_id}":
             from .guards import approved_guard_tip
 
-            return approved_guard_tip(store, queue_id, config, entry)
+            return approved_guard_tip(store, queue_id, config, entry, repo)
         state = _read_state(store.directory / f"merge-state-{entry.task_id}.json")
     except ValueError, MergeStateError:
         return False
@@ -563,7 +564,7 @@ def _land_locked(
         ):
             pre_land_tip = saved["before"]
             recovering = True
-    if not _green_tip_evidence(store, pre_land_tip, config, queue_id):
+    if not _green_tip_evidence(store, pre_land_tip, config, queue_id, repo):
         return LandOutcome(
             "refused",
             base_tip,
