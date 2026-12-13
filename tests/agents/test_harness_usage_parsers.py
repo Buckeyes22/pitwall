@@ -251,12 +251,18 @@ def test_dispatch_renders_captured_json_as_plain_answer(
         if harness == "opencode":
             args.insert(0, "provider/model")
         completed = sandbox.run(harness, args, env=sandbox.environment(FAKE_STDOUT=raw.decode()))
-        assert completed.returncode == 0, completed.stderr
+        failed = name in ("qwen.json", "agy-error.json")
+        expected_exit = 77 if failed else 0
+        assert completed.returncode == expected_exit, completed.stderr
         (run,) = sandbox.run_directories()
+        outcome = json.loads((run / "outcome.json").read_bytes())
+        assert outcome["childExit"] == 0
+        assert outcome["response"] == ("provider-error" if failed else "valid")
+        assert (outcome["answerDigest"] is None) == failed
         assert (run / "stdout.log").read_bytes() == answer
         assert (run / "harness-output.jsonl").read_bytes() == raw
         assert raw not in completed.stdout
-        assert completed.stdout == answer + b"\nSHIM-DONE exit=0\n"
+        assert completed.stdout == answer + f"\nSHIM-DONE exit={expected_exit}\n".encode()
         result = json.loads((run / "result.json").read_bytes())
         assert result["usage"] is not None and result["usage"]["complete"]
         assert sandbox.ledger_records()[-1]["usage"] == result["usage"]
