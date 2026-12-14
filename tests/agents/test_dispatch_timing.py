@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import json
 import subprocess
 import sys
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from pitwall.agents import dispatch, rests, run_store, timing
+import pitwall.agents.endpoints as endpoint_slots
+from pitwall.agents import dispatch, profiles_resolve, rests, run_store, timing
 from pitwall.agents.failure import Failure
 from pitwall.agents.mailbox import Mailbox
-from pitwall.agents.process import ProcessResult
+from pitwall.agents.process import ProcessResult, run_process
 from tests.agents.shim_test_support import PITWALL, ShimSandbox
+from tests.agents.test_failure import F1_CODEX
 from tests.agents.test_runs_resume import _FAKE_HARNESS as RESUME_FAKE_HARNESS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -537,6 +541,12 @@ def test_pause_then_resume_merges_timing_record(monkeypatch: pytest.MonkeyPatch)
         monkeypatch.setattr(dispatch, "_wall_now", lambda: t1)
         monkeypatch.setattr(timing, "process_age_ms", lambda: 12)
 
+        def run_without_wall(argv: Any, **kwargs: Any) -> ProcessResult:
+            # Pin harness wall so otherMs is the unphased fake-clock remainder.
+            return replace(run_process(argv, **kwargs), wall_ms=0)
+
+        monkeypatch.setattr(dispatch, "run_process", run_without_wall)
+
         env_pause = sandbox.environment(
             PITWALL_AGENTS_DISPATCH_ID=dispatch_id,
             PITWALL_AGENTS_ASK_SUPPORT="1",
@@ -617,7 +627,13 @@ def test_pause_then_resume_merges_timing_record(monkeypatch: pytest.MonkeyPatch)
         assert merged["phasesMs"]["verification"] is None
         assert "verification" in merged["unmeasured"]
         assert "channelWait" not in merged["unmeasured"]
-        assert merged["endToEndMs"] == first_record["endToEndMs"] + 150
+        # Pause gap is part of dispatch entry to terminal persistence (R16).
+        pause_gap_ms = 2500
+        assert merged["endToEndMs"] == first_record["endToEndMs"] + pause_gap_ms + 150
+        in_process = _in_process_phase_sum(merged)
+        assert merged["endToEndMs"] >= in_process
+        assert merged["otherMs"] == merged["endToEndMs"] - in_process
+        assert merged["otherMs"] == first_record["endToEndMs"] + 150
         assert merged["phasesMs"]["harnessRuntime"] >= first_record["phasesMs"]["harnessRuntime"]
         assert merged["attempt"] == 2
         assert merged["workflowId"] == "wf-resume"
@@ -809,5 +825,249 @@ def test_group_context_and_correlation_populate_timing_record() -> None:
         assert record["taskId"] == "task-abc"
         assert record["queueTaskId"] == "T-007"
         assert record["parentDispatchId"] == parent_id
+    finally:
+        sandbox.cleanup()
+
+
+def _git_repository(sandbox: ShimSandbox) -> Path:
+    """The isolated git repo helper from test_dispatch_rests.
+
+    Loaded by module name so mypy does not follow that module. A static import
+    pulls tests that are not strict-clean into this file's typecheck.
+    """
+    module = importlib.import_module("tests.agents.test_dispatch_rests")
+    repository = module.git_repository(sandbox)
+    assert isinstance(repository, Path)
+    return repository
+
+
+def _capture_profile_dispatch(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
+    stdout_capture = _CaptureStdout()
+    stderr_capture = io.StringIO()
+    with (
+        contextlib.redirect_stdout(stdout_capture),
+        contextlib.redirect_stderr(stderr_capture),
+    ):
+        code = profiles_resolve.dispatch_profile(argv, environ=env)
+    return code, stderr_capture.getvalue()
+
+
+def _controllable_phase_clock(monkeypatch: pytest.MonkeyPatch, state: dict[str, int]) -> None:
+    """Phase clocks created during dispatch read one controllable monotonic clock."""
+
+    def fake_ns() -> int:
+        return state["ns"]
+
+    # Bind the base before the patch so Wrapped stays a real PhaseClock subclass
+    # that mypy can see. Subclassing the name `real` is not a statically known base.
+    real_cls: type[timing.PhaseClock] = timing.PhaseClock
+
+    class Wrapped(timing.PhaseClock):
+        def __init__(self, clock: Any = None) -> None:
+            super().__init__(clock=fake_ns if clock is None else clock)
+
+    assert Wrapped.__bases__ == (real_cls,)
+    monkeypatch.setattr(timing, "PhaseClock", Wrapped)
+
+
+def test_pre_dispatch_route_work_is_resolution_not_cli_startup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sandbox = ShimSandbox()
+    try:
+        sandbox.install_harness("qwen")
+        sandbox.write_routes(
+            {
+                "schemaVersion": 1,
+                "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+                "endpoints": {
+                    "local-ep": {
+                        "baseUrl": "http://127.0.0.1:8000/v1",
+                        "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                    },
+                },
+                "models": {
+                    "local-b": {
+                        "model": "qwen3-coder",
+                        "harness": "qwen",
+                        "endpoint": "local-ep",
+                    },
+                },
+            }
+        )
+        state = {"ns": 5_000_000_000}
+        _controllable_phase_clock(monkeypatch, state)
+        ages = {"n": 0}
+
+        def fake_age() -> int:
+            ages["n"] += 1
+            return 40 if ages["n"] == 1 else 9_000
+
+        monkeypatch.setattr(timing, "process_age_ms", fake_age)
+        orig_resolve = profiles_resolve.resolve_profile
+
+        def slow_resolve(*args: Any, **kwargs: Any) -> Any:
+            state["ns"] += 300 * 1_000_000
+            return orig_resolve(*args, **kwargs)
+
+        def slow_heal(*args: Any, **kwargs: Any) -> tuple[Any, bool]:
+            state["ns"] += 120 * 1_000_000
+            return args[2], False
+
+        @contextlib.contextmanager
+        def slow_slot(*args: Any, **kwargs: Any) -> Any:
+            state["ns"] += 250 * 1_000_000
+            yield
+
+        def run_without_wall(argv: Any, **kwargs: Any) -> ProcessResult:
+            # Real harness wall must not outrun the fake clock's endToEndMs.
+            return replace(run_process(argv, **kwargs), wall_ms=0)
+
+        monkeypatch.setattr(dispatch, "run_process", run_without_wall)
+        monkeypatch.setattr(profiles_resolve, "resolve_profile", slow_resolve)
+        monkeypatch.setattr(profiles_resolve, "_needs_self_heal", lambda entry, now=None: True)
+        monkeypatch.setattr(profiles_resolve, "_self_heal", slow_heal)
+        monkeypatch.setattr(
+            profiles_resolve,
+            "_model_studio_preflight",
+            lambda resolved, env: ("slot-ep", {"concurrency": 2}),
+        )
+        monkeypatch.setattr(endpoint_slots, "acquire_slot", slow_slot)
+
+        code, stderr = _capture_profile_dispatch(
+            ["local-b", str(sandbox.prompt("resolution clock\n"))],
+            sandbox.environment(ROUTE_LOCAL_KEY="sk-local"),
+        )
+        assert code == 0, stderr
+        (run_dir,) = sandbox.run_directories()
+        record, reason = timing.read_timing(run_dir)
+        assert reason is None and record is not None
+        phases = record["phasesMs"]
+        # Self-heal (120) + route resolve (300) + slot wait (250) are resolution,
+        # and cliStartup stays the stamp from dispatch entry.
+        assert phases["cliStartup"] == 40
+        assert phases["resolution"] >= 670
+        assert record["endToEndMs"] >= phases["resolution"]
+        assert record["endToEndMs"] >= _in_process_phase_sum(record)
+    finally:
+        sandbox.cleanup()
+
+
+def test_group_failover_clock_and_resources_cover_only_the_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sandbox = ShimSandbox()
+    try:
+        sandbox.install_harness("qwen")
+        sandbox.write_routes(
+            {
+                "schemaVersion": 1,
+                "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+                "endpoints": {
+                    "ea": {"baseUrl": "http://gpu-1:8000/v1", "apiKeyEnv": "ROUTE_A_KEY"},
+                    "eb": {"baseUrl": "http://gpu-2:8000/v1", "apiKeyEnv": "ROUTE_B_KEY"},
+                },
+                "models": {
+                    "a": {
+                        "model": "meta-models/Muse-Glimmer-30B",
+                        "endpoint": "ea",
+                        "env": {"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"},
+                    },
+                    "b": {
+                        "model": "meta-models/Muse-Glimmer-30B",
+                        "endpoint": "eb",
+                    },
+                },
+                "groups": {"cheap-read": {"members": ["a", "b"]}},
+            }
+        )
+        repo = _git_repository(sandbox)
+        base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        monkeypatch.chdir(repo)
+        ages = {"n": 0}
+
+        def fake_age() -> int:
+            ages["n"] += 1
+            return 80 if ages["n"] == 1 else 8_000
+
+        cell = {
+            "cpuUserMs": 10,
+            "cpuSystemMs": 1,
+            "childCpuUserMs": 0,
+            "childCpuSystemMs": 0,
+            "peakRssKiB": 100,
+            "childPeakRssKiB": 50,
+        }
+
+        def fake_snapshot() -> dict[str, int]:
+            return dict(cell)
+
+        calls = {"n": 0}
+
+        def bump_rusage(argv: Any, **kwargs: Any) -> ProcessResult:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                cell.update(
+                    cpuUserMs=400,
+                    cpuSystemMs=40,
+                    childCpuUserMs=200,
+                    childCpuSystemMs=20,
+                    peakRssKiB=1_000,
+                    childPeakRssKiB=800,
+                )
+            else:
+                cell.update(
+                    cpuUserMs=450,
+                    cpuSystemMs=55,
+                    childCpuUserMs=260,
+                    childCpuSystemMs=30,
+                    peakRssKiB=1_000,
+                    childPeakRssKiB=900,
+                )
+            return run_process(argv, **kwargs)
+
+        monkeypatch.setattr(timing, "process_age_ms", fake_age)
+        monkeypatch.setattr(timing, "resource_snapshot", fake_snapshot)
+        monkeypatch.setattr(dispatch, "run_process", bump_rusage)
+
+        env = sandbox.environment(
+            ROUTE_A_KEY="sk-a",
+            ROUTE_B_KEY="sk-b",
+            PITWALL_AGENTS_REPLAY_BASE=base,
+        )
+        code, stderr = _capture_profile_dispatch(
+            [
+                "cheap-read",
+                str(sandbox.prompt("group clock\n")),
+                "--routing-task-mode=read",
+                "--routing-workspace=isolated",
+                f"--routing-base={base}",
+            ],
+            env,
+        )
+        assert code == 0, stderr
+        runs = sandbox.run_directories()
+        assert len(runs) == 2, runs
+        records = []
+        for run in runs:
+            record, reason = timing.read_timing(run)
+            assert reason is None and record is not None
+            records.append(record)
+        records.sort(key=lambda item: int(item["attempt"]))
+        first, second = records
+        # The entry stamp is shared. The earlier member's runtime is not
+        # recomputed into the next member's cliStartup.
+        assert first["phasesMs"]["cliStartup"] == 80
+        assert second["phasesMs"]["cliStartup"] == 80
+        assert second["endToEndMs"] < first["endToEndMs"] + second["phasesMs"]["cliStartup"]
+        # Rusage is the delta for that attempt, not the process cumulative.
+        assert second["resources"]["cpuUserMs"] == 50
+        assert second["resources"]["cpuSystemMs"] == 15
+        assert second["resources"]["childCpuUserMs"] == 60
+        assert second["resources"]["childCpuSystemMs"] == 10
+        assert second["resources"]["peakRssKiB"] == 0
+        assert second["resources"]["childPeakRssKiB"] == 100
+        assert first["resources"]["cpuUserMs"] == 390
+        assert first["resources"]["childCpuUserMs"] == 200
     finally:
         sandbox.cleanup()

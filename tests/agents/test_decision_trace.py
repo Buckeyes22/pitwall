@@ -26,12 +26,14 @@ from pitwall.agents import (
 )
 from pitwall.agents.errors import EX_CONFIG
 from pitwall.agents.failure import Failure
+from pitwall.agents.mailbox import Mailbox
 from pitwall.agents.paths import state_root
 from pitwall.agents.queue_store import QueueStore
 from pitwall.agents.registry import load_registry
 from pitwall.agents.result import validate_result
 from tests.agents.shim_test_support import PITWALL, ShimSandbox
 from tests.agents.test_dispatch_rests import git_repository
+from tests.agents.test_runs_resume import _FAKE_HARNESS as RESUME_FAKE_HARNESS
 
 SECRET_URL = "https://private-vllm.corp.internal:8443/v1"
 SECRET_KEY = "sk-top-secret-r19b-value"
@@ -550,6 +552,128 @@ def test_group_policy_refusal_skip_and_board_strips_cost_fields(sandbox: ShimSan
     rd = payload["tasks"][0]["routingDecision"]
     assert rd["skipped"][0]["policyRefusal"]["code"] == "policy.locality"
     assert "spendUsd" not in rd["policy"]["remaining"]
+
+
+def _decision_or_fail(run_dir: Path) -> dict[str, Any]:
+    doc, reason = dispatch.read_decision(run_dir)
+    assert reason is None and doc is not None
+    return doc
+
+
+def test_direct_shim_decision_records_the_harness_and_model_used(sandbox: ShimSandbox) -> None:
+    sandbox.install_harness("codex")
+    prompt = sandbox.prompt("direct shim decision\n")
+    completed = sandbox.run(
+        "codex",
+        [str(prompt), "-m", "custom-model-not-in-profiles"],
+        env=sandbox.environment(),
+    )
+    assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+    (run_dir,) = sandbox.run_directories()
+    trace = _decision_or_fail(run_dir)["trace"]
+    assert trace["chosen"] == {
+        "route": None,
+        "harness": "codex",
+        "model": "custom-model-not-in-profiles",
+    }
+    assert trace["abstained"] is None
+
+    default_run = sandbox.run("codex", [str(prompt)], env=sandbox.environment())
+    assert default_run.returncode == 0, default_run.stderr.decode(errors="replace")
+    default_dir = max(sandbox.run_directories(), key=lambda path: path.stat().st_mtime_ns)
+    default_trace = _decision_or_fail(default_dir)["trace"]
+    assert default_trace["chosen"] == {
+        "route": None,
+        "harness": "codex",
+        "model": "codex-default",
+    }
+    assert default_trace["abstained"] is None
+
+
+def test_resumed_route_refusal_trace_uses_reservation_route_and_refusal_code(
+    sandbox: ShimSandbox,
+) -> None:
+    target = sandbox.bin / "qwen"
+    target.write_text(
+        RESUME_FAKE_HARNESS.format(runtime=str(Path(__file__).resolve().parents[2] / "src")),
+        encoding="utf-8",
+    )
+    target.chmod(0o755)
+    prompt = sandbox.prompt("resume decision locality\n")
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "ep": {"baseUrl": "http://127.0.0.1:8000/v1", "apiKeyEnv": "ROUTE_API_KEY"},
+            },
+            "models": {
+                "mutable-route": {"model": "qwen3-coder", "harness": "qwen", "endpoint": "ep"},
+            },
+        }
+    )
+    policy_path = sandbox.root / "local-only.json"
+    policy_path.write_text(
+        json.dumps({"schemaVersion": 1, "locality": "local-only", "routes": ["mutable-route"]}),
+        encoding="utf-8",
+    )
+    dispatch_id = str(uuid.uuid4())
+    env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=dispatch_id,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        ROUTE_API_KEY="sk-test",
+        FAKE_RESUME_MODE="ask",
+    )
+    paused = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "route",
+            "mutable-route",
+            str(prompt),
+            "--routing-policy",
+            str(policy_path),
+        ],
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert paused.returncode == 75, paused.stderr.decode(errors="replace")
+    run_dir = sandbox.state / "pitwall" / "agents" / "runs" / dispatch_id
+    Mailbox(run_dir, dispatch_id).write_answer("0001", choice="a", answered_by="operator")
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "ep": {"baseUrl": "https://api.example.com/v1", "apiKeyEnv": "ROUTE_API_KEY"},
+            },
+            "models": {
+                "mutable-route": {"model": "qwen3-coder", "harness": "qwen", "endpoint": "ep"},
+            },
+        }
+    )
+    refused = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", dispatch_id],
+        capture_output=True,
+        env={**env, "FAKE_RESUME_MODE": "done"},
+        check=False,
+    )
+    assert refused.returncode == 78, refused.stderr.decode(errors="replace")
+    stderr_text = refused.stderr.decode(errors="replace")
+    marker = "policy refused ("
+    start = stderr_text.rfind(marker)
+    assert start != -1, stderr_text
+    stderr_code = stderr_text[start + len(marker) :].split(")", 1)[0]
+    result = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
+    evidence = str(result["failure"]["evidence"])
+    assert evidence.startswith(f"{stderr_code}:")
+    trace = _decision_or_fail(run_dir)["trace"]
+    assert trace["requested"] == "mutable-route"
+    assert trace["chosen"] is None
+    assert trace["abstained"]["code"] == stderr_code
+    assert stderr_code == "policy.locality"
 
 
 def test_redaction_of_account_named_routes_in_decision_candidates_scope_state_and_rests(

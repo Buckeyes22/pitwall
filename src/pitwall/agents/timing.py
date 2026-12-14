@@ -79,6 +79,9 @@ class PhaseClock:
         self.entry_ns: int = self._clock()
         self._active: dict[str, int] = {}
         self._totals_ns: dict[str, int] = {}
+        # Set for one in-process attempt. Unset clocks keep cumulative rusage
+        # (direct dispatch and a later process resuming the same run).
+        self.resource_baseline: dict[str, int | None] | None = None
 
     def _require_phase(self, phase: str) -> None:
         if phase not in _PHASE_SET:
@@ -122,6 +125,29 @@ class PhaseClock:
 
     def elapsed_ms(self) -> int:
         return max(0, self._clock() - self.entry_ns) // 1_000_000
+
+    def end_if_active(self, phase: str) -> None:
+        if phase in self._active:
+            self.end(phase)
+
+    def mark_resources(self) -> None:
+        self.resource_baseline = resource_snapshot()
+
+    def attempt_resources(self) -> dict[str, int | None]:
+        current = resource_snapshot()
+        baseline = self.resource_baseline
+        if baseline is None:
+            return current
+        return _resource_delta(current, baseline)
+
+    def spawn_attempt(self) -> PhaseClock:
+        """A later in-process attempt: own entry, copied cliStartup, fresh rusage baseline."""
+        later = PhaseClock(clock=self._clock)
+        startup = self.ms("cliStartup")
+        if startup is not None:
+            later.add("cliStartup", startup)
+        later.mark_resources()
+        return later
 
 
 def process_age_ms(
@@ -197,6 +223,48 @@ def resource_snapshot() -> dict[str, int | None]:
         "peakRssKiB": _maxrss_kib(self_usage.ru_maxrss, sys.platform),
         "childPeakRssKiB": _maxrss_kib(child_usage.ru_maxrss, sys.platform),
     }
+
+
+_RESOURCE_DELTA_FIELDS = (
+    "cpuUserMs",
+    "cpuSystemMs",
+    "childCpuUserMs",
+    "childCpuSystemMs",
+    "peakRssKiB",
+    "childPeakRssKiB",
+)
+
+
+def _resource_delta(
+    current: Mapping[str, int | None], baseline: Mapping[str, int | None]
+) -> dict[str, int | None]:
+    """Per-attempt rusage. CPU fields are intervals; RSS fields are high-water deltas."""
+    delta: dict[str, int | None] = {}
+    for field in _RESOURCE_DELTA_FIELDS:
+        cur = current.get(field)
+        base = baseline.get(field)
+        if type(cur) is int and type(base) is int:
+            delta[field] = max(0, cur - base)
+        else:
+            delta[field] = cur if type(cur) is int or cur is None else None
+    return delta
+
+
+def adopt_entry_clock(clock: PhaseClock | None) -> PhaseClock:
+    """Use the CLI entry clock, or stamp a new one with interpreter age.
+
+    cliStartup stays the age at first dispatch entry. Resolution, slot wait,
+    and self-heal are measured afterwards and must not recompute process age.
+    """
+    if clock is None:
+        clock = PhaseClock()
+    if clock.ms("cliStartup") is None:
+        startup_ms = process_age_ms()
+        if startup_ms is not None:
+            clock.add("cliStartup", startup_ms)
+    if clock.resource_baseline is None:
+        clock.mark_resources()
+    return clock
 
 
 def artifact_sizes(run_dir: Path) -> tuple[int, dict[str, int]]:
@@ -691,6 +759,35 @@ def scan_timing(
         return
 
 
+def _task_attempt_key(record: Mapping[str, Any]) -> tuple[Any, ...]:
+    workflow_id = record.get("workflowId")
+    task_id = record.get("taskId")
+    queue_task_id = record.get("queueTaskId")
+    group = record.get("group")
+    if any(isinstance(value, str) for value in (workflow_id, task_id, queue_task_id, group)):
+        return ("task", workflow_id, task_id, queue_task_id, group)
+    return ("dispatch", record.get("dispatchId"))
+
+
+def _retried_attempts(records: Sequence[Mapping[str, Any]]) -> int:
+    """How many measured attempts were followed by a later attempt of the same task.
+
+    A run whose status is the word "retried" is counted in ``counts`` instead.
+    Unfinished attempts have no attempt number and are not included.
+    """
+    grouped: dict[tuple[Any, ...], list[int]] = {}
+    for record in records:
+        attempt = record.get("attempt")
+        if type(attempt) is not int:
+            continue
+        grouped.setdefault(_task_attempt_key(record), []).append(attempt)
+    retried = 0
+    for attempts in grouped.values():
+        latest = max(attempts)
+        retried += sum(1 for attempt in attempts if attempt < latest)
+    return retried
+
+
 def aggregate(
     records: Sequence[Mapping[str, Any]],
     *,
@@ -769,6 +866,7 @@ def aggregate(
         "workerMs": worker_ms,
         "timeToAcceptanceMs": time_to_acceptance_ms,
         "counts": counts,
+        "retried": _retried_attempts(records),
         "phasesMs": phases_ms,
         "phasesUnmeasured": phases_unmeasured,
     }

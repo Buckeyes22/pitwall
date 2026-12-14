@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from pitwall.providers.model_studio import catalog as model_studio
 
-from . import endpoints, policy, replay, rests
+from . import endpoints, policy, replay, rests, timing
 from .broker import (
     PITWALL_TOKEN_ENV,
     PitwallError,
@@ -659,9 +659,15 @@ def _model_studio_preflight(
     return name, endpoint
 
 
-def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = None) -> int:
+def dispatch_profile(
+    argv: list[str],
+    *,
+    environ: Mapping[str, str] | None = None,
+    clock: timing.PhaseClock | None = None,
+) -> int:
     """Resolve a route spec and hand off to the harness dispatch path. Returns the exit code."""
     env = dict(os.environ if environ is None else environ)
+    entry_clock = timing.adopt_entry_clock(clock)
     model_studio_target: tuple[str, Mapping[str, Any]] | None = None
     try:
         if len(argv) < 2:
@@ -681,17 +687,21 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
                 home=home,
                 prompt_source=prompt_source,
                 caller_args=caller,
+                clock=entry_clock,
             )
-        entry = config["models"].get(name)
+        # Self-heal, route resolution, and the slot wait in _dispatch_resolved
+        # are resolution. cliStartup stays the stamp adopt_entry_clock already took.
+        entry_clock.begin("resolution")
+        model_entry = config["models"].get(name)
         revived = False
-        if isinstance(entry, Mapping) and _needs_self_heal(entry):
+        if isinstance(model_entry, Mapping) and _needs_self_heal(model_entry):
             try:
                 policy_ctx = _resolve_policy_context(env, caller)
             except policy.PolicyError as exc:
                 raise ProfileConfigError(f"policy refused (policy.scope_error): {exc}") from exc
             config, revived = _self_heal(
                 name,
-                entry,
+                model_entry,
                 config,
                 registry,
                 env,
@@ -717,10 +727,12 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
             resolved = replace(resolved, revived=True)
         model_studio_target = _model_studio_preflight(resolved, env)
     except UsageError as exc:
+        entry_clock.end_if_active("resolution")
         print(str(exc), file=sys.stderr)
         _emit_sentinel(64, leading_newline=False)
         return 64
     except (PitwallError, ProfileConfigError, ProfilesError, RegistryError) as exc:
+        entry_clock.end_if_active("resolution")
         print(
             f"route-shim: {exc}" if not str(exc).startswith("route-shim:") else str(exc),
             file=sys.stderr,
@@ -736,7 +748,13 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         print(notice, file=sys.stderr)
     child_env = dict(env)
     child_env.update(resolved.env_updates)
-    return _dispatch_resolved(resolved, model_studio_target, env, child_env)
+    return _dispatch_resolved(resolved, model_studio_target, env, child_env, clock=entry_clock)
+
+
+def _close_resolution(clock: timing.PhaseClock | None) -> None:
+    """End resolution before dispatch_legacy begins that phase on the same clock."""
+    if clock is not None:
+        clock.end_if_active("resolution")
 
 
 def _dispatch_resolved(
@@ -744,15 +762,23 @@ def _dispatch_resolved(
     model_studio_target: tuple[str, Mapping[str, Any]] | None,
     env: Mapping[str, str],
     child_env: dict[str, str],
+    *,
+    clock: timing.PhaseClock | None = None,
 ) -> int:
     """Hand one resolved route to its harness and return the attempt's exit code.
 
     The caller has already printed the header and built the child environment,
     so this is the single-route and group-member share of ``dispatch_profile``.
+    Slot wait stays inside the caller's open resolution phase.
     """
     if model_studio_target is None:
+        _close_resolution(clock)
         return dispatch_legacy(
-            resolved.harness, list(resolved.argv), environ=child_env, route=resolved
+            resolved.harness,
+            list(resolved.argv),
+            environ=child_env,
+            route=resolved,
+            clock=clock,
         )
     endpoint_name, ms_endpoint = model_studio_target
     child_env.setdefault("PITWALL_AGENTS_DISPATCH_ID", str(uuid.uuid4()))
@@ -763,10 +789,16 @@ def _dispatch_resolved(
         wait_seconds = 1140.0
     try:
         with endpoints.acquire_slot(env, endpoint_name, capacity, wait_seconds=wait_seconds):
+            _close_resolution(clock)
             code = dispatch_legacy(
-                resolved.harness, list(resolved.argv), environ=child_env, route=resolved
+                resolved.harness,
+                list(resolved.argv),
+                environ=child_env,
+                route=resolved,
+                clock=clock,
             )
     except endpoints.EndpointBusy as exc:
+        _close_resolution(clock)
         print(f"route-shim: {exc}", file=sys.stderr)
         _emit_sentinel(endpoints.EX_TEMPFAIL, leading_newline=False)
         return endpoints.EX_TEMPFAIL
@@ -832,6 +864,7 @@ def _dispatch_group(
     home: Path,
     prompt_source: str,
     caller_args: tuple[str, ...] | list[str],
+    clock: timing.PhaseClock | None = None,
 ) -> int:
     """Run a route group: the first member that can take the task, in listed order.
 
@@ -839,6 +872,7 @@ def _dispatch_group(
     attempt hands over only when its failure is failoverSafe: a second model must
     not start from a half-edited worktree it did not write.
     """
+    active = clock if clock is not None else timing.adopt_entry_clock(None)
     cli_policy_file = _extract_policy_flag(caller_args)
     cli_policy_doc: policy.Policy | None = None
     if cli_policy_file is not None:
@@ -905,6 +939,7 @@ def _dispatch_group(
         return 1
 
     def finish(code: int, reason: str) -> int:
+        active.end_if_active("resolution")
         with contextlib.suppress(Exception):
             group_doc: dict[str, Any] = {
                 "schemaVersion": 1,
@@ -982,7 +1017,16 @@ def _dispatch_group(
     attempts: list[dict[str, Any]] = []
     policy_refusals: list[tuple[str, str]] = []
     code = rests.REST_EXIT
+    active.begin("resolution")
+    clock_used = False
     for position, member in enumerate(members, 1):
+        if clock_used:
+            # The previous member already wrote its timing record. This attempt
+            # gets a new entry and a rusage baseline taken after that member.
+            active.end_if_active("resolution")
+            active = active.spawn_attempt()
+            active.begin("resolution")
+            clock_used = False
         try:
             resolved = resolve_profile(
                 member,
@@ -1120,7 +1164,8 @@ def _dispatch_group(
         )
         run = state_root(child_env) / "runs" / dispatch_id
         try:
-            code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
+            code = _dispatch_resolved(resolved, model_studio_target, env, child_env, clock=active)
+            clock_used = True
         except KeyboardInterrupt:
             summary.attempt(run, member, position, 130, None)
             group_members.append(

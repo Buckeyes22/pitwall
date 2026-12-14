@@ -428,9 +428,10 @@ def test_frozen_snapshot_parity_with_dispatch_group(
             parent_env: Any,
             child_env: dict[str, str],
             *,
+            clock: Any = None,
             sink: list[dict[str, Any]] = selected,
         ) -> int:
-            del model_studio_target, parent_env, child_env
+            del model_studio_target, parent_env, child_env, clock
             sink.append(
                 {
                     "route": resolved.name,

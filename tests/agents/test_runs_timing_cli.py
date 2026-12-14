@@ -27,6 +27,7 @@ def _write_run(
     end_to_end_ms: int = 2500,
     phases: dict[str, int] | None = None,
     status: str = "succeeded",
+    attempt: int = 1,
 ) -> dict[str, Any]:
     run_dir = state_root / "runs" / dispatch_id
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -45,7 +46,7 @@ def _write_run(
             "workflowId": workflow_id,
             "taskId": task_id,
             "group": group,
-            "attempt": 1,
+            "attempt": attempt,
             "queueTaskId": queue_task_id,
             "parentDispatchId": None,
         },
@@ -228,6 +229,52 @@ def test_runs_timing_group_and_queue_task_aggregates(
     assert qt_payload["attempts"] == 1
     assert qt_payload["elapsedMs"] == 3_000
     assert qt_payload["timeToAcceptanceMs"] == 4_500
+
+
+def test_runs_timing_reports_retried_in_text_and_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PITWALL_AGENTS_STATE_HOME", str(tmp_path))
+    t0 = datetime(2026, 12, 13, 13, 0, 0, tzinfo=UTC)
+    failed_id = str(uuid.uuid4())
+    succeeded_id = str(uuid.uuid4())
+    _write_run(
+        tmp_path,
+        failed_id,
+        workflow_id="wf-r",
+        task_id="task-r",
+        started=t0,
+        finished=t0 + timedelta(seconds=2),
+        end_to_end_ms=2_000,
+        phases={"harnessRuntime": 1_500},
+        status="failed",
+        attempt=1,
+    )
+    _write_run(
+        tmp_path,
+        succeeded_id,
+        workflow_id="wf-r",
+        task_id="task-r",
+        started=t0 + timedelta(seconds=3),
+        finished=t0 + timedelta(seconds=5),
+        end_to_end_ms=2_000,
+        phases={"harnessRuntime": 1_500},
+        status="succeeded",
+        attempt=2,
+    )
+
+    rc = cli.main(["runs", "timing", "--workflow", "wf-r"])
+    assert rc == 0
+    text = capsys.readouterr().out
+    assert "counts: failed=1 succeeded=1" in text
+    assert "retried: 1" in text
+
+    rc_json = cli.main(["runs", "timing", "--workflow", "wf-r", "--json"])
+    assert rc_json == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["counts"] == {"failed": 1, "succeeded": 1}
+    assert payload["retried"] == 1
+    assert payload["unfinished"] == []
 
 
 def test_runs_timing_missing_dispatch_exits_one(

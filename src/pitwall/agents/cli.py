@@ -253,6 +253,7 @@ def _format_aggregate_timing(
             f"(measured: {summary['measured']}, unfinished: {len(unfinished)})"
         ),
         f"counts: {counts_text}",
+        f"retried: {summary['retried']}",
         f"unfinished: {unfinished_text}",
         f"elapsedMs: {_format_timing_ms(summary['elapsedMs'])}",
         f"workerMs: {_format_timing_ms(summary['workerMs'])}",
@@ -3192,7 +3193,7 @@ def main(argv: list[str] | None = None) -> int:
         from .dispatch import dispatch_legacy
 
         if args.harness == "route":
-            return dispatch_profile(args.harness_args)
+            return dispatch_profile(args.harness_args, clock=entry_clock)
         return dispatch_legacy(args.harness, args.harness_args, clock=entry_clock)
     if args.command == "doctor":
         return _doctor(
