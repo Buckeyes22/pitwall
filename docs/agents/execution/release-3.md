@@ -1,0 +1,73 @@
+# Release 3 register · Evaluation
+
+[Contract](README.md) · [Frozen scope R20–R22](scope.md#release-3--evaluation) · [Release 2 register](release-2.md) · [Decisions](decisions.md) · [Deferred](deferred.md) · [Evidence](evidence.md)
+
+This is the only live status for Release 3. Release 1 and Release 2 rows stay immutable. Evidence entries for this release use IDs `E20`–`E22` in [evidence.md](evidence.md).
+
+## Handoff
+
+| Field | Value |
+|---|---|
+| Release | 3 · R20–R22 |
+| Branch | `feat/routing-release-3` |
+| Integration worktree | the integrator's Release 3 worktree (local path kept private) |
+| Base | public main `5fdb7130b8e9392b6ae3d6c939795d9df92bc2eb` plus the carried Release 2 closeout record |
+| Candidate | none yet |
+| Public target | `Buckeyes22/pitwall` `main` |
+| PR / CI | none yet |
+| Owner | integrator |
+| Next action | R20 library lane (R20-A), then the R20 command and documentation lane (R20-B). |
+
+## Packages
+
+| ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
+|---|---|---|---|---|---|---|
+| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | Ready | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | none |
+| [R21](scope.md#r21) | R18, R20 | Waiting | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | R20 |
+| [R22](scope.md#r22) | R19, R21 | Waiting | integrator | `src/pitwall/agents/recommend.py` (new), decision trace field, explain flag, workflow task key `taskClass`, docs, tests | E22 | R21 |
+
+## Evaluation protocol v1 (frozen 2026-12-14)
+
+Recorded before any comparative result exists. Changes after the first comparison run require a decision row and a new protocol version; results under v1 stay reported under v1.
+
+| Element | Frozen value |
+|---|---|
+| Baseline | The configured ordered group: deterministic member order with the existing failover on a failed attempt. |
+| Comparators | (a) One fixed eligible route: the group's first member that passes hard eligibility, with no failover. (b) The R22 recommendation applied as a hypothetical order. The policy actually used and any hypothetical alternative are reported separately. |
+| Primary measure | Cost per independently accepted task, in the fixture's known incremental charge units. Every attempt, including failed attempts and review cost, is in the numerator. No accepted task means the measure is unavailable. |
+| Secondary measures | First-attempt acceptance; false acceptance; median and p95 time to acceptance with timeouts and noncompletion; rework (fix rounds, reversals, reopened work). |
+| Task classes | `code-repair`, `review-planted-defect`, `extraction`, `constrained-edit`, `tool-use`, `ambiguous`, `multi-step`, `impossible` (correct abstention is acceptance). |
+| Workloads | Fixture suite v1: 12 cases per class (96 cases), each with frozen prompt, repository base, tool permissions, expected outcome, rubric and one recorded response per candidate route (three routes per case). Recorded responses are scored by the rubric, so selection is separated from harness quality. |
+| Held-out split | Per class, cases sorted by `sha256(caseId)`: the first 6 are tuning, the last 6 held-out. Recommender thresholds and any tuning read only the tuning split. Held-out cases are scored once per protocol version. |
+| Inclusion | Every held-out case in a class with at least one eligible candidate. Refused, abandoned and unresolved cases stay in the denominator and are reported separately. A case with no eligible candidate is reported as excluded with its reason. |
+| Sample size and power | Promotion eligibility needs at least 30 paired held-out cases per class. Suite v1 has 6 per class, so every class result is underpowered and advisory by construction. The suite demonstrates repeatable scoring, not representativeness. |
+| Paired uncertainty | Paired bootstrap over held-out cases, 10,000 resamples, seed `20261214`, percentile 95% interval for the cost-per-accepted-task ratio (candidate ÷ baseline) and the first-attempt acceptance difference. Per-route acceptance rates use the Wilson 95% interval. |
+| Missing data | A missing outcome is unresolved: not accepted, kept in the denominator. An unknown charge makes cost unavailable for that policy unless both bounds (unknown at zero and unknown at the route's declared cap) show the same direction; no cost win otherwise. |
+| Material rework | A material increase is any of: mean fix rounds per accepted task more than 0.10 above baseline; any increase in reversed acceptances; an upper 95% bound of the paired fix-round difference above 0.25. |
+| Regression window | 14 days after acceptance for recorded labels. Fixtures carry a recorded regression flag. |
+| Recommendation evidence floor | At least 10 independent labels per task class, harness and model, all within 30 days. Below the floor the configured order is preserved and the reason is reported. |
+| Claims | No savings or superiority claim from fixtures. No live, paid or provider traffic. |
+
+## R20 contract (frozen 2026-12-14)
+
+- One append-only JSONL record, `outcomes/labels.jsonl` under the routing state root, private directory and file, `schemaVersion` 1. Kinds: `label`, `correction` (amends or retracts an earlier label by `labelId`) and `reversal` (rollback, regression or reopened work for a subject). Nothing is rewritten.
+- A label binds to one recorded dispatch: dispatch, workflow, task and attempt IDs, the result digest, the selected answer digest or commit, task class, difficulty band, harness, requested and reported model, identity, the attempt verdict computed by the existing acceptance predicate, the independent verdict (`accepted`, `rejected`, `unresolved`), the evidence source (`machine-check`, `blinded-review`, `human`, `self-report`), an evidence reference, rejection reason and rework.
+- The current view replays corrections and reversals in order, keeps one label per dispatch (resumed attempts share it) and the final attempt per task, and recomputes accepted tasks after a reversal without changing history.
+- A label counts toward a verified score only when it is `accepted`, its source is independent, identity matched, the attempt verdict is an answer-bearing completion and the bound artifact still matches. Transport-only success, missing or unknown identity, stops, self-assessment, modified or missing artifacts and repeated resumes never inflate it.
+- The report gives eligible, audited, unaudited, accepted, rejected, unresolved, reversed and invalid counts and audit coverage by task class, harness and model. No automatic promotion, no inferred historical labels, and curated model cards are never written.
+
+## Assignments
+
+| Lane | Route | Base | Return | Frozen checks | Validation | Do not touch | Result |
+|---|---|---|---|---|---|---|---|
+
+## Release 3 closure
+
+1. [ ] All current package IDs satisfy the frozen criteria, dependencies and negative controls.
+2. [ ] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded.
+3. [ ] Measurements are reproducible.
+4. [ ] Independent review passed the implementation and directly affected corrections. No mandatory blocker remains. All other findings have a disposition.
+5. [ ] The exact candidate passed mandatory validation and CI. The reviewed changes landed on verified public main.
+6. [ ] Integrated revision and post-merge CI are confirmed. Local main and the reviewed source are reconciled.
+7. [ ] Installation, offline smoke, preservation and rollback evidence are verified, or unchanged components are recorded with the reason.
+8. [ ] Closure record saved and cycle report delivered.
