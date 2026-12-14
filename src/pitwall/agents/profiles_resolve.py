@@ -480,20 +480,25 @@ def _resolve_policy_context(
             raise UsageError(f"route-shim: {exc}") from exc
 
     key: str | None = env_scope_key
-    if key is None and group_id is not None:
+    if key is None:
         workflow_id = env.get("PITWALL_AGENTS_WORKFLOW_ID") or None
         task_id = env.get("PITWALL_AGENTS_TASK_ID") or None
         queue_id = env.get("PITWALL_AGENTS_QUEUE_ID") or None
         queue_task_id = (
             (env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None) if queue_id is not None else None
         )
-        key = policy.scope_key(
-            workflow_id=workflow_id,
-            task_id=task_id,
-            queue_id=queue_id,
-            queue_task_id=queue_task_id,
-            group_id=group_id,
-        )
+        dispatch_id = env.get("PITWALL_AGENTS_DISPATCH_ID") or None
+        if any(
+            value is not None for value in (workflow_id, task_id, queue_id, group_id, dispatch_id)
+        ):
+            key = policy.scope_key(
+                workflow_id=workflow_id,
+                task_id=task_id,
+                queue_id=queue_id,
+                queue_task_id=queue_task_id,
+                group_id=group_id,
+                dispatch_id=dispatch_id,
+            )
 
     if cli_policy_doc is not None:
         assert cli_policy_file is not None
@@ -513,16 +518,61 @@ def _evaluate_member_policy(
 ) -> policy.Decision:
     """Evaluate a group member's route facts read-only against the task policy scope."""
     facts = policy.route_facts(resolved, resolved.harness, resolved.model)
-    scope = policy.PolicyScope(env, scope_key)
-    if scope.path.exists():
-        return scope.open(loaded_policy).check(facts)
-    return policy._evaluate_policy(
-        loaded_policy,
-        {"createdAt": None, "reservations": []},
-        facts,
-        now_dt=datetime.now(UTC),
-        alive_fn=policy._default_pid_alive,
+    return policy.evaluate_scope_readonly(env, scope_key, loaded_policy, facts)
+
+
+def _redact_with_config(
+    text: str,
+    *,
+    config: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+) -> str:
+    from . import route_explain
+
+    norm_cfg = route_explain._normalize_config(config, registry)
+    redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+    return str(route_explain._redact_text(text, redact_ctx))
+
+
+def _check_self_heal_policy(
+    name: str,
+    entry: Mapping[str, Any],
+    *,
+    override: str | None,
+    config: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    scope_key: str | None,
+    active_policy: policy.Policy,
+) -> None:
+    if active_policy.spend_usd is not None:
+        raise ProfileConfigError(
+            f"policy refused ({POLICY_SELF_HEAL_SPEND}): {_SELF_HEAL_SPEND_REASON}"
+        )
+    harness = (
+        override
+        if override is not None
+        else effective_harness(entry, routes=config, registry=registry)
     )
+    endpoint = resolved_endpoint(entry)
+    endpoint_host = (
+        urlsplit(str(endpoint["baseUrl"])).netloc or None
+        if isinstance(endpoint, Mapping) and endpoint.get("baseUrl")
+        else None
+    )
+    facts = policy.entry_route_facts(name, entry, harness=harness, endpoint_host=endpoint_host)
+    try:
+        decision = policy.evaluate_scope_readonly(env, scope_key, active_policy, facts)
+    except policy.PolicyError as exc:
+        redacted_exc = _redact_with_config(str(exc), config=config, registry=registry, env=env)
+        raise ProfileConfigError(f"policy refused (policy.scope_error): {redacted_exc}") from exc
+    if not decision.allowed:
+        code = decision.code or "policy.refused"
+        redacted_reason = _redact_with_config(
+            decision.reason, config=config, registry=registry, env=env
+        )
+        raise ProfileConfigError(f"policy refused ({code}): {redacted_reason}")
 
 
 def _self_heal(
@@ -534,22 +584,35 @@ def _self_heal(
     home: Path,
     *,
     policy_doc: policy.Policy | None = None,
+    scope_key: str | None = None,
+    override: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Refresh and, when explicitly enabled, revive one Pitwall route."""
     del home  # reserved for harness-specific self-heal materialization
     if not _needs_self_heal(entry):
         return config, False
     active_policy = policy_doc
+    active_scope_key = scope_key
     if active_policy is None:
         try:
             resolved_policy = _resolve_policy_context(env, ())
         except policy.PolicyError as exc:
-            raise ProfileConfigError(f"policy refused (policy.scope_error): {exc}") from exc
+            redacted_exc = _redact_with_config(str(exc), config=config, registry=registry, env=env)
+            raise ProfileConfigError(
+                f"policy refused (policy.scope_error): {redacted_exc}"
+            ) from exc
         if resolved_policy is not None:
-            active_policy = resolved_policy[1]
-    if active_policy is not None and active_policy.spend_usd is not None:
-        raise ProfileConfigError(
-            f"policy refused ({POLICY_SELF_HEAL_SPEND}): {_SELF_HEAL_SPEND_REASON}"
+            active_scope_key, active_policy, _ = resolved_policy
+    if active_policy is not None:
+        _check_self_heal_policy(
+            name,
+            entry,
+            override=override,
+            config=config,
+            registry=registry,
+            env=env,
+            scope_key=active_scope_key,
+            active_policy=active_policy,
         )
     with _profile_lock(name, env):
         current_config = load_profiles(env, registry=registry)
@@ -669,7 +732,7 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         spec, prompt_source, caller = argv[0], argv[1], tuple(argv[2:])
         registry = load_registry()
         config = load_profiles(env, registry=registry)
-        name, _override = parse_spec(spec)
+        name, override = parse_spec(spec)
         home = Path(env.get("HOME", "~")).expanduser()
         if name in (config.get("groups") or {}):
             return _dispatch_group(
@@ -685,10 +748,17 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         entry = config["models"].get(name)
         revived = False
         if isinstance(entry, Mapping) and _needs_self_heal(entry):
+            if override is not None and override not in registry["harnesses"]:
+                raise UsageError(f"route-shim: unknown harness {override!r}")
             try:
                 policy_ctx = _resolve_policy_context(env, caller)
             except policy.PolicyError as exc:
-                raise ProfileConfigError(f"policy refused (policy.scope_error): {exc}") from exc
+                redacted_exc = _redact_with_config(
+                    str(exc), config=config, registry=registry, env=env
+                )
+                raise ProfileConfigError(
+                    f"policy refused (policy.scope_error): {redacted_exc}"
+                ) from exc
             config, revived = _self_heal(
                 name,
                 entry,
@@ -697,6 +767,8 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
                 env,
                 home,
                 policy_doc=policy_ctx[1] if policy_ctx is not None else None,
+                scope_key=policy_ctx[0] if policy_ctx is not None else None,
+                override=override,
             )
         resolved = resolve_profile(
             spec,
@@ -865,10 +937,12 @@ def _dispatch_group(
     redact_ctx: Any = None
 
     def _redact(text: str) -> str:
-        if redact_ctx is None:
-            return text
+        nonlocal redact_ctx
         from . import route_explain
 
+        if redact_ctx is None:
+            norm_cfg = route_explain._normalize_config(config, registry)
+            redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
         return str(route_explain._redact_text(text, redact_ctx))
 
     def _capture_group_snapshot(
@@ -974,8 +1048,9 @@ def _dispatch_group(
         _capture_group_snapshot(loaded_policy, scope_state_for_trace)
     except policy.PolicyError as exc:
         _capture_group_snapshot(None, None)
-        group_abstained = {"code": "policy.scope_error", "reason": _redact(str(exc))}
-        print(f"route-shim: policy refused (policy.scope_error): {exc}", file=sys.stderr)
+        redacted_exc = _redact(str(exc))
+        group_abstained = {"code": "policy.scope_error", "reason": redacted_exc}
+        print(f"route-shim: policy refused (policy.scope_error): {redacted_exc}", file=sys.stderr)
         _emit_sentinel(EX_CONFIG, leading_newline=False)
         return finish(EX_CONFIG, "policy-refused")
     skipped: list[dict[str, Any]] = []
@@ -1017,12 +1092,17 @@ def _dispatch_group(
             try:
                 decision = _evaluate_member_policy(env, policy_scope_key, loaded_policy, resolved)
             except policy.PolicyError as exc:
-                group_abstained = {"code": "policy.scope_error", "reason": _redact(str(exc))}
-                print(f"route-shim: policy refused (policy.scope_error): {exc}", file=sys.stderr)
+                redacted_exc = _redact(str(exc))
+                group_abstained = {"code": "policy.scope_error", "reason": redacted_exc}
+                print(
+                    f"route-shim: policy refused (policy.scope_error): {redacted_exc}",
+                    file=sys.stderr,
+                )
                 _emit_sentinel(EX_CONFIG, leading_newline=bool(attempts))
                 return finish(EX_CONFIG, "policy-refused")
             if not decision.allowed:
                 refusal_code = decision.code or "policy.refused"
+                redacted_reason = _redact(decision.reason)
                 skipped.append(
                     {
                         "route": member,
@@ -1032,7 +1112,7 @@ def _dispatch_group(
                     }
                 )
                 summary.skipped.append({"position": position, **skipped[-1]})
-                policy_refusals.append((refusal_code, decision.reason))
+                policy_refusals.append((refusal_code, redacted_reason))
                 group_members.append(
                     {
                         "position": position,
@@ -1044,7 +1124,7 @@ def _dispatch_group(
                         "rest": None,
                         "policyRefusal": {
                             "code": refusal_code,
-                            "reason": _redact(decision.reason),
+                            "reason": redacted_reason,
                         },
                         "dispatchId": None,
                         "outcome": "skipped",
@@ -1052,7 +1132,7 @@ def _dispatch_group(
                 )
                 print(
                     f"route-shim: group {name}: skip {member} "
-                    f"(policy refused ({refusal_code}): {decision.reason})",
+                    f"(policy refused ({refusal_code}): {redacted_reason})",
                     file=sys.stderr,
                 )
                 continue
@@ -1208,10 +1288,11 @@ def _dispatch_group(
         return finish(code, "exhausted")
     if policy_refusals:
         refusal_code, refusal_reason = policy_refusals[-1]
-        group_abstained = {"code": refusal_code, "reason": _redact(refusal_reason)}
+        redacted_reason = _redact(refusal_reason)
+        group_abstained = {"code": refusal_code, "reason": redacted_reason}
         print(
             f"route-shim: policy refused ({refusal_code}): "
-            f"no allowed member in group {name!r} ({refusal_reason})",
+            f"no allowed member in group {name!r} ({redacted_reason})",
             file=sys.stderr,
         )
         _emit_sentinel(EX_CONFIG, leading_newline=False)

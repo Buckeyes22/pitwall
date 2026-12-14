@@ -532,3 +532,119 @@ def test_no_policy_group_leaves_policy_directory_absent(sandbox: ShimSandbox) ->
     assert not local_marker.exists()
     assert not (sandbox.state / "pitwall" / "agents" / "policy").exists()
     assert _read_json(grp_path)["terminalReason"] == "usable"
+
+
+def test_group_policy_refusal_stderr_redacts_like_decision_record(
+    sandbox: ShimSandbox,
+) -> None:
+    sandbox.install_harness("qwen")
+    prompt = sandbox.prompt(PROMPT_TEXT)
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "ep-1": {"baseUrl": "http://127.0.0.1:8001/v1", "apiKeyEnv": "ROUTE_LOCAL_KEY"},
+                "ep-2": {"baseUrl": "http://127.0.0.1:8002/v1", "apiKeyEnv": "ROUTE_LOCAL_KEY"},
+            },
+            "models": {
+                "local-1": {
+                    "model": "qwen3-coder",
+                    "endpoint": "ep-1",
+                    "account": "acct-secret-77",
+                },
+                "local-2": {
+                    "model": "qwen3-coder",
+                    "endpoint": "ep-2",
+                },
+            },
+            "groups": {GROUP_NAME: {"members": ["local-1", "local-2"]}},
+        }
+    )
+    policy_path = _write_policy(
+        sandbox.root / "routes.json",
+        {"schemaVersion": 1, "routes": ["alice@corp.example", "acct-secret-77"]},
+    )
+    env, grp_path = _group_dispatch_env(sandbox)
+
+    completed = sandbox.run_route(
+        [GROUP_NAME, str(prompt), "--routing-policy", str(policy_path)],
+        env=env,
+    )
+
+    assert completed.returncode == 78
+    stderr_text = completed.stderr.decode("utf-8")
+    decision_doc = profiles_resolve.read_group_decision(
+        sandbox.state / "pitwall" / "agents", grp_path.stem
+    )
+    assert decision_doc is not None
+    assert "alice@corp.example" not in stderr_text
+    assert "acct-secret-77" not in stderr_text
+    assert "[REDACTED_EMAIL]" in stderr_text
+    assert "[REDACTED_ACCOUNT]" in stderr_text
+    for member_doc in decision_doc["members"]:
+        refusal = member_doc["policyRefusal"]
+        assert refusal is not None
+        assert refusal["reason"] in stderr_text
+    assert decision_doc["abstained"]["reason"] in stderr_text
+
+
+def test_group_policy_error_stderr_redacts_like_decision_record(
+    sandbox: ShimSandbox,
+) -> None:
+    sandbox.install_harness("qwen")
+    prompt = sandbox.prompt(PROMPT_TEXT)
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "ep-1": {"baseUrl": "http://127.0.0.1:8001/v1", "apiKeyEnv": "ROUTE_LOCAL_KEY"},
+            },
+            "models": {
+                "local-1": {
+                    "model": "qwen3-coder",
+                    "endpoint": "ep-1",
+                    "account": "acct-secret-77",
+                },
+                "local-2": {
+                    "model": "qwen3-coder",
+                    "endpoint": "ep-1",
+                },
+            },
+            "groups": {GROUP_NAME: {"members": ["local-1", "local-2"]}},
+        }
+    )
+    # Inherited scope missing on disk causes PolicyError mentioning the scope key.
+    # Also test member-level PolicyError (digest mismatch) with secret in key.
+    bad_scope_key = scope_key(workflow_id="acct-secret-77", task_id="alice@corp.example")
+    env, grp_path = _group_dispatch_env(sandbox, **{POLICY_ENV_VAR: bad_scope_key})
+    completed = sandbox.run_route([GROUP_NAME, str(prompt)], env=env)
+
+    assert completed.returncode == 78
+    stderr_text = completed.stderr.decode("utf-8")
+    decision_doc = profiles_resolve.read_group_decision(
+        sandbox.state / "pitwall" / "agents", grp_path.stem
+    )
+    assert decision_doc is not None
+    assert "acct-secret-77" not in stderr_text
+    assert "alice@corp.example" not in stderr_text
+    assert decision_doc["abstained"]["reason"] in stderr_text
+
+    # Now create a real scope with one policy and pass a different policy file to trigger
+    # PolicyError during _evaluate_member_policy as well.
+    policy_a = _write_policy(sandbox.root / "a.json", {"schemaVersion": 1, "maxAttempts": 1})
+    policy_b = _write_policy(sandbox.root / "b.json", {"schemaVersion": 1, "maxAttempts": 2})
+    env2, grp_path2 = _group_dispatch_env(sandbox, **{POLICY_ENV_VAR: bad_scope_key})
+    PolicyScope(env2, bad_scope_key).open(load_policy(policy_a))
+    completed2 = sandbox.run_route(
+        [GROUP_NAME, str(prompt), "--routing-policy", str(policy_b)],
+        env=env2,
+    )
+    assert completed2.returncode == 78
+    stderr_text2 = completed2.stderr.decode("utf-8")
+    decision_doc2 = profiles_resolve.read_group_decision(
+        sandbox.state / "pitwall" / "agents", grp_path2.stem
+    )
+    assert decision_doc2 is not None
+    assert decision_doc2["abstained"]["reason"] in stderr_text2
