@@ -16,14 +16,14 @@ This is the only live status for Release 3. Release 1 and Release 2 rows stay im
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | R20 library lane (R20-A), then the R20 command and documentation lane (R20-B). |
+| Next action | Integrate R20-B, R21-B and D19; then R21-C (remaining cases) and R22-A. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | Ready | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | none |
-| [R21](scope.md#r21) | R18, R20 | Waiting | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | R20 |
+| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | In progress | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | none |
+| [R21](scope.md#r21) | R18, R20 | In progress | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | R20 |
 | [R22](scope.md#r22) | R19, R21 | Waiting | integrator | `src/pitwall/agents/recommend.py` (new), decision trace field, explain flag, workflow task key `taskClass`, docs, tests | E22 | R21 |
 
 ## Evaluation protocol v1 (frozen 2026-12-14)
@@ -99,6 +99,11 @@ Recorded before any comparative result exists. Changes after the first compariso
 
 | Lane | Route | Base | Return | Frozen checks | Validation | Do not touch | Result |
 |---|---|---|---|---|---|---|---|
+| R20-A outcome labels library | GLM-5.4 via OpenCode | 3340c973 | `outcome_labels.py` and tests | R20 contract | 70 lane tests; integrator reran 76 with import guards, ruff, mypy strict | CLI, docs, model cards | Integrated as da6d5962. The first run was terminated under host memory pressure, but its session kept running inside the opencode service and finished (D19); the resume lane timed out without changes. Integrator review: verified rule, replay and supersession match the contract; `route` added to the subject in R20-B. |
+| R21-A evaluation statistics | GLM-5.4 via OpenCode | 3340c973 | `outcome_stats.py` and tests | Protocol v1 uncertainty, missing-data, rework rules | 47 tests, ruff, mypy strict | everything else | Integrated as 06a10a63. Same termination and orphaned session as R20-A (D19); the resume lane validated the final files by hash. |
+| R20-B outcomes command and docs | GLM-5.4 via OpenCode | da6d5962 | `outcomes` CLI, docs, release-acceptance bindings | R20 contract | pending | other modules | Running |
+| R21-B suite runner and first cases | GLM-5.4 via OpenCode | da6d5962 | `evaluation.py`, runner script, 16 cases, docs | R21 contract | pending | everything else | Running |
+| D19 opencode private server | GLM-5.4 via OpenCode | da6d5962 | opencode adapter fix | D19 | pending | other harnesses | Running |
 
 ## Release 3 closure
 
