@@ -73,9 +73,10 @@ from .registry import RegistryError, load_registry
 from .resources import ResourceError, read_resource_json
 from .run_store import (
     TERMINAL_STATES,
-    cleanup_runs,
+    cleanup_runs_report,
     find_run,
     list_runs,
+    plan_cleanup_runs,
     reconcile_run,
     terminate_harness,
 )
@@ -448,18 +449,69 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
-def _runs_cleanup(days: float | None, remove_all: bool) -> int:
+def _print_cleanup_dry_run_text(report: Mapping[str, Any]) -> None:
+    mode = report.get("retentionClass") or "whole-run"
+    remove = report["remove"]
+    retained = report["retained"]
+    by_class = remove["bytesByClass"]
+    print(f"dry-run ({mode}): no files modified or removed")
+    print(
+        f"would remove: {len(remove['runIds'])} run(s), {remove['totalBytes']} bytes "
+        f"(recovery={by_class['recovery']}, accepted={by_class['accepted']}, "
+        f"raw-diagnostic={by_class['raw-diagnostic']})"
+    )
+    for item in remove["runs"]:
+        item_classes = item["bytesByClass"]
+        print(
+            f"  remove {item['dispatchId']}: {item['bytes']} bytes "
+            f"(recovery={item_classes['recovery']}, accepted={item_classes['accepted']}, "
+            f"raw-diagnostic={item_classes['raw-diagnostic']})"
+        )
+    print(f"retained: {len(retained['runIds'])} run(s)")
+    for item in retained["runs"]:
+        print(f"  keep {item['dispatchId']}: {item['retentionClass']} ({item['reason']})")
+
+
+def _runs_cleanup(
+    days: float | None,
+    remove_all: bool,
+    *,
+    dry_run: bool = False,
+    json_output: bool = False,
+    retention_class: str | None = None,
+) -> int:
     if not remove_all and days is None:
         print(
             "pitwall agents: runs cleanup requires --older-than DAYS or --all",
             file=sys.stderr,
         )
         return 2
-    removed = cleanup_runs(
-        os.environ,
-        older_than_seconds=None if days is None else days * 86400,
-        remove_all=remove_all,
-    )
+    older_than_seconds = None if days is None else days * 86400
+    if dry_run:
+        report = plan_cleanup_runs(
+            os.environ,
+            older_than_seconds=older_than_seconds,
+            remove_all=remove_all,
+            retention_class=retention_class,
+        )
+        if json_output:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            _print_cleanup_dry_run_text(report)
+        return 0
+    try:
+        removed, report = cleanup_runs_report(
+            os.environ,
+            older_than_seconds=older_than_seconds,
+            remove_all=remove_all,
+            retention_class=retention_class,
+        )
+    except OSError as exc:
+        print(f"pitwall agents: runs cleanup failed: {exc}", file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
     for path in removed:
         print(path.name)
     return 0
@@ -2565,6 +2617,23 @@ def _add_run_commands(subparsers: Any) -> None:
     )
     cleanup.add_argument("--older-than", type=_parse_age, metavar="DAYS")
     cleanup.add_argument("--all", action="store_true")
+    cleanup.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report what would be removed without modifying or deleting files.",
+    )
+    cleanup.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Print the cleanup report as JSON.",
+    )
+    cleanup.add_argument(
+        "--class",
+        dest="retention_class",
+        choices=("raw-diagnostics",),
+        help="Prune only files in this retention class (for example, raw-diagnostics).",
+    )
     diff = run_commands.add_parser("diff", help="Show the changes a worktree run made.")
     diff.add_argument("dispatch_id", nargs="?", default=None)
     deliver = run_commands.add_parser(
@@ -3107,7 +3176,13 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_land(args.queue_id, args.json_output, args.verbose)
     if args.runs_command == "evidence":
         return _runs_evidence(args.sha)
-    return _runs_cleanup(args.older_than, args.all)
+    return _runs_cleanup(
+        args.older_than,
+        args.all,
+        dry_run=args.dry_run,
+        json_output=args.json_output,
+        retention_class=args.retention_class,
+    )
 
 
 if __name__ == "__main__":

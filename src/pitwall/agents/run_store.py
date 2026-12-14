@@ -1,4 +1,34 @@
-"""Private, atomic local storage for dispatch artifacts."""
+"""Private, atomic local storage for dispatch artifacts.
+
+Retention classes
+-----------------
+Runs and run artifacts map into three explicit retention classes:
+
+``recovery``
+    Any run that must preserve all files for recovery, inspection, or safety:
+    active or maybe-live runs, paused runs, abandoned runs with unconfirmed
+    harness or stop cleanup, runs with pending staged ledger events
+    (``ledger-*-*.json``), runs with a retained isolated workspace directory, or
+    any run whose terminal state/decision is not an accepted/usable success
+    (failed, disputed, unconfirmed, stopped, or unknown runs).
+
+``accepted``
+    Core acceptance artifacts of a terminal run whose decision is accepted or
+    usable (``usable`` or ``verified``): ``result.json``, ``timing.json``,
+    receipts (``outcome.json``, ``completion.json``, ``cleanup.json``,
+    ``control.json``, ``pause.json``, ``channel.json``, ``mailbox.json``,
+    ``workspace.json``, ``changeset.json``, ``changes.patch``,
+    ``working.patch``, ``harness-usage.json``, ``events.jsonl``, ``prompt.md``,
+    ``prompt.deliver.md``, ``retention.json``), ``run.json``, ``request.json``,
+    and ``stdout.log``.
+
+``raw-diagnostic``
+    Heavy diagnostic logs of those same accepted terminal runs:
+    ``harness-output.jsonl``, ``stderr.log``, and rotated attempt logs
+    (``stdout.attempt<N>.log``, ``stderr.attempt<N>.log``). Pruning with
+    ``--class raw-diagnostics`` records ``retention.json`` (name, bytes, streamed
+    SHA-256) atomically before removing these files.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +36,13 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
 import uuid
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -728,6 +760,28 @@ def _retain_abandoned_run(path: Path) -> bool:
     return "harnessProcess" in run and receipt.get("harnessTerminated") is not True
 
 
+RETENTION_CLASS_RECOVERY = "recovery"
+RETENTION_CLASS_ACCEPTED = "accepted"
+RETENTION_CLASS_RAW_DIAGNOSTIC = "raw-diagnostic"
+RETENTION_CLASSES = (
+    RETENTION_CLASS_RECOVERY,
+    RETENTION_CLASS_ACCEPTED,
+    RETENTION_CLASS_RAW_DIAGNOSTIC,
+)
+ACCEPTED_DECISIONS = frozenset({"usable", "verified"})
+RETENTION_RECORD_FILE = "retention.json"
+
+_RAW_DIAGNOSTIC_EXACT = frozenset({"harness-output.jsonl", "stderr.log"})
+_ROTATED_ATTEMPT_LOG_RE = re.compile(r"^(?:stdout|stderr)\.attempt[0-9]+\.log$")
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionClassification:
+    retention_class: str
+    reason: str
+    decision: str | None = None
+
+
 def _has_pending_ledger_events(path: Path) -> bool:
     """Only successful delivery or repair can retire staged ledger events."""
     try:
@@ -736,11 +790,641 @@ def _has_pending_ledger_events(path: Path) -> bool:
         return True  # An unreadable outbox cannot be presumed empty.
 
 
-def cleanup_runs(
-    env: Mapping[str, str], *, older_than_seconds: float | None, remove_all: bool
-) -> list[Path]:
+def _read_run_document(run_dir: Path) -> dict[str, Any] | None:
+    try:
+        document = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _run_state_is_paused(run_dir: Path) -> bool:
+    document = _read_run_document(run_dir)
+    return document is not None and document.get("state") == "paused"
+
+
+def _retained_workspace_path(run_dir: Path) -> Path | None:
+    workspace_record = run_dir / "workspace.json"
+    if not workspace_record.is_file():
+        return None
+    try:
+        workspace = json.loads(workspace_record.read_text(encoding="utf-8"))
+        value = workspace.get("path") if isinstance(workspace, dict) else None
+        if isinstance(value, str) and value:
+            candidate = Path(value)
+            if candidate.is_dir():
+                return candidate
+    except OSError, json.JSONDecodeError, TypeError:
+        return None
+    return None
+
+
+def _read_retention_record(run_dir: Path) -> dict[str, Any] | None:
+    path = run_dir / RETENTION_RECORD_FILE
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if (
+        not isinstance(record, dict)
+        or record.get("schemaVersion") != 1
+        or record.get("dispatchId") != run_dir.name
+        or not isinstance(record.get("prunedFiles"), list)
+    ):
+        return None
+    return record
+
+
+def _inspect_run_decision(run_dir: Path) -> str:
+    from .result import (
+        POLICY_VERSION,
+        _task_record,
+        completed,
+        inspect_decision,
+        read_evidence,
+        result_digest,
+        verdict,
+    )
+
+    decision = inspect_decision(run_dir)
+    if decision != "awaiting-review":
+        return decision
+    # A workflow task whose stderr.log was already unlinked during an interrupted
+    # raw-diagnostics prune should still be recognized as accepted when retention.json
+    # proves the pruned stderr.log matched the accepted output digest.
+    retention = _read_retention_record(run_dir)
+    if retention is None or (run_dir / "stderr.log").exists():
+        return decision
+    pruned_entries = {
+        item.get("name"): item
+        for item in retention["prunedFiles"]
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    }
+    stderr_record = pruned_entries.get("stderr.log")
+    if not isinstance(stderr_record, dict) or not isinstance(stderr_record.get("sha256"), str):
+        return decision
+    try:
+        result = json.loads((run_dir / "result.json").read_bytes())
+        if (
+            "schemaVersion" not in result
+            or result.get("dispatchId") != run_dir.name
+            or run_dir.is_symlink()
+            or not result.get("workflowId")
+        ):
+            return decision
+        facts = read_evidence(run_dir, result)
+        if (
+            facts is None
+            or facts["control"] != "completed"
+            or result["exitCode"]
+            or not completed(run_dir, 0)
+            or facts["persistence"] == "failed"
+        ):
+            return decision
+        output = run_dir / "stdout.log"
+        if output.is_symlink():
+            return decision
+        answer = output.read_bytes()
+        task = _task_record(run_dir.parent.parent, result["workflowId"], result["taskId"])
+        if task["attempts"][-1]["dispatchId"] != run_dir.name or task["state"] not in {
+            "succeeded",
+            "verified",
+            "merged",
+        }:
+            return decision
+        proof = task["acceptance"]
+        if (
+            proof["dispatchId"] != run_dir.name
+            or proof["result"] != result_digest(result)
+            or proof["policy"] != POLICY_VERSION
+            or proof["evidence"]
+            != hashlib.sha256(
+                json.dumps(
+                    facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode()
+            ).hexdigest()
+        ):
+            return decision
+        for name, digest in proof["outputs"].items():
+            if name not in {"stdout.log", "stderr.log", "changes.patch", "changeset.json"}:
+                return decision
+            target = run_dir / name
+            if name == "stderr.log" and not target.exists():
+                if stderr_record["sha256"] != digest:
+                    return decision
+                continue
+            if target.is_symlink() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                return decision
+        if (
+            "verificationDigest" in proof
+            and hashlib.sha256(Path(task["verificationPath"]).read_bytes()).hexdigest()
+            != proof["verificationDigest"]
+        ):
+            return decision
+        resolved = verdict(
+            result, facts, answer=answer, verified=True if proof["decision"] == "verified" else None
+        )
+        return resolved if resolved == proof["decision"] else decision
+    except OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, StopIteration:
+        return decision
+
+
+def _decision_to_recovery_reason(decision: str) -> str:
+    if decision == "paused":
+        return "paused"
+    if decision in {"stopped", "cancelled"}:
+        return "stopped"
+    if decision in {
+        "failed",
+        "timed-out",
+        "verification-failed",
+        "provider-error",
+        "missing-answer",
+    }:
+        return "failed"
+    if decision in {"uncertain", "identity-unconfirmed"}:
+        return "disputed"
+    if decision in {"awaiting-review", "recorded", "needs-verification"}:
+        return "unconfirmed"
+    return "unknown"
+
+
+def classify_run_retention(env: Mapping[str, str], run_dir: Path) -> RetentionClassification:
+    """Classify *run_dir* into ``recovery`` or ``accepted`` retention semantics."""
+    if run_dir.is_symlink() or not run_dir.is_dir():
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "unknown")
+    if _retain_abandoned_run(run_dir):
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "abandoned-retained")
+    if _has_pending_ledger_events(run_dir):
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "pending-ledger")
+    run_doc = _read_run_document(run_dir)
+    if run_doc is not None and run_doc.get("state") == "paused":
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "paused")
+    if (
+        _managed_run_is_live(env, run_dir)
+        or _standalone_run_may_be_alive(env, run_dir)
+        or _run_state_is_active(run_dir)
+    ):
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "active")
+    if _retained_workspace_path(run_dir) is not None:
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "retained-workspace")
+    if run_doc is None:
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "unknown")
+    state = run_doc.get("state")
+    if not isinstance(state, str) or state not in TERMINAL_STATES:
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "unknown")
+    if state in {"failed", "preflight_failed", "timed_out"}:
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "failed")
+    if state == "cancelled":
+        return RetentionClassification(RETENTION_CLASS_RECOVERY, "stopped")
+    decision = _inspect_run_decision(run_dir)
+    if decision not in ACCEPTED_DECISIONS:
+        return RetentionClassification(
+            RETENTION_CLASS_RECOVERY,
+            _decision_to_recovery_reason(decision),
+            decision=decision,
+        )
+    return RetentionClassification(RETENTION_CLASS_ACCEPTED, "accepted", decision=decision)
+
+
+def _is_raw_diagnostic_file(entry: Path) -> bool:
+    if entry.is_symlink() or not entry.is_file():
+        return False
+    return (
+        entry.name in _RAW_DIAGNOSTIC_EXACT
+        or _ROTATED_ATTEMPT_LOG_RE.fullmatch(entry.name) is not None
+    )
+
+
+def _raw_diagnostic_files(run_dir: Path) -> list[Path]:
+    try:
+        entries = [entry for entry in run_dir.iterdir() if _is_raw_diagnostic_file(entry)]
+    except OSError:
+        return []
+    return sorted(entries, key=lambda entry: entry.name)
+
+
+def _iter_run_files(run_dir: Path) -> Iterator[Path]:
+    try:
+        entries = sorted(run_dir.iterdir(), key=lambda entry: entry.name)
+    except OSError:
+        return
+    for entry in entries:
+        if entry.is_symlink():
+            continue
+        if entry.is_file():
+            yield entry
+        elif entry.is_dir():
+            yield from _iter_run_files(entry)
+
+
+def _stream_file_digest(path: Path, *, chunk_size: int = 65536) -> tuple[int, str]:
+    digest = hashlib.sha256()
+    total = 0
+    with path.open("rb") as handle:
+        while chunk := handle.read(chunk_size):
+            digest.update(chunk)
+            total += len(chunk)
+    return total, digest.hexdigest()
+
+
+def _empty_bytes_by_class() -> dict[str, int]:
+    return dict.fromkeys(RETENTION_CLASSES, 0)
+
+
+def _whole_run_file_breakdown(
+    run_dir: Path, run_class: str
+) -> tuple[dict[str, int], list[dict[str, Any]]]:
+    bytes_by_class = _empty_bytes_by_class()
+    files: list[dict[str, Any]] = []
+    for entry in _iter_run_files(run_dir):
+        try:
+            size = entry.stat().st_size
+        except OSError:
+            continue
+        rel = entry.relative_to(run_dir).as_posix()
+        if run_class == RETENTION_CLASS_ACCEPTED:
+            file_class = (
+                RETENTION_CLASS_RAW_DIAGNOSTIC
+                if entry.parent == run_dir and _is_raw_diagnostic_file(entry)
+                else RETENTION_CLASS_ACCEPTED
+            )
+        else:
+            file_class = RETENTION_CLASS_RECOVERY
+        bytes_by_class[file_class] += size
+        files.append({"name": rel, "bytes": size, "retentionClass": file_class})
+    return bytes_by_class, files
+
+
+def _run_total_bytes(run_dir: Path) -> int:
+    total = 0
+    for entry in _iter_run_files(run_dir):
+        with contextlib.suppress(OSError):
+            total += entry.stat().st_size
+    return total
+
+
+def _normalize_retention_class(retention_class: str | None) -> str | None:
+    if retention_class is None:
+        return None
+    if retention_class in {"raw-diagnostics", RETENTION_CLASS_RAW_DIAGNOSTIC}:
+        return "raw-diagnostics"
+    raise ValueError(f"unsupported retention class: {retention_class!r}")
+
+
+def _legacy_dry_run_retain_reason(
+    env: Mapping[str, str], run_dir: Path, *, now: float
+) -> str | None:
+    if _retain_abandoned_run(run_dir):
+        return "abandoned-retained"
+    if _has_pending_ledger_events(run_dir):
+        return "pending-ledger"
+    if _run_state_is_paused(run_dir):
+        return "paused"
+    if _managed_run_is_live(env, run_dir):
+        return "active"
+    if _standalone_run_may_be_alive(env, run_dir):
+        reason = abandoned_reason(env, run_dir, now=now)
+        if reason is None:
+            return "active"
+        run_doc = _read_run_document(run_dir)
+        if run_doc is not None and "harnessProcess" in run_doc:
+            return "abandoned-retained"
+    if _retained_workspace_path(run_dir) is not None:
+        return "retained-workspace"
+    return None
+
+
+def _build_report(
+    *,
+    dry_run: bool,
+    retention_class: str | None,
+    older_than_seconds: float | None,
+    remove_all: bool,
+    remove_runs: list[dict[str, Any]],
+    retained_runs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    total_by_class = _empty_bytes_by_class()
+    for item in remove_runs:
+        for cls_name, value in item["bytesByClass"].items():
+            total_by_class[cls_name] += value
+    count_by_reason: dict[str, int] = {}
+    for item in retained_runs:
+        reason = str(item["reason"])
+        count_by_reason[reason] = count_by_reason.get(reason, 0) + 1
+    return {
+        "schemaVersion": 1,
+        "dryRun": dry_run,
+        "retentionClass": retention_class,
+        "olderThanDays": None if older_than_seconds is None else older_than_seconds / 86400,
+        "removeAll": remove_all,
+        "remove": {
+            "runIds": [item["dispatchId"] for item in remove_runs],
+            "totalBytes": sum(total_by_class.values()),
+            "bytesByClass": total_by_class,
+            "runs": remove_runs,
+        },
+        "retained": {
+            "runIds": [item["dispatchId"] for item in retained_runs],
+            "countByReason": dict(sorted(count_by_reason.items())),
+            "runs": retained_runs,
+        },
+    }
+
+
+def plan_cleanup_runs(
+    env: Mapping[str, str],
+    *,
+    older_than_seconds: float | None,
+    remove_all: bool,
+    retention_class: str | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Preview ``cleanup_runs`` without mutating state, logs, ledger, or run files."""
+    normalized_class = _normalize_retention_class(retention_class)
+    moment = datetime.now(UTC).timestamp() if now is None else now
+    remove_runs: list[dict[str, Any]] = []
+    retained_runs: list[dict[str, Any]] = []
+    for path in list_runs(env):
+        try:
+            age_eligible = remove_all or (
+                older_than_seconds is not None
+                and moment - path.stat().st_mtime >= older_than_seconds
+            )
+        except OSError:
+            continue
+        classification = classify_run_retention(env, path)
+        if normalized_class == "raw-diagnostics":
+            if classification.retention_class == RETENTION_CLASS_RECOVERY:
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": classification.reason,
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            if not age_eligible:
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "within-age-threshold",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            diag_files = _raw_diagnostic_files(path)
+            if not diag_files:
+                reason = (
+                    "already-pruned"
+                    if (path / RETENTION_RECORD_FILE).is_file()
+                    else "no-raw-diagnostics"
+                )
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": reason,
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            bytes_by_class = _empty_bytes_by_class()
+            file_rows: list[dict[str, Any]] = []
+            for entry in diag_files:
+                try:
+                    size = entry.stat().st_size
+                except OSError:
+                    continue
+                bytes_by_class[RETENTION_CLASS_RAW_DIAGNOSTIC] += size
+                file_rows.append(
+                    {
+                        "name": entry.name,
+                        "bytes": size,
+                        "retentionClass": RETENTION_CLASS_RAW_DIAGNOSTIC,
+                    }
+                )
+            if not file_rows:
+                continue
+            remove_runs.append(
+                {
+                    "dispatchId": path.name,
+                    "retentionClass": RETENTION_CLASS_RAW_DIAGNOSTIC,
+                    "bytes": bytes_by_class[RETENTION_CLASS_RAW_DIAGNOSTIC],
+                    "bytesByClass": bytes_by_class,
+                    "files": file_rows,
+                }
+            )
+            continue
+
+        # Whole-run dry-run preview.
+        if not age_eligible:
+            retained_runs.append(
+                {
+                    "dispatchId": path.name,
+                    "retentionClass": classification.retention_class,
+                    "reason": "within-age-threshold",
+                    "totalBytes": _run_total_bytes(path),
+                }
+            )
+            continue
+        retain_reason = _legacy_dry_run_retain_reason(env, path, now=moment)
+        if retain_reason is not None:
+            retained_runs.append(
+                {
+                    "dispatchId": path.name,
+                    "retentionClass": classification.retention_class,
+                    "reason": retain_reason,
+                    "totalBytes": _run_total_bytes(path),
+                }
+            )
+            continue
+        bytes_by_class, file_rows = _whole_run_file_breakdown(path, classification.retention_class)
+        remove_runs.append(
+            {
+                "dispatchId": path.name,
+                "retentionClass": classification.retention_class,
+                "bytes": sum(bytes_by_class.values()),
+                "bytesByClass": bytes_by_class,
+                "files": file_rows,
+            }
+        )
+    return _build_report(
+        dry_run=True,
+        retention_class=normalized_class,
+        older_than_seconds=older_than_seconds,
+        remove_all=remove_all,
+        remove_runs=remove_runs,
+        retained_runs=retained_runs,
+    )
+
+
+def _prune_raw_diagnostics_locked(
+    env: Mapping[str, str], path: Path, *, decision: str
+) -> dict[str, Any] | None:
+    classification = classify_run_retention(env, path)
+    if classification.retention_class != RETENTION_CLASS_ACCEPTED:
+        return None
+    diag_files = _raw_diagnostic_files(path)
+    if not diag_files:
+        return None
+    seen = path.stat()
+    try:
+        existing_record = _read_retention_record(path)
+        entries_by_name: dict[str, dict[str, Any]] = {}
+        if existing_record is not None:
+            for item in existing_record["prunedFiles"]:
+                if (
+                    isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and type(item.get("bytes")) is int
+                    and isinstance(item.get("sha256"), str)
+                ):
+                    entries_by_name[item["name"]] = {
+                        "name": item["name"],
+                        "bytes": item["bytes"],
+                        "sha256": item["sha256"],
+                    }
+        removed_files: list[dict[str, Any]] = []
+        bytes_removed = 0
+        for entry in diag_files:
+            file_bytes, file_sha256 = _stream_file_digest(entry)
+            entries_by_name[entry.name] = {
+                "name": entry.name,
+                "bytes": file_bytes,
+                "sha256": file_sha256,
+            }
+            removed_files.append(
+                {
+                    "name": entry.name,
+                    "bytes": file_bytes,
+                    "retentionClass": RETENTION_CLASS_RAW_DIAGNOSTIC,
+                }
+            )
+            bytes_removed += file_bytes
+        pruned_files = [entries_by_name[name] for name in sorted(entries_by_name)]
+        expected_total = sum(int(item["bytes"]) for item in pruned_files)
+        needs_write = (
+            existing_record is None
+            or existing_record.get("prunedFiles") != pruned_files
+            or existing_record.get("totalBytes") != expected_total
+        )
+        if needs_write:
+            record = {
+                "schemaVersion": 1,
+                "dispatchId": path.name,
+                "retentionClass": "raw-diagnostics",
+                "decision": classification.decision or decision,
+                "prunedAt": utc_now(),
+                "totalBytes": expected_total,
+                "prunedFiles": pruned_files,
+            }
+            atomic_write_json(path / RETENTION_RECORD_FILE, record)
+        for entry in diag_files:
+            entry.unlink()
+        bytes_by_class = _empty_bytes_by_class()
+        bytes_by_class[RETENTION_CLASS_RAW_DIAGNOSTIC] = bytes_removed
+        return {
+            "dispatchId": path.name,
+            "retentionClass": RETENTION_CLASS_RAW_DIAGNOSTIC,
+            "bytes": bytes_removed,
+            "bytesByClass": bytes_by_class,
+            "files": removed_files,
+        }
+    finally:
+        with contextlib.suppress(OSError):
+            os.utime(path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+
+
+def cleanup_runs_report(
+    env: Mapping[str, str],
+    *,
+    older_than_seconds: float | None,
+    remove_all: bool,
+    retention_class: str | None = None,
+) -> tuple[list[Path], dict[str, Any]]:
+    normalized_class = _normalize_retention_class(retention_class)
     now = datetime.now(UTC).timestamp()
     removed: list[Path] = []
+    remove_runs: list[dict[str, Any]] = []
+    retained_runs: list[dict[str, Any]] = []
+
+    if normalized_class == "raw-diagnostics":
+        for path in list_runs(env):
+            try:
+                age_eligible = remove_all or (
+                    older_than_seconds is not None
+                    and now - path.stat().st_mtime >= older_than_seconds
+                )
+            except OSError:
+                continue
+            classification = classify_run_retention(env, path)
+            if classification.retention_class == RETENTION_CLASS_RECOVERY:
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": classification.reason,
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            if not age_eligible:
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "within-age-threshold",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            if not _raw_diagnostic_files(path):
+                reason = (
+                    "already-pruned"
+                    if (path / RETENTION_RECORD_FILE).is_file()
+                    else "no-raw-diagnostics"
+                )
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": reason,
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            with _abandoned_cleanup_lock(env, path):
+                pruned = _prune_raw_diagnostics_locked(
+                    env, path, decision=classification.decision or "usable"
+                )
+            if pruned is not None:
+                removed.append(path)
+                remove_runs.append(pruned)
+            else:
+                rechecked = classify_run_retention(env, path)
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": rechecked.retention_class,
+                        "reason": rechecked.reason,
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+        report = _build_report(
+            dry_run=False,
+            retention_class=normalized_class,
+            older_than_seconds=older_than_seconds,
+            remove_all=remove_all,
+            remove_runs=remove_runs,
+            retained_runs=retained_runs,
+        )
+        return removed, report
+
     for path in list_runs(env):
         reconciled = True
         try:
@@ -751,27 +1435,74 @@ def cleanup_runs(
         # survive several MCP restarts, but its staged prompt is disposable as
         # soon as request.json exists in the run directory.
         _scrub_durable_managed_prompt(env, path.name)
-        if remove_all or (
-            older_than_seconds is not None and now - path.stat().st_mtime >= older_than_seconds
-        ):
-            if _retain_abandoned_run(path) or _has_pending_ledger_events(path):
+        classification = classify_run_retention(env, path)
+        try:
+            age_eligible = remove_all or (
+                older_than_seconds is not None and now - path.stat().st_mtime >= older_than_seconds
+            )
+        except OSError:
+            continue
+        if age_eligible:
+            if _retain_abandoned_run(path):
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "abandoned-retained",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            if _has_pending_ledger_events(path):
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "pending-ledger",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
+            if _run_state_is_paused(path):
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "paused",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
                 continue
             if _managed_run_is_live(env, path) or _standalone_run_may_be_alive(env, path):
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "active",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
                 continue
             if not reconciled and _run_state_is_active(path):
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "active",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
                 continue  # its supervisor could not be judged; never delete a maybe-live run
-            workspace_record = path / "workspace.json"
-            if workspace_record.is_file():
-                retained_path: Path | None = None
-                try:
-                    workspace = json.loads(workspace_record.read_text(encoding="utf-8"))
-                    value = workspace.get("path")
-                    if isinstance(value, str) and value:
-                        retained_path = Path(value)
-                except OSError, json.JSONDecodeError, TypeError:
-                    pass
-                if retained_path is not None and retained_path.is_dir():
-                    continue
+            if _retained_workspace_path(path) is not None:
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "retained-workspace",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
+                continue
             from .channel import (
                 distill_before_cleanup,  # channel imports run_store; import at call time
             )
@@ -779,25 +1510,112 @@ def cleanup_runs(
             try:
                 distill_before_cleanup(env, path)
             except OSError:
+                retained_runs.append(
+                    {
+                        "dispatchId": path.name,
+                        "retentionClass": classification.retention_class,
+                        "reason": "distill-failed",
+                        "totalBytes": _run_total_bytes(path),
+                    }
+                )
                 continue  # keep the run until its routing signal can be recorded
             # Finalization can publish a receipt or stage a ledger event during distillation.
             with _abandoned_cleanup_lock(env, path):
                 if _retain_abandoned_run(path):
+                    retained_runs.append(
+                        {
+                            "dispatchId": path.name,
+                            "retentionClass": classification.retention_class,
+                            "reason": "abandoned-retained",
+                            "totalBytes": _run_total_bytes(path),
+                        }
+                    )
                     continue
                 if _standalone_run_may_be_alive(env, path) or _managed_run_is_live(env, path):
+                    retained_runs.append(
+                        {
+                            "dispatchId": path.name,
+                            "retentionClass": classification.retention_class,
+                            "reason": "active",
+                            "totalBytes": _run_total_bytes(path),
+                        }
+                    )
+                    continue
+                if _run_state_is_paused(path):
+                    retained_runs.append(
+                        {
+                            "dispatchId": path.name,
+                            "retentionClass": classification.retention_class,
+                            "reason": "paused",
+                            "totalBytes": _run_total_bytes(path),
+                        }
+                    )
                     continue
                 if _has_pending_ledger_events(path):
+                    retained_runs.append(
+                        {
+                            "dispatchId": path.name,
+                            "retentionClass": classification.retention_class,
+                            "reason": "pending-ledger",
+                            "totalBytes": _run_total_bytes(path),
+                        }
+                    )
                     continue
+                bytes_by_class, file_rows = _whole_run_file_breakdown(
+                    path, classification.retention_class
+                )
                 shutil.rmtree(path)
             # The run itself has been removed. A stale sidecar is safe to
             # clean on a later explicit cleanup pass.
             with contextlib.suppress(OSError):
                 _remove_managed_sidecar(env, path.name)
             removed.append(path)
+            remove_runs.append(
+                {
+                    "dispatchId": path.name,
+                    "retentionClass": classification.retention_class,
+                    "bytes": sum(bytes_by_class.values()),
+                    "bytesByClass": bytes_by_class,
+                    "files": file_rows,
+                }
+            )
+        else:
+            retained_runs.append(
+                {
+                    "dispatchId": path.name,
+                    "retentionClass": classification.retention_class,
+                    "reason": "within-age-threshold",
+                    "totalBytes": _run_total_bytes(path),
+                }
+            )
     _cleanup_orphaned_launches(
         env,
         now=now,
         older_than_seconds=older_than_seconds,
         remove_all=remove_all,
+    )
+    report = _build_report(
+        dry_run=False,
+        retention_class=normalized_class,
+        older_than_seconds=older_than_seconds,
+        remove_all=remove_all,
+        remove_runs=remove_runs,
+        retained_runs=retained_runs,
+    )
+    return removed, report
+
+
+def cleanup_runs(
+    env: Mapping[str, str],
+    *,
+    older_than_seconds: float | None,
+    remove_all: bool,
+    retention_class: str | None = None,
+) -> list[Path]:
+    removed, _report = cleanup_runs_report(
+        env,
+        older_than_seconds=older_than_seconds,
+        remove_all=remove_all,
+        retention_class=retention_class,
     )
     return removed
