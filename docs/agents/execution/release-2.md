@@ -103,7 +103,10 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | R17-E review fixes (D09) | Gemini via Antigravity | integration | report + diff | 4 reproducers fixed; E17 rerun | 40 focused, 643 related | scripts/release | Integrated after a host memory kill and one continuation. Integrator rechecked the hang and placeholder reproducers and a 960-case differential fuzz: 0 mismatches. |
 | U6 benchmark resolution (D10) | Grok Build | integration | report + diff | 1 ms external resolution | 32 bench tests | src/ | Integrated after a host memory kill and a restart. Child exit is observed through a pidfd. |
 | Review slice A (R16, R18, R19) | GLM-5.4 via OpenCode | integration | findings file | independent | reproduced findings | all | Done after a host memory kill and a restart: 10 confirmed findings, admitted as D11. |
-| A1 policy corrections (D11) | Gemini via Antigravity | 012d2af2 | report + diff | findings 1, 2, 4, 8, 9, 10 | regression tests failing on base | timing, cli | Running |
+| A1 policy corrections (D11) | Gemini via Antigravity | 012d2af2 | report + diff | findings 1, 2, 4, 8, 9, 10 | 104 focused, 628 related; 8 new tests fail on base | timing, cli | Integrated |
+| Review slice C (R16, R18, R19 groups, queue, explain, bench) | GLM-5.4 via OpenCode | e02eaa56 | findings file | independent | reproduced findings | all | Done: 9 confirmed findings, admitted as D13. |
+| C1 self-heal, queue group and scope corrections (D13) | Gemini via Antigravity | e809f960 | report + diff | findings 1, 2, 5, 9 | regression tests failing on base | explain, scheduler, bench | Running |
+| C2 explanation, acceptance and gate corrections (D13) | Grok Build | after A2 | report + diff | findings 3, 4, 6, 7, 8 | regression tests failing on base | resolver, queue | Queued |
 | A2 timing and trace corrections (D11) | Grok Build | 012d2af2 | report + diff | findings 3, 5, 6, 7 | regression tests failing on base | policy | Running |
 
 ## Release 2 closure
