@@ -16,7 +16,7 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate R17-B and R18-B1; then R18-B2 and R19-A, R19-B; then the controlled benchmark on the final candidate. |
+| Next action | Integrate R19-A; run R19-B; then full validation, independent review and the controlled benchmark on the final candidate. |
 
 ## Packages
 
@@ -90,8 +90,13 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | R16-U3 correlation and CLI | GLM-5.4 via OpenCode | 9706639b | report + diff | acceptance time across failed and retried attempts | correlation and CLI tests, release acceptance | dispatch | Integrated after one memory-pressure restart. 46 focused tests; 803 related agents tests. |
 | R2-RA benchmark surface binding | Gemini via Antigravity | b2152f7f | report + diff | release_acceptance green | release_acceptance suite | src/ | Integrated. Fixed the unbound `bench_routing_latency.py` surface left by R16-U4; 531 passed. |
 | R17-C retention classes | Gemini via Antigravity | f1633ac1 | report + diff | dry run mutates nothing; recovery runs untouched; retention.json before deletion | 7 retention tests, cleanup suites | dispatch | Integrated. 538 release-acceptance and retention tests passed after merge. |
-| R17-B bounded output reads | GLM-5.4 via OpenCode | 17f4799a | report + diff | 128 B / 8 MiB / 64 MiB bounded; Unicode; ENOSPC | output tests | retention | Running |
-| R18-B1 policy dispatch gate | Gemini via Antigravity | 17f4799a | report + diff | refusal before launch; one launch under simultaneous claims; resume never resets | policy dispatch tests | groups, self-heal | Running. R18-B was split into B1 (dispatch) and B2 (groups, self-heal) after two lane timeouts. |
+| R17-B bounded output reads | GLM-5.4 via OpenCode | 17f4799a | report + diff | 128 B / 8 MiB / 64 MiB bounded; Unicode; ENOSPC | output tests | retention | Integrated. GLM stalled with no output; rerouted to Gemini with a 2400 s timeout. Reads after child exit fell from 402,653,911 B to 134,349,357 B at 64 MiB with identical hashes. Integrator resolved the dispatch.py conflict with R18-B1. |
+| R18-B1 policy dispatch gate | Gemini via Antigravity | 17f4799a | report + diff | refusal before launch; one launch under simultaneous claims; resume never resets | policy dispatch tests | groups, self-heal | Integrated after one correction: review found a resumed run counted against its own attempt and kept a dead holder pid; fixed with `PolicyScope.resume`. |
+| R18-B2 groups and self-heal | Gemini via Antigravity | b87dfc4b | report + diff | local-only group never falls back to hosted; self-heal refused under spend limits | 9 group tests, 494 related | dispatch, policy | Integrated. Also fixed the pre-existing pty hermeticity defect in test_routes_setup. |
+| R18-C spec policy and auto-answers | Gemini via Antigravity | f70f38e6 | report + diff | workflow and queue policy keys; auto-answer refused before any model call | 12 spec tests, 830 related | dispatch, policy | Integrated after one correction narrowing the retry exclusion to policy refusals. |
+| R17-D bounded copies (D08) | Gemini via Antigravity | r2/r17-b | report + diff | 64 MiB peak at most 3x output | memory tests, 970 harness/adapter tests | policy, timing | Integrated. Peak 402,661,319 B to 134,482,074 B (2.004x) at 64 MiB; integrator differential fuzz of the span scanner against json.loads: 1,920 cases, 0 mismatches. |
+| R2-DOCS CLI reference | Gemini via Antigravity | integration | report + diff | docs/parser gate green | docs gate, link check | src/ | Integrated. |
+| R19-A routing explanation | Gemini via Antigravity | f70f38e6 | report + diff | zero side effects; frozen-snapshot parity; redaction | explain tests | dispatch | Running |
 
 ## Release 2 closure
 
@@ -103,3 +108,4 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 6. [ ] Integrated revision and post-merge CI are confirmed. Local main and the reviewed source are reconciled.
 7. [ ] Installation, offline smoke, preservation and rollback evidence are verified, or unchanged components are recorded with the reason.
 8. [ ] Closure record saved and cycle report delivered.
+
