@@ -1562,7 +1562,53 @@ def _routes_refresh(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _routes_resolve(spec: str, json_output: bool, env_values: bool = False) -> int:
+def _routes_resolve(
+    spec: str,
+    json_output: bool,
+    env_values: bool = False,
+    *,
+    explain_output: bool = False,
+    policy_file: str | None = None,
+    snapshot_file: str | None = None,
+) -> int:
+    if (policy_file is not None or snapshot_file is not None) and not explain_output:
+        print(
+            "pitwall agents profiles resolve: --policy and --snapshot require --explain",
+            file=sys.stderr,
+        )
+        return 64
+    if explain_output:
+        from . import policy as _policy
+        from . import route_explain
+
+        try:
+            registry, config, home = _routes_context()
+            policy_doc = _policy.load_policy(policy_file) if policy_file is not None else None
+            snapshot = (
+                route_explain.load_snapshot(snapshot_file)
+                if snapshot_file is not None
+                else route_explain.availability_snapshot(
+                    os.environ, config, registry=registry, home=home
+                )
+            )
+            trace = route_explain.explain(
+                spec,
+                env=os.environ,
+                config=config,
+                now=snapshot.now,
+                policy=policy_doc,
+                availability=snapshot,
+                registry=registry,
+                home=home,
+            )
+        except (_policy.PolicyError, ProfilesError, RegistryError, OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return EX_CONFIG
+        if json_output:
+            print(json.dumps(trace, indent=2, sort_keys=True))
+        else:
+            sys.stdout.write(route_explain.render_explain_text(trace))
+        return 0
     try:
         registry, config, home = _routes_context()
         resolved = resolve_profile(
@@ -2815,6 +2861,23 @@ def _add_routes_commands(subparsers: Any) -> None:
         action="store_true",
         help="Include environment values in --json output. These may include credentials.",
     )
+    routes_resolve.add_argument(
+        "--explain",
+        action="store_true",
+        help="Show an offline routing explanation trace without launching providers or writing state.",
+    )
+    routes_resolve.add_argument(
+        "--policy",
+        dest="policy_file",
+        metavar="FILE",
+        help="Evaluate a task policy JSON file with --explain.",
+    )
+    routes_resolve.add_argument(
+        "--snapshot",
+        dest="snapshot_file",
+        metavar="FILE",
+        help="Evaluate a frozen availability snapshot JSON file with --explain.",
+    )
     routes_probe = routes_commands.add_parser("probe", help="Probe a profile's endpoint.")
     routes_probe.add_argument("name")
     routes_probe.add_argument("--json", action="store_true", dest="json_output")
@@ -3075,7 +3138,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.routes_command == "show":
             return _routes_show(args.name)
         if args.routes_command == "resolve":
-            return _routes_resolve(args.spec, args.json_output, args.env_values)
+            return _routes_resolve(
+                args.spec,
+                args.json_output,
+                args.env_values,
+                explain_output=args.explain,
+                policy_file=args.policy_file,
+                snapshot_file=args.snapshot_file,
+            )
         if args.routes_command == "probe":
             return _routes_probe(args.name, args.json_output, args.timeout)
         if args.routes_command == "discover":
