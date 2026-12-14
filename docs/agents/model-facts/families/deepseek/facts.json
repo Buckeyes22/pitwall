@@ -4,10 +4,10 @@
   "promptReference": "prompting/deepseek-prompting-reference.md",
   "runtimeReference": "references/model-prompting.md#deepseek-v4",
   "models": {
-    "deepseek-v4.1-flash-1017": {
+    "deepseek-v4.1-flash-1214": {
       "status": "current",
-      "displayName": "DeepSeek V4.1 Flash 1017",
-      "artifact": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "artifact": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
       "routes": [
         {
           "harness": "opencode",
@@ -15,6 +15,178 @@
           "model": "opencode-go/deepseek-v4.1-flash"
         }
       ],
+      "facts": {
+        "revision": {
+          "value": "1589ebaad349c28fa53ee02584ff0b48c1728522",
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "record.json sha"
+            }
+          ]
+        },
+        "parameters": {
+          "value": 763205315794,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "record.json safetensors.total"
+            }
+          ]
+        },
+        "license": {
+          "value": {
+            "name": "MIT",
+            "url": null
+          },
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "record.json cardData"
+            }
+          ]
+        },
+        "contextWindow": {
+          "value": 1048576,
+          "method": "extracted",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "config.json"
+            }
+          ]
+        },
+        "samplingDefaults": {
+          "value": {
+            "temperature": 1.0,
+            "top_p": 1.0
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "README.md, Minimal Inference, recommended sampling parameters"
+            }
+          ],
+          "note": "The release has no generation_config.json; the README table recommends temperature 1.0 and top_p 1.0."
+        },
+        "maxOutput": {
+          "value": 384000,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "deepseek-pricing",
+              "locator": "Model Details, MAX OUTPUT row, MAXIMUM 384K"
+            }
+          ],
+          "note": "The page writes 384K without saying whether K is 1000 or 1024; 384000 is recorded."
+        },
+        "inputModalities": {
+          "value": [
+            "text",
+            "image"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "deepseek-pricing",
+              "locator": "Model Details, Vision row"
+            },
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "record.json pipeline_tag image-text-to-text"
+            }
+          ]
+        },
+        "effortValues": {
+          "value": [
+            "low",
+            "high",
+            "max"
+          ],
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "chat_template.jinja, header comment and effort_map"
+            },
+            {
+              "source": "deepseek-thinking",
+              "locator": "Thinking Mode Toggle and Effort Control, effort parameter values low/high/max"
+            }
+          ],
+          "note": "The open weights also take a numeric effort from 1 to 100; hosted routes expose only the three names."
+        },
+        "effortDefault": {
+          "value": "high",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "chat_template.jinja, header comment (default high)"
+            },
+            {
+              "source": "deepseek-thinking",
+              "locator": "Thinking Mode Toggle and Effort Control, note 1"
+            }
+          ]
+        },
+        "effortOnOther": {
+          "value": {
+            "behaviour": "coerced",
+            "map": {
+              "minimal": "low",
+              "medium": "high",
+              "xhigh": "high",
+              "ultra": "max"
+            }
+          },
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "deepseek-thinking",
+              "locator": "Thinking Mode Toggle and Effort Control, note 2, mapping table"
+            },
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "chat_template.jinja, effort_map (minimal and low 50, medium/high/xhigh 75, max 100)"
+            }
+          ]
+        },
+        "thinkingCanDisable": {
+          "value": true,
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "hf-deepseek-v4.1-flash-1214",
+              "locator": "chat_template.jinja, thinking_mode selection (thinking=false, enable_thinking=false or effort none)"
+            },
+            {
+              "source": "deepseek-thinking",
+              "locator": "Thinking Mode Toggle and Effort Control"
+            }
+          ]
+        },
+        "released": {
+          "value": "2026-12-14",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "deepseek-updates",
+              "locator": "Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update"
+            }
+          ]
+        }
+      }
+    },
+    "deepseek-v4.1-flash-1017": {
+      "status": "current",
+      "displayName": "DeepSeek V4.1 Flash 1017",
+      "artifact": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "routes": [],
       "facts": {
         "revision": {
           "value": "08c8657f02291e11b6f6b63e0e16014f8e748518",
@@ -177,6 +349,16 @@
             {
               "source": "deepseek-updates",
               "locator": "Date: 2026-10-17, DeepSeek-V4.1-Flash-1017 Update"
+            }
+          ]
+        },
+        "successor": {
+          "value": "deepseek-v4.1-flash-1214",
+          "method": "reviewed",
+          "evidence": [
+            {
+              "source": "deepseek-updates",
+              "locator": "Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update"
             }
           ]
         }
@@ -468,12 +650,12 @@
           "note": "The change log entry dated 2026-09-10 announces the retirement; the page gives no separate cut-off date, and the old names are still accepted."
         },
         "successor": {
-          "value": "deepseek-v4.1-flash-1017",
+          "value": "deepseek-v4.1-flash-1214",
           "method": "reviewed",
           "evidence": [
             {
               "source": "deepseek-pricing",
-              "locator": "Model Details, note 1 (legacy names served by DeepSeek-V4.1-Flash-1017)"
+              "locator": "Model Details, note 1 (legacy names served by DeepSeek-V4.1-Flash-1214)"
             }
           ],
           "note": "The API name of DeepSeek-V4.1-Flash; the retired names are temporarily routed to it."
@@ -694,12 +876,12 @@
           "note": "The change log entry dated 2026-09-10 announces the retirement; the page gives no separate cut-off date, and the old names are still accepted."
         },
         "successor": {
-          "value": "deepseek-v4.1-flash-1017",
+          "value": "deepseek-v4.1-flash-1214",
           "method": "reviewed",
           "evidence": [
             {
               "source": "deepseek-pricing",
-              "locator": "Model Details, note 1 (legacy names served by DeepSeek-V4.1-Flash-1017)"
+              "locator": "Model Details, note 1 (legacy names served by DeepSeek-V4.1-Flash-1214)"
             }
           ],
           "note": "The API name of DeepSeek-V4.1-Flash; the retired names are temporarily routed to it."
@@ -816,7 +998,7 @@
     },
     {
       "id": "deepseek-retired-flash-names",
-      "text": "The API names deepseek-v4-flash and deepseek-v4-flash-vision-exp are retired models: requests are served by V4.1 Flash 1017 and billed at its price. Use deepseek-flash.",
+      "text": "The API names deepseek-v4-flash and deepseek-v4-flash-vision-exp are retired models: requests are served by V4.1 Flash 1214 and billed at its price. Use deepseek-flash.",
       "applies": [
         "deepseek-v4-flash",
         "deepseek-v4-flash-vision-exp"
@@ -828,7 +1010,7 @@
         "card",
         "reference"
       ],
-      "reviewedAt": "2026-11-24"
+      "reviewedAt": "2026-12-14"
     },
     {
       "id": "deepseek-agentic-top-p",
@@ -875,24 +1057,26 @@
     },
     {
       "id": "deepseek-flash-api-name",
-      "text": "Call DeepSeek V4.1 Flash on the API as deepseek-flash, which now serves the 1017 update; it takes image input, unlike V4 Pro, and thinking is on by default at high effort.",
+      "text": "Call DeepSeek V4.1 Flash on the API as deepseek-flash, which now serves the 1214 update; it takes image input, unlike V4 Pro, and thinking is on by default at high effort.",
       "applies": [
+        "deepseek-v4.1-flash-1214",
         "deepseek-v4.1-flash-1017",
         "deepseek-v4.1-flash"
       ],
       "class": "vendor",
       "source": "deepseek-pricing",
-      "locator": "Model Details, MODEL and Vision rows",
+      "locator": "Model Details, MODEL VERSION, THINKING MODE and Vision rows, note 1",
       "surfaces": [
         "reference",
         "ledger"
       ],
-      "reviewedAt": "2026-11-24"
+      "reviewedAt": "2026-12-14"
     },
     {
       "id": "deepseek-flash-effort-api",
       "text": "The API accepts low, high, and max effort; the open weights also take a numeric effort from 1 to 100, which hosted routes do not expose.",
       "applies": [
+        "deepseek-v4.1-flash-1214",
         "deepseek-v4.1-flash-1017",
         "deepseek-v4.1-flash"
       ],
@@ -949,6 +1133,51 @@
         "ledger"
       ],
       "reviewedAt": "2026-11-24"
+    },
+    {
+      "id": "deepseek-flash-1214-sampling",
+      "text": "The V4.1 Flash 1214 model card recommends temperature 1.0 and top_p 1.0, a 1M context window and max_tokens of at least 256K, the same values as the 1017 card.",
+      "applies": [
+        "deepseek-v4.1-flash-1214"
+      ],
+      "class": "artifact",
+      "source": "hf-deepseek-v4.1-flash-1214",
+      "locator": "README.md, Minimal Inference, recommended sampling parameters",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-14"
+    },
+    {
+      "id": "deepseek-flash-1214-parallel-tools",
+      "text": "The 1214 update keeps total output length close to 1017 and calls tools in parallel, which cuts the number of waits for tool results and shortens end-to-end task time.",
+      "applies": [
+        "deepseek-v4.1-flash-1214"
+      ],
+      "class": "vendor",
+      "source": "deepseek-updates",
+      "locator": "Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update, Performance–time Pareto improvement, last paragraph",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-14"
+    },
+    {
+      "id": "deepseek-flash-1214-computer-use",
+      "text": "The 1214 update can operate a computer for long-horizon tasks through an agent harness, in DeepSeek Harness, Codex, Claude Code, and OpenCode, with backends such as DSH CUA, Trycua, or Codex CUA.",
+      "applies": [
+        "deepseek-v4.1-flash-1214"
+      ],
+      "class": "vendor",
+      "source": "deepseek-updates",
+      "locator": "Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update, Computer Use",
+      "surfaces": [
+        "reference",
+        "ledger"
+      ],
+      "reviewedAt": "2026-12-14"
     }
   ]
 }

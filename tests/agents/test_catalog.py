@@ -58,7 +58,7 @@ class CatalogTests(unittest.TestCase):
             "muse-spark": ["muse-spark-open-816b-a42b"],
             "minimax": ["minimax-m3.1-flash"],
             "kimi": ["kimi-k3.1-pro"],
-            "deepseek": ["deepseek-v4.1-flash-1017"],
+            "deepseek": ["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"],
             "longcat": ["longcat-2.5"],
         }
         for family, names in families.items():

@@ -6,7 +6,7 @@
 
 | Model | Harness | Host | Model id on the route | Context | Effort | Web search | Batch |
 |---|---|---|---|---|---|---|---|
-| `deepseek-v4.1-flash-1017` | opencode | opencode-go | `opencode-go/deepseek-v4.1-flash` | 1,000,000 tokens, output 384,000 | low, high, max (default high) |  |  |
+| `deepseek-v4.1-flash-1214` | opencode | opencode-go | `opencode-go/deepseek-v4.1-flash` | 1,000,000 tokens, output 384,000 | low, high, max (default high) |  |  |
 | `deepseek-v4-pro` | opencode | opencode-go | `opencode-go/deepseek-v4-pro` | 1,000,000 tokens, output 384,000 | high, max |  |  |
 
 ## Open weights
@@ -15,6 +15,7 @@ Check the served ID and context limit on your endpoint.
 
 | Model | Checkpoint | Context | Effort |
 |---|---|---|---|
+| `deepseek-v4.1-flash-1214` | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | 1,048,576 tokens, output 384,000 | low, high, max (default high) |
 | `deepseek-v4.1-flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 1,048,576 tokens, output 384,000 | low, high, max (default high) |
 | `deepseek-v4.1-flash` | `deepseek-ai/DeepSeek-V4.1-Flash` | 1,048,576 tokens, output 384,000 | low, high, max (default high) |
 | `deepseek-v4-pro` | `deepseek-ai/DeepSeek-V4-Pro-0813` | 1,048,576 tokens, output 384,000 |  |
@@ -23,15 +24,18 @@ Check the served ID and context limit on your endpoint.
 
 - Stated by vendor (deepseek-thinking, Input and Output Parameters): In thinking mode temperature and both penalties are accepted but ignored. On deepseek-flash, top_p below 0.95 becomes 0.95 and non-thinking fixes it at 1.0; V4 Pro ignores top_p while thinking.
 - Stated by vendor (deepseek-thinking, Input and Output Parameters, reasoning_content): When a request carries tools, send earlier turns' reasoning_content back with them; without tools the API ignores it and drops it from the context.
-- Stated by vendor (deepseek-pricing, Model Details, note 1): The API names deepseek-v4-flash and deepseek-v4-flash-vision-exp are retired models: requests are served by V4.1 Flash 1017 and billed at its price. Use deepseek-flash.
+- Stated by vendor (deepseek-pricing, Model Details, note 1): The API names deepseek-v4-flash and deepseek-v4-flash-vision-exp are retired models: requests are served by V4.1 Flash 1214 and billed at its price. Use deepseek-flash.
 - Shown by artifact (hf-deepseek-v4-pro-0813, README.md, How to Run Locally): For agentic work the model files recommend temperature 1.0 with top_p 0.95, and top_p 1.0 otherwise. Give high and max effort up to 384K output tokens.
 - Stated by vendor (deepseek-pricing, Model Details, Vision row): V4 Pro takes no image input on the API; use V4.1 Flash, or the open Vision Exp weights, when images are part of the task.
 - Stated by vendor (deepseek-pricing, Model Details, Features table): FIM and chat prefix completion are beta features; FIM works only with thinking turned off.
-- Stated by vendor (deepseek-pricing, Model Details, MODEL and Vision rows): Call DeepSeek V4.1 Flash on the API as deepseek-flash, which now serves the 1017 update; it takes image input, unlike V4 Pro, and thinking is on by default at high effort.
+- Stated by vendor (deepseek-pricing, Model Details, MODEL VERSION, THINKING MODE and Vision rows, note 1): Call DeepSeek V4.1 Flash on the API as deepseek-flash, which now serves the 1214 update; it takes image input, unlike V4 Pro, and thinking is on by default at high effort.
 - Shown by artifact (hf-deepseek-v4.1-flash, README.md, Evaluation, reasoning effort): The API accepts low, high, and max effort; the open weights also take a numeric effort from 1 to 100, which hosted routes do not expose.
 - Shown by artifact (hf-deepseek-v4.1-flash, README.md, Minimal Inference, recommended sampling parameters): Give V4.1 Flash at least 256K max_tokens for agentic work; the model card recommends that floor, with temperature 1.0 and top_p 0.95.
 - Shown by artifact (hf-deepseek-v4.1-flash-1017, README.md, Minimal Inference, recommended sampling parameters): The V4.1 Flash 1017 model card recommends temperature 1.0 and top_p 1.0, with max_tokens of at least 256K; the earlier release allowed top_p 0.95 as well.
 - Stated by vendor (deepseek-updates, Date: 2026-10-17, DeepSeek-V4.1-Flash-1017 Update, last paragraph): DeepSeek tuned the 1017 update for shorter runs in DeepSeek Harness and similar tools, and asks DeepSeek Harness users to move to 0.2.1-rc.1 or later.
+- Shown by artifact (hf-deepseek-v4.1-flash-1214, README.md, Minimal Inference, recommended sampling parameters): The V4.1 Flash 1214 model card recommends temperature 1.0 and top_p 1.0, a 1M context window and max_tokens of at least 256K, the same values as the 1017 card.
+- Stated by vendor (deepseek-updates, Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update, Performance–time Pareto improvement, last paragraph): The 1214 update keeps total output length close to 1017 and calls tools in parallel, which cuts the number of waits for tool results and shortens end-to-end task time.
+- Stated by vendor (deepseek-updates, Date: 2026-12-14, DeepSeek-V4.1-Flash-1214 Update, Computer Use): The 1214 update can operate a computer for long-horizon tasks through an agent harness, in DeepSeek Harness, Codex, Claude Code, and OpenCode, with backends such as DSH CUA, Trycua, or Codex CUA.
 
 ## Disagreements
 
@@ -43,7 +47,6 @@ Check the served ID and context limit on your endpoint.
 
 - deepseek-pricing: changed since it was reviewed
 - deepseek-thinking: changed since it was reviewed
-- deepseek-updates: changed since it was reviewed
 - hf-deepseek-v4.1-flash: changed since it was reviewed
 
 ## Not published
@@ -56,7 +59,8 @@ Check the served ID and context limit on your endpoint.
 |---|---|---|---|---|
 | deepseek-pricing | vendor | model | 2026-09-28 | <https://api-docs.deepseek.com/quick_start/pricing> |
 | deepseek-thinking | vendor | effort | 2026-09-28 | <https://api-docs.deepseek.com/guides/thinking_mode> |
-| deepseek-updates | vendor | changes | 2026-09-28 | <https://api-docs.deepseek.com/updates> |
+| deepseek-updates | vendor | changes | 2026-12-14 | <https://api-docs.deepseek.com/updates> |
+| hf-deepseek-v4.1-flash-1214 | artifact | model | 2026-12-14 | <https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214> |
 | hf-deepseek-v4.1-flash-1017 | artifact | model | 2026-12-13 | <https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017> |
 | hf-deepseek-v4.1-flash | artifact | model | 2026-09-28 | <https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash> |
 | hf-deepseek-v4-flash-0731 | artifact | model | 2026-09-28 | <https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-0731> |

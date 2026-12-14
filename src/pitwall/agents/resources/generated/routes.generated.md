@@ -76,6 +76,7 @@ Harness-independent families with full seed cards, then the lightweight picker c
 | `longcat-2.5` | `meituan-longcat/LongCat-2.5` | Meituan | MIT | 524288 | chat-template enable_thinking (default false) | [card](https://huggingface.co/meituan-longcat/LongCat-2.5) |
 | `kimi-k3.1-pro` | `moonshotai/Kimi-K3.1-Pro` | Moonshot AI | kimi-k3.1-pro | 1048576 | reasoning_effort low/high/max (default max), always thinking | [card](https://huggingface.co/moonshotai/Kimi-K3.1-Pro) |
 | `deepseek-v4.1-flash-1017` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | DeepSeek | MIT | 1048576 | Use the native DeepSeek encoding for thinking controls | [card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) |
+| `deepseek-v4.1-flash-1214` | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | DeepSeek | MIT | 1048576 | Use the native DeepSeek encoding for thinking controls | [card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) |
 
 
 Unknown model IDs remain pass-through when the harness CLI accepts them. This catalog is routing guidance, not a live harness availability claim.

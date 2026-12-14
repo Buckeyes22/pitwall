@@ -6,9 +6,9 @@
 
 | Fact | Value | Sources |
 |---|---|---|
-| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1017): contextWindow | `1000000` | opencode-go-models |
-| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1017): maxOutput | `384000` | opencode-go-models |
-| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1017): effortValues | `["low", "high", "max"]` | opencode-go-models |
+| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1214): contextWindow | `1000000` | opencode-go-models |
+| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1214): maxOutput | `384000` | opencode-go-models |
+| deepseek-v4.1-flash (serves families/deepseek#deepseek-v4.1-flash-1214): effortValues | `["low", "high", "max"]` | opencode-go-models |
 | kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): contextWindow | `1048576` | opencode-go-models |
 | kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): maxOutput | `1048576` | opencode-go-models |
 | kimi-k3.1-pro (serves families/kimi#kimi-k3.1-pro): effortValues | `["low", "high", "max"]` | opencode-go-models |
