@@ -482,3 +482,71 @@ Closure check 9. The completion report identifies the accepted scope,
 integrated revision, installation, rollback, measured outcomes and limits.
 The post-merge record stays local on docs/routing-release-1-closeout.
 No second deployment or subsequent release is part of this cycle.
+
+## E17 · R17
+
+Start 16931f0f. Bounded reads, streaming hashes, a streaming ledger and
+explicit retention classes. Measured on the integration worktree with
+traced allocation; candidate code at f4264b48.
+
+- **Ten-row ledger query.** Incremental traced peak at 1k / 25k / 250k
+  ledger rows fell from 1,188,594 / 30,015,508 / 300,909,058 B to
+  136,768 / 136,786 / 136,796 B. Growth from 25k to 250k is 1.0001x
+  (target below 2x); the peak is far under the 5 MiB target. Totals hash
+  identical to the old algorithm (R17-A).
+- **Output sizes.** 128 B, 8 MiB and 64 MiB outputs keep identical hashes,
+  valid Unicode boundaries and visible truncation. Reads after child exit at
+  64 MiB fell from 402,653,911 B to 134,349,357 B (R17-B); peak copies at
+  64 MiB fell from 402,661,319 B to 134,482,074 B, 2.004x the output
+  (R17-D); 8 MiB peak 17,041,562 B. Constrained disk (ENOSPC) is covered by
+  tests.
+- **Correctness.** The span scanner matched `json.loads` on 1,920 generated
+  cases and, after the slice B corrections (D09), on a further 960: 0
+  mismatches. The hang and placeholder reproducers from review slice B pass.
+- **Retention.** Retention classes apply to raw diagnostics, accepted
+  artifacts and recovery data; a dry run mutates nothing, active, paused,
+  disputed and unconfirmed runs are untouched, and `retention.json` is
+  written before any deletion (R17-C).
+
+## E18 · R18
+
+Start 16931f0f. Optional per-task policy (providers, routes, locality,
+attempts, elapsed time, concurrency, tokens, spend) with atomic
+reservations, enforced at direct, group, managed, workflow, queue,
+self-heal and auto-answer launch paths.
+
+- A local-only task and a local-only group never fall back to a hosted
+  route; self-heal evaluates the full policy read-only before any broker
+  call (R18-B2, D13).
+- A first attempt that consumes the budget refuses the next with exit 78
+  and a redacted reason. Eight processes racing for the last allowance
+  produce one reservation (R18-A).
+- Unknown price or usage stays unknown and blocks token and spend limits,
+  including a resumed attempt that dies before pausing or settling (D14).
+- Resume preserves consumed allowances: paused usage accumulates, a dead
+  sibling is reconciled without counting the resumed attempt against
+  itself, and a resume refused by policy settles its reservation (D11, D14).
+- Queue route groups choose and fail over only among members the task
+  policy allows; a task with no allowed member fails with the policy
+  refusal (D13).
+- Reasons, scope state and decision records redact credentials, private
+  URLs and account identifiers, including group decision records and group
+  skip lines (D11, D13, D14).
+
+## E19 · R19
+
+Start 16931f0f. Offline explanation in profile resolution and a decision
+trace per dispatch in run inspection and the board.
+
+- `profiles resolve <route> --explain` launches no provider and writes no
+  state: on an empty state root it wrote no files and printed no URL or
+  email (R19-A).
+- A frozen-snapshot parity suite shows the explanation agrees with
+  dispatch, including group members that need self-heal and a route both
+  resting and refused (D13).
+- Every dispatch writes a decision sidecar shown by `runs show --decision`
+  and the board, adding about 4 ms per dispatch. A resumed refusal records
+  remaining limits that include earlier consumption and marks the candidate
+  ineligible with the refusal code (D14).
+- Credential patterns and whole account tokens are redacted in every trace
+  (D13).
