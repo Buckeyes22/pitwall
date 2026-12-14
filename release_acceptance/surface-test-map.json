@@ -267,9 +267,9 @@
       "reviewed_oracle": "backend is internal and egress is not"
     },
     "ops:script:scripts/release/bench_routing_latency.py": {
-      "test_node_id": "tests/release/test_bench_routing_latency.py::test_summarize_condition_computes_ratios_paired_diff_and_candidate_timing",
+      "test_node_id": "tests/test_bench_routing_latency.py::test_summarize_condition_computes_ratios_paired_diff_and_candidate_timing",
       "framework": "pytest",
-      "proof_lane": "release",
+      "proof_lane": "hermetic",
       "reviewed_oracle": "paired condition summaries compute median/p95 ratios, paired diff, gate verdict, and candidate timing metrics"
     },
     "ops:script:scripts/release/inspect_artifacts.py": {

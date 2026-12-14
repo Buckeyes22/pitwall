@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 _SCRIPT_PATH = (
-    Path(__file__).resolve().parents[2] / "scripts" / "release" / "bench_routing_latency.py"
+    Path(__file__).resolve().parents[1] / "scripts" / "release" / "bench_routing_latency.py"
 )
 
 
