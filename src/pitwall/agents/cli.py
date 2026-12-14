@@ -15,7 +15,10 @@ import tempfile
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from .timing import PhaseClock
 
 from pitwall.providers.model_studio import catalog as model_studio
 
@@ -2718,6 +2721,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pitwall agents requires Python {python_requirement()}", file=sys.stderr)
         return 127
     requested = sys.argv[1:] if argv is None else argv
+    entry_clock: PhaseClock | None = None
+    if requested[:1] in (["_shim"], ["dispatch"]) or requested[:2] == ["runs", "resume"]:
+        from . import timing
+
+        entry_clock = timing.PhaseClock()
+        startup_ms = timing.process_age_ms()
+        if startup_ms is not None:
+            entry_clock.add("cliStartup", startup_ms)
     if requested[:1] == ["migrate"] and not {"-h", "--help"} & set(requested):
         # migrate exists to report the legacy variables, so it must run when they are set.
         from . import migrate
@@ -2762,7 +2773,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.harness == "route":
             return dispatch_profile(args.harness_args)
-        return dispatch_legacy(args.harness, args.harness_args)
+        return dispatch_legacy(args.harness, args.harness_args, clock=entry_clock)
     if args.command == "doctor":
         return _doctor(
             args.harness,
@@ -2890,7 +2901,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.runs_command == "resume":
         from .dispatch import resume_legacy
 
-        return resume_legacy(args.dispatch_id, environ=os.environ)
+        return resume_legacy(args.dispatch_id, environ=os.environ, clock=entry_clock)
     if args.runs_command == "stop":
         return _runs_stop(args.dispatch_id, args.message, args.grace)
     if args.runs_command == "deliver":

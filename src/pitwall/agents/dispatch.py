@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from . import ledger_repair, replay
+from . import ledger_repair, replay, timing
 
 if TYPE_CHECKING:
     from .profiles_resolve import ResolvedProfile
@@ -111,8 +112,64 @@ _DISPATCHER_IDENTITY = (
     "PITWALL_AGENTS_WORKFLOW_ID",
     "PITWALL_AGENTS_TASK_ID",
     "PITWALL_AGENTS_GROUP_CONTEXT",
+    # Queue timing is dispatcher-side. The child harness must not observe it.
+    "PITWALL_AGENTS_QUEUED_AT",
+    "PITWALL_AGENTS_QUEUE_TASK_ID",
     MANAGED_LAUNCH_ENV,
 )
+
+
+def _wall_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def _elapsed_wall_ms(earlier: datetime, later: datetime) -> int:
+    delta = later - earlier
+    if delta <= timedelta(0):
+        return 0
+    return int(delta // timedelta(milliseconds=1))
+
+
+def _sum_optional_int(left: Any, right: Any) -> int | None:
+    left_ok = type(left) is int and left >= 0
+    right_ok = type(right) is int and right >= 0
+    if not left_ok and not right_ok:
+        return None
+    return (int(left) if left_ok else 0) + (int(right) if right_ok else 0)
+
+
+def _max_optional_int(left: Any, right: Any) -> int | None:
+    left_ok = type(left) is int and left >= 0
+    right_ok = type(right) is int and right >= 0
+    if left_ok and right_ok:
+        return max(int(left), int(right))
+    if left_ok:
+        return int(left)
+    if right_ok:
+        return int(right)
+    return None
+
+
+def _ensure_clock(clock: timing.PhaseClock | None) -> timing.PhaseClock:
+    if clock is None:
+        clock = timing.PhaseClock()
+    if clock.ms("cliStartup") is None:
+        startup_ms = timing.process_age_ms()
+        if startup_ms is not None:
+            clock.add("cliStartup", startup_ms)
+    return clock
 
 
 def _group_context(raw: str | None, harness_id: str) -> dict[str, Any] | None:
@@ -150,6 +207,7 @@ def _ledger_record(
     hold: bool = False,
     exit_code: int | None = None,
     wall_seconds: int | None = None,
+    wall_ms: int | None = None,
     outcome: str | None = None,
     supervisor_timeout: bool | None = None,
     workspace: str = "shared",
@@ -199,6 +257,8 @@ def _ledger_record(
         record["exit"] = exit_code
     if wall_seconds is not None:
         record["wall_s"] = wall_seconds
+    if wall_ms is not None:
+        record["wall_ms"] = wall_ms
     if outcome is not None:
         record["outcome"] = outcome
     if supervisor_timeout is not None:
@@ -868,8 +928,12 @@ def dispatch_legacy(
     *,
     environ: Mapping[str, str] | None = None,
     route: ResolvedProfile | None = None,
+    clock: timing.PhaseClock | None = None,
+    wall_started_at: datetime | None = None,
 ) -> int:
     """Supervisor entry point: SIGTERM/SIGHUP request a graceful abort instead of killing the supervisor."""
+    phase_clock = _ensure_clock(clock)
+    entry_wall = wall_started_at if wall_started_at is not None else _wall_now()
     abort = threading.Event()
     abort_reasons: list[str] = []
 
@@ -890,6 +954,8 @@ def dispatch_legacy(
             route=route,
             abort=abort,
             abort_reasons=abort_reasons,
+            clock=phase_clock,
+            wall_started_at=entry_wall,
         )
     finally:
         for signum, handler in previous.items():
@@ -922,8 +988,22 @@ def _dispatch_legacy(
     route: ResolvedProfile | None = None,
     abort: Any,
     abort_reasons: list[str],
+    clock: timing.PhaseClock | None = None,
+    wall_started_at: datetime | None = None,
 ) -> int:
-    run = _LegacyDispatch(harness_id, argv, environ, route, abort, abort_reasons)
+    phase_clock = _ensure_clock(clock)
+    entry_wall = wall_started_at if wall_started_at is not None else _wall_now()
+    run = _LegacyDispatch(
+        harness_id,
+        argv,
+        environ,
+        route,
+        abort,
+        abort_reasons,
+        clock=phase_clock,
+        wall_started_at=entry_wall,
+    )
+    run._begin_phase("resolution")
     for step in (
         run.parse_request,
         run.open_run,
@@ -931,15 +1011,22 @@ def _dispatch_legacy(
         run.check_binary,
         run.load_prompt,
         run.deliver_prompt,
-        run.prepare_workspace,
     ):
         exit_code = step()
         if exit_code is not None:
+            run._end_active_phase()
             return exit_code
+    run._end_phase("resolution")
+    run._begin_phase("workspace")
+    exit_code = run.prepare_workspace()
+    run._end_active_phase()
+    if exit_code is not None:
+        return exit_code
     run.launch_child()
-    run.render_output()
-    run.apply_soft_denial()
-    run.check_response()
+    with run.clock.measure("postprocess"):
+        run.render_output()
+        run.apply_soft_denial()
+        run.check_response()
     return run.finish()
 
 
@@ -958,6 +1045,9 @@ class _LegacyDispatch:
         route: ResolvedProfile | None,
         abort: Any,
         abort_reasons: list[str],
+        *,
+        clock: timing.PhaseClock | None = None,
+        wall_started_at: datetime | None = None,
     ) -> None:
         self.harness_id = harness_id
         self.argv = argv
@@ -965,10 +1055,19 @@ class _LegacyDispatch:
         self.abort = abort
         self.abort_reasons = abort_reasons
         self.env = dict(os.environ if environ is None else environ)
+        self.clock = _ensure_clock(clock)
+        self.wall_started_at = wall_started_at if wall_started_at is not None else _wall_now()
+        self._active_phase: str | None = None
+        self._prior_timing: dict[str, Any] | None = None
         # Internal resume handoff (set by resume_legacy only): re-enter a paused
         # run with the same dispatch id and attempt+1. Popped here so child
         # harnesses never inherit it.
         self.resume_mode = self.env.pop("PITWALL_AGENTS_RESUME", "0") == "1"
+        self.queue_task_id = self.env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None
+        if not self.resume_mode and self.clock.ms("queueWait") is None:
+            queued_at = _parse_iso_utc(self.env.get("PITWALL_AGENTS_QUEUED_AT"))
+            if queued_at is not None:
+                self.clock.add("queueWait", _elapsed_wall_ms(queued_at, self.wall_started_at))
         # Route-group attempt record (set by route-shim for a group member). Popped
         # here like the resume handoff so the harness environment never carries it;
         # the run record and the dispatch.created event report it instead.
@@ -990,6 +1089,142 @@ class _LegacyDispatch:
         self.changeset: Changeset | None = None
         # Why apply_soft_denial rewrote a zero exit to 77; None when it did not.
         self.soft_denial_reason: str | None = None
+
+    def _begin_phase(self, phase: str) -> None:
+        self.clock.begin(phase)
+        self._active_phase = phase
+
+    def _end_phase(self, phase: str) -> None:
+        if self._active_phase == phase:
+            self.clock.end(phase)
+            self._active_phase = None
+
+    def _end_active_phase(self) -> None:
+        if self._active_phase is not None:
+            phase = self._active_phase
+            self._active_phase = None
+            self.clock.end(phase)
+
+    def _prior_end_to_end_ms(self) -> int:
+        if self._prior_timing is None:
+            return 0
+        prior = self._prior_timing.get("endToEndMs")
+        return prior if type(prior) is int and prior >= 0 else 0
+
+    def _elapsed_end_to_end_ms(self) -> int:
+        return self._prior_end_to_end_ms() + self.clock.elapsed_ms()
+
+    def _timing_correlation(self, prior: Mapping[str, Any] | None) -> dict[str, Any]:
+        group_name = self.group["name"] if self.group is not None else None
+        attempt: int | None = (
+            self.group["position"] if self.group is not None else self.context.attempt
+        )
+        queue_task_id = self.queue_task_id
+        parent_dispatch_id = self.caller.parent_dispatch_id if self.caller is not None else None
+        workflow_id = self.context.workflow_id
+        task_id = self.context.task_id
+        if prior is not None:
+            workflow_id = workflow_id if workflow_id is not None else prior.get("workflowId")
+            task_id = task_id if task_id is not None else prior.get("taskId")
+            group_name = group_name if group_name is not None else prior.get("group")
+            queue_task_id = queue_task_id if queue_task_id is not None else prior.get("queueTaskId")
+            parent_dispatch_id = (
+                parent_dispatch_id
+                if parent_dispatch_id is not None
+                else prior.get("parentDispatchId")
+            )
+        return {
+            "workflowId": workflow_id,
+            "taskId": task_id,
+            "group": group_name,
+            "attempt": attempt,
+            "queueTaskId": queue_task_id,
+            "parentDispatchId": parent_dispatch_id,
+        }
+
+    def _write_timing_record(self) -> None:
+        try:
+            self._end_active_phase()
+            this_end_to_end_ms = self.clock.elapsed_ms()
+            wall_finished_at = _wall_now()
+            prior = self._prior_timing
+            if prior is None and self.resume_mode:
+                prior, _reason = timing.read_timing(self.store.path)
+            wall_started_at = self.wall_started_at
+            end_to_end_ms = this_end_to_end_ms
+            record_clock = self.clock
+
+            current_resources = timing.resource_snapshot()
+            merged_resources: dict[str, int | None] = dict(current_resources)
+
+            if prior is not None:
+                prior_started = _parse_iso_utc(prior.get("wallStartedAt"))
+                if prior_started is not None:
+                    wall_started_at = min(prior_started, self.wall_started_at)
+                prior_finished = _parse_iso_utc(prior.get("wallFinishedAt"))
+                gap_ms = (
+                    _elapsed_wall_ms(prior_finished, self.wall_started_at)
+                    if prior_finished is not None
+                    else 0
+                )
+                prior_phases = prior.get("phasesMs") or {}
+                merged_clock = timing.PhaseClock()
+                for phase in timing.PHASES:
+                    prior_val = prior_phases.get(phase)
+                    curr_val = self.clock.ms(phase)
+                    if phase == "channelWait":
+                        total = (
+                            (prior_val if type(prior_val) is int and prior_val >= 0 else 0)
+                            + (curr_val if curr_val is not None else 0)
+                            + gap_ms
+                        )
+                        merged_clock.add(phase, total)
+                    else:
+                        summed = _sum_optional_int(prior_val, curr_val)
+                        if summed is not None:
+                            merged_clock.add(phase, summed)
+                record_clock = merged_clock
+                prior_e2e = prior.get("endToEndMs")
+                end_to_end_ms = (
+                    prior_e2e if type(prior_e2e) is int and prior_e2e >= 0 else 0
+                ) + this_end_to_end_ms
+
+                prior_resources = prior.get("resources") or {}
+                for field in (
+                    "cpuUserMs",
+                    "cpuSystemMs",
+                    "childCpuUserMs",
+                    "childCpuSystemMs",
+                ):
+                    merged_resources[field] = _sum_optional_int(
+                        prior_resources.get(field), current_resources.get(field)
+                    )
+                for field in ("peakRssKiB", "childPeakRssKiB"):
+                    merged_resources[field] = _max_optional_int(
+                        prior_resources.get(field), current_resources.get(field)
+                    )
+
+            if wall_finished_at < wall_started_at:
+                wall_finished_at = wall_started_at
+
+            run_dir_bytes, artifact_bytes = timing.artifact_sizes(self.store.path)
+            record = timing.build_record(
+                clock=record_clock,
+                dispatch_id=self.dispatch_id,
+                wall_started_at=wall_started_at,
+                wall_finished_at=wall_finished_at,
+                end_to_end_ms=end_to_end_ms,
+                correlation=self._timing_correlation(prior),
+                resources=merged_resources,
+                run_dir_bytes=run_dir_bytes,
+                artifact_bytes=artifact_bytes,
+            )
+            timing.write_timing(self.store.path, record)
+        except (
+            Exception
+        ) as exc:  # reason: timing failure must never affect dispatch outcome or outputs
+            with contextlib.suppress(Exception):
+                self.emitter.emit("timing.error", {"errorType": type(exc).__name__})
 
     # ---- steps ------------------------------------------------------------
 
@@ -1090,6 +1325,11 @@ class _LegacyDispatch:
             return 1
         if not self.resume_mode:
             self.lifecycle.transition("preflighting")  # a resumed lifecycle is already there
+        else:
+            try:
+                self._prior_timing, _reason = timing.read_timing(self.store.path)
+            except Exception:  # reason: unreadable prior timing must never block a resumed dispatch
+                self._prior_timing = None
         self.emitter.emit("dispatch.preflight_started")
         return None
 
@@ -1150,7 +1390,9 @@ class _LegacyDispatch:
             f"To dispatch anyway, delete {rests.rest_path(env, subject)}.",
             file=sys.stderr,
         )
-        return self._finish_early(
+        self._end_active_phase()
+        self.clock.begin("persistence")
+        code = self._finish_early(
             state="preflight_failed",
             event="dispatch.preflight_failed",
             exit_code=rests.REST_EXIT,
@@ -1163,6 +1405,9 @@ class _LegacyDispatch:
             },
             failure=_rest_failure(rest),
         )
+        self.clock.end("persistence")
+        self._write_timing_record()
+        return code
 
     def check_binary(self) -> int | None:
         adapter, env = self.adapter, self.env
@@ -1170,6 +1415,8 @@ class _LegacyDispatch:
         if adapter.preflight_binary and self.binary is None:
             print(adapter.missing_binary_message(), file=sys.stderr)
             print(_missing_binary_hint(self.harness_id), file=sys.stderr)
+            self._end_active_phase()
+            self.clock.begin("persistence")
             terminal_record = None
             if adapter.missing_binary_ledger == "finished":
                 terminal_record = self._ledger(
@@ -1177,12 +1424,13 @@ class _LegacyDispatch:
                     profile=adapter.policy_profile(env),
                     exit_code=127,
                     wall_seconds=0,
+                    wall_ms=self._elapsed_end_to_end_ms(),
                     outcome="error",
                 )
             self.store.record_request(
                 self.request.source, None, retain_prompt=False, error="harness binary unavailable"
             )
-            return self._finish_early(
+            code = self._finish_early(
                 state="preflight_failed",
                 event="dispatch.preflight_failed",
                 exit_code=127,
@@ -1195,6 +1443,9 @@ class _LegacyDispatch:
                 },
                 receipt=terminal_record if self.receipts else None,
             )
+            self.clock.end("persistence")
+            self._write_timing_record()
+            return code
         assert self.binary is not None
         self.preflight_data = adapter.preflight(self.request, self.binary, env)
         self.profile = adapter.policy_profile(env, self.preflight_data)
@@ -1298,20 +1549,26 @@ class _LegacyDispatch:
         )
 
     def _fail_before_start(self, exit_code: int) -> int:
+        self._end_active_phase()
+        self.clock.begin("persistence")
         terminal_record = self._ledger(
             "finished",
             profile=self.profile,
             exit_code=exit_code,
             wall_seconds=0,
+            wall_ms=self._elapsed_end_to_end_ms(),
             outcome="error",
         )
-        return self._finish_early(
+        code = self._finish_early(
             state="failed",
             event="dispatch.failed",
             exit_code=exit_code,
             outcome="error",
             receipt=terminal_record if self.receipts else None,
         )
+        self.clock.end("persistence")
+        self._write_timing_record()
+        return code
 
     def deliver_prompt(self) -> int | None:
         adapter, store, request = self.adapter, self.store, self.request
@@ -1419,14 +1676,17 @@ class _LegacyDispatch:
             )
         except WorkspaceError as exc:
             print(f"{self.harness_id}-shim: workspace preflight failed: {exc}", file=sys.stderr)
+            self._end_active_phase()
+            self.clock.begin("persistence")
             terminal_record = self._ledger(
                 "finished",
                 profile=self.profile,
                 exit_code=1,
                 wall_seconds=0,
+                wall_ms=self._elapsed_end_to_end_ms(),
                 outcome="error",
             )
-            return self._finish_early(
+            code = self._finish_early(
                 state="failed",
                 event="dispatch.failed",
                 exit_code=1,
@@ -1439,6 +1699,9 @@ class _LegacyDispatch:
                 },
                 receipt=terminal_record if self.receipts else None,
             )
+            self.clock.end("persistence")
+            self._write_timing_record()
+            return code
         self.preflight_data = {
             **self.preflight_data,
             "workspacePath": str(self.workspace_path),
@@ -1514,6 +1777,7 @@ class _LegacyDispatch:
             if isinstance(exc, FileNotFoundError):
                 print(_missing_binary_hint(self.harness_id), file=sys.stderr)
             self.process_result = ProcessResult(127, None, False, False, 0, 0, 0)
+        self.clock.add("harnessRuntime", self.process_result.wall_ms)
 
     def render_output(self) -> None:
         self.child_exit = self.process_result.exit_code
@@ -1709,6 +1973,7 @@ class _LegacyDispatch:
     def finish(self) -> int:
         env, store, result = self.env, self.store, self.process_result
         wall_seconds = max(0, int(time.monotonic() - self.ledger_started_monotonic))
+        self.clock.begin("persistence")
         for channel, byte_count in (
             ("stdout", result.stdout_bytes),
             ("stderr", result.stderr_bytes),
@@ -1760,7 +2025,7 @@ class _LegacyDispatch:
                     self.process_result = result = replace(result, exit_code=self.child_exit or 130)
                     state, outcome, terminal_event = "cancelled", "cancelled", "dispatch.cancelled"
         if pause_reason is not None:
-            return _finish_paused(
+            code = _finish_paused(
                 env=env,
                 store=store,
                 lifecycle=self.lifecycle,
@@ -1778,6 +2043,9 @@ class _LegacyDispatch:
                 workspace_result=self.workspace_result,
                 reason=pause_reason,
             )
+            self.clock.end("persistence")
+            self._write_timing_record()
+            return code
         code = result.exit_code
         try:
             self._write_terminal(state, outcome, terminal_event, wall_seconds)
@@ -1811,6 +2079,8 @@ class _LegacyDispatch:
                 except OSError:
                     print("cannot confirm wrapper completion, reconcile this run", file=sys.stderr)
                     code = code or 74
+        self.clock.end("persistence")
+        self._write_timing_record()
         return code
 
     def _failure_member(self, state: str) -> dict[str, Any] | None:
@@ -1912,6 +2182,7 @@ class _LegacyDispatch:
             profile=self.profile,
             exit_code=result.exit_code,
             wall_seconds=wall_seconds,
+            wall_ms=self._elapsed_end_to_end_ms(),
             outcome=ledger_outcome,
             supervisor_timeout=result.timed_out,
             channel=channel_fields,
@@ -2049,7 +2320,13 @@ def _owned_cleanup(env: Mapping[str, str], store: RunStore) -> bool:
     return marker.exists()
 
 
-def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None) -> int:
+def resume_legacy(
+    dispatch_id: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    clock: timing.PhaseClock | None = None,
+    wall_started_at: datetime | None = None,
+) -> int:
     """Resume a paused tier-4 run with its answers appended.
 
     Reads the retained prompt (``prompt.deliver.md``, else the retained
@@ -2060,6 +2337,8 @@ def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None)
     prompt was retained (never re-dispatch a guessed prompt), or when the
     dispatch inputs needed for a faithful replay are missing.
     """
+    phase_clock = _ensure_clock(clock)
+    entry_wall = wall_started_at if wall_started_at is not None else _wall_now()
     env = dict(os.environ if environ is None else environ)
     try:
         run_path = find_run(env, dispatch_id)
@@ -2209,4 +2488,6 @@ def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None)
         "PITWALL_AGENTS_ATTEMPT": str(new_attempt),
         "PITWALL_AGENTS_RESUME": "1",
     }
-    return dispatch_legacy(harness, argv, environ=child_env)
+    return dispatch_legacy(
+        harness, argv, environ=child_env, clock=phase_clock, wall_started_at=entry_wall
+    )
