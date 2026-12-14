@@ -160,8 +160,15 @@ def _check_channel(host: str, content: bytes, command: str) -> None:
 
 
 def _retarget(host: str, before: bytes, old: str, new: str) -> bytes:
-    """Change exactly one occurrence in a confirmed managed command field."""
+    """Change exactly one occurrence in a confirmed managed command field.
+
+    A repeat upgrade finds the channel on the launcher already (``old == new``): the entry is
+    still checked, then the file is returned unchanged, however often the launcher also occurs
+    in entries the user owns.
+    """
     _check_channel(host, before, old)
+    if old == new:
+        return before
     if not Path(old).is_absolute() or before.count(old.encode()) != 1:
         raise ValueError("ambiguous channel executable")
     after = before.replace(old.encode(), new.encode(), 1)

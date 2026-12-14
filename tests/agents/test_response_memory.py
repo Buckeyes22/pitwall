@@ -7,11 +7,14 @@ import hashlib
 import io
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 import tracemalloc
 import uuid
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -27,6 +30,13 @@ _PINNED_SHA256_PREFIXES = {
     64 * 1024 * 1024: "8b2f487efc451953",
 }
 _R17B_128B_PEAK_BYTES = 206_029
+# Program of the measuring interpreter: this module, imported from the repo root, run on argv.
+_CHILD_PROGRAM = """\
+import sys
+from pathlib import Path
+from tests.agents.test_response_memory import _measure_qwen_response_memory_peak
+_measure_qwen_response_memory_peak(Path(sys.argv[1]), int(sys.argv[2]))
+"""
 
 
 class _CaptureStdout(io.TextIOWrapper):
@@ -37,9 +47,22 @@ class _CaptureStdout(io.TextIOWrapper):
         super().__init__(self._raw, encoding="utf-8")
 
 
-def _prepare_qwen_dispatch(root: Path, answer_size: int) -> tuple[dispatch._LegacyDispatch, bytes]:
-    text = "a" * (answer_size - 1)
-    expected_answer = (text + "\n").encode("utf-8")
+class _MemoryPeak(NamedTuple):
+    """What the measuring interpreter traced, decoded from the JSON line it printed."""
+
+    peak_bytes: int
+    current_bytes: int
+    elapsed: float
+    exit_code: int
+    run_dir: Path
+
+
+def _answer_text(answer_size: int) -> str:
+    return "a" * (answer_size - 1)
+
+
+def _prepare_qwen_dispatch(root: Path, answer_size: int) -> dispatch._LegacyDispatch:
+    text = _answer_text(answer_size)
     payload_path = root / "payload.jsonl"
     payload_path.write_text(
         json.dumps(
@@ -101,23 +124,16 @@ def _prepare_qwen_dispatch(root: Path, answer_size: int) -> tuple[dispatch._Lega
         assert step() is None
     assert run.prepare_workspace() is None
     run.launch_child()
-    return run, expected_answer
+    return run
 
 
-@pytest.mark.parametrize(
-    ("answer_size", "peak_limit"),
-    [
-        (128, _R17B_128B_PEAK_BYTES),
-        (8 * 1024 * 1024, 3 * 8 * 1024 * 1024),
-        (64 * 1024 * 1024, 3 * 64 * 1024 * 1024),
-    ],
-)
-def test_qwen_render_through_check_response_memory_peak(
-    tmp_path: Path, answer_size: int, peak_limit: int
-) -> None:
-    run, expected_answer = _prepare_qwen_dispatch(tmp_path, answer_size)
-    expected_sha = hashlib.sha256(expected_answer).hexdigest()
-    assert expected_sha.startswith(_PINNED_SHA256_PREFIXES[answer_size])
+def _measure_qwen_response_memory_peak(root: Path, answer_size: int) -> None:
+    """Trace render_output() through finish() of one qwen dispatch and print one JSON line.
+
+    Runs only in the interpreter started by _response_memory_peak, never under pytest.
+    """
+
+    run = _prepare_qwen_dispatch(root, answer_size)
 
     t0 = time.monotonic()
     with contextlib.redirect_stdout(_CaptureStdout()), contextlib.redirect_stderr(io.StringIO()):
@@ -132,13 +148,74 @@ def test_qwen_render_through_check_response_memory_peak(
         exit_code = run.finish()
     elapsed = time.monotonic() - t0
 
+    print(
+        json.dumps(
+            {
+                "peak_bytes": peak_bytes,
+                "current_bytes": current_bytes,
+                "elapsed": elapsed,
+                "exit_code": exit_code,
+                "run_dir": str(run.store.path.resolve()),
+            }
+        )
+    )
+
+
+def _response_memory_peak(root: Path, answer_size: int) -> _MemoryPeak:
+    """Measure one qwen dispatch in a fresh interpreter and return what it traced.
+
+    tracemalloc counts the allocations of every thread in its process, so a thread an earlier test
+    left alive in the same pytest worker would inflate the peak; a child interpreter has none. The
+    child inherits this process's environment (the isolated HOME, XDG and PATH fixtures set it
+    through os.environ) and writes only under ``root``.
+    """
+
+    completed = subprocess.run(
+        [sys.executable, "-B", "-c", _CHILD_PROGRAM, str(root), str(answer_size)],
+        cwd=Path(__file__).resolve().parents[2],
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    lines = completed.stdout.splitlines()
+    assert len(lines) == 1, f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
+    reading: dict[str, Any] = json.loads(lines[0])
+    return _MemoryPeak(
+        peak_bytes=reading["peak_bytes"],
+        current_bytes=reading["current_bytes"],
+        elapsed=reading["elapsed"],
+        exit_code=reading["exit_code"],
+        run_dir=Path(reading["run_dir"]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer_size", "peak_limit"),
+    [
+        (128, _R17B_128B_PEAK_BYTES),
+        (8 * 1024 * 1024, 3 * 8 * 1024 * 1024),
+        (64 * 1024 * 1024, 3 * 64 * 1024 * 1024),
+    ],
+)
+def test_qwen_render_through_check_response_memory_peak(
+    tmp_path: Path, answer_size: int, peak_limit: int
+) -> None:
+    text = _answer_text(answer_size)
+    expected_answer = (text + "\n").encode("utf-8")
+    expected_sha = hashlib.sha256(expected_answer).hexdigest()
+    assert expected_sha.startswith(_PINNED_SHA256_PREFIXES[answer_size])
+
+    peak_bytes, current_bytes, elapsed, exit_code, run_dir = _response_memory_peak(
+        tmp_path, answer_size
+    )
+
     assert elapsed < 5.0
     assert exit_code == 0
     assert peak_bytes <= peak_limit
     # Large buffers must be dropped before finish() runs.
     assert current_bytes < 256 * 1024
 
-    run_dir = run.store.path
     stdout_hasher = hashlib.sha256()
     with (run_dir / "stdout.log").open("rb") as handle:
         while chunk := handle.read(1024 * 1024):
