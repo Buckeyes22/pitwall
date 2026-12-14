@@ -2165,6 +2165,7 @@ class _LegacyDispatch:
         self._rendered_answer = None
         self._rendered_raw = None
         if self._output_write_error is not None:
+            del cached_answer, cached_raw
             self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
             return
         try:
@@ -2173,6 +2174,7 @@ class _LegacyDispatch:
                 if cached_answer is not None
                 else self.store.artifact("stdout.log").read_bytes()
             )
+            cached_answer = None
             if self.adapter.output_mode == "json":
                 raw = (
                     cached_raw
@@ -2181,6 +2183,7 @@ class _LegacyDispatch:
                 )
             else:
                 raw = answer
+            cached_raw = None
             self.response, self.reported_model, self.identity = inspect_response(
                 self.harness_id,
                 raw,
@@ -2191,11 +2194,13 @@ class _LegacyDispatch:
                 and self.store.artifact("harness-usage.json").is_file()
                 else None,
             )
+            del raw
         except ValueError, OSError:
             answer = b""
             self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
-        if self.response == "valid" and answer.strip():
+        if self.response == "valid" and answer and not answer.isspace():
             self.answer_digest = hashlib.sha256(answer).hexdigest()
+        del answer
         if self.identity == "mismatch":
             print(
                 f"{self.harness_id}-shim: reported model differs from requested target",

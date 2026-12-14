@@ -6,9 +6,16 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from pitwall.agents.errors import UsageError
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_document
+from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand
+from .base import (
+    HarnessAdapter,
+    ParsedRequest,
+    PreparedCommand,
+    encode_answer_parts,
+    parse_json_document_with_spans,
+    resolve_json_value,
+)
 
 
 class GrokAdapter(HarnessAdapter):
@@ -27,11 +34,11 @@ class GrokAdapter(HarnessAdapter):
     binary_override_env = "GROK_BIN"
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
-        document = json_document(raw)
+        document, spans = parse_json_document_with_spans(raw)
         if not isinstance(document, dict):
             return ParsedOutput(b"", None)
-        text = document.get("text")
-        answer = (text + "\n").encode() if isinstance(text, str) and text else b""
+        resolved = resolve_json_value(document.get("text"), spans)
+        answer = encode_answer_parts([resolved]) if resolved is not None else b""
         data = document.get("usage")
         if not isinstance(data, dict):
             return ParsedOutput(answer, None)

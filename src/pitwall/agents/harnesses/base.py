@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import codecs
+import hashlib
+import json
 import math
+import os
 import re
 import shutil
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from pitwall.agents.errors import UsageError
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage
+from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int
 
 #: Largest prompt an adapter may place in argv. Linux caps one argument at
 #: MAX_ARG_STRLEN (128 KiB); the margin leaves room for the flag around it.
@@ -307,3 +311,451 @@ class HarnessAdapter:
                 continue
             sanitized.append("<redacted>" if _looks_secret(argument) else argument)
         return sanitized
+
+
+_ASCII_WS_BYTES = frozenset(b" \t\n\r\x0b\x0c")
+_LEADING_ASCII_WS = re.compile(rb"[\t\n\x0b\x0c\r ]*")
+_NON_EOL_RE = re.compile(rb"[^\r\n]+")
+_LARGE_JSON_BYTES = 64 * 1024
+_LARGE_STRING_BYTES = 4096
+_UTF8_CHUNK_BYTES = 64 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class JsonByteSpan:
+    """Reference to a large JSON string literal inside an existing bytes buffer."""
+
+    raw: bytes
+    start: int
+    end: int
+    has_escape: bool
+
+
+def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate response field")
+    return fields
+
+
+def _skip_ascii_ws(raw: bytes, pos: int, end: int) -> int:
+    match = _LEADING_ASCII_WS.match(raw, pos, end)
+    return match.end() if match is not None else pos
+
+
+def ascii_strip_bounds(raw: bytes, start: int = 0, end: int | None = None) -> tuple[int, int]:
+    """Return ``(start, end)`` bounds stripped of ASCII whitespace without copying."""
+    stop = len(raw) if end is None else end
+    pos = _skip_ascii_ws(raw, start, stop)
+    while stop > pos and raw[stop - 1] in _ASCII_WS_BYTES:
+        stop -= 1
+    return pos, stop
+
+
+def trim_warnings_bounds(raw: bytes, *, strip_unicode_ws: bool = False) -> tuple[int, int]:
+    """Return ``(start, end)`` bounds matching ``without_warnings(raw)`` + strip without copying."""
+    end = len(raw)
+    pos = 3 if raw.startswith(b"\xef\xbb\xbf") else 0
+    pos = _skip_ascii_ws(raw, pos, end)
+    while pos + 8 <= end and raw[pos : pos + 8].lower() == b"warning:":
+        nl = raw.find(b"\n", pos, end)
+        if nl == -1:
+            return 0, 0
+        pos = _skip_ascii_ws(raw, nl + 1, end)
+    while end > pos and raw[end - 1] in _ASCII_WS_BYTES:
+        end -= 1
+    if strip_unicode_ws and pos < end:
+        while pos < end and raw[pos] >= 0x80:
+            char_end = pos + 1
+            while char_end < end and (raw[char_end] & 0xC0) == 0x80:
+                char_end += 1
+            if raw[pos:char_end].decode("utf-8").isspace():
+                pos = _skip_ascii_ws(raw, char_end, end)
+            else:
+                break
+        while end > pos and raw[end - 1] >= 0x80:
+            char_start = end - 1
+            while char_start > pos and (raw[char_start] & 0xC0) == 0x80:
+                char_start -= 1
+            if raw[char_start:end].decode("utf-8").isspace():
+                end = char_start
+                while end > pos and raw[end - 1] in _ASCII_WS_BYTES:
+                    end -= 1
+            else:
+                break
+    return pos, end
+
+
+def validate_utf8_chunks(raw: bytes, start: int, end: int) -> None:
+    """Validate UTF-8 in bounded 64 KiB chunks without materializing a whole-buffer str."""
+    decoder = codecs.getincrementaldecoder("utf-8")("strict")
+    view = memoryview(raw)
+    for pos in range(start, end, _UTF8_CHUNK_BYTES):
+        decoder.decode(view[pos : min(pos + _UTF8_CHUNK_BYTES, end)], final=False)
+    decoder.decode(b"", final=True)
+
+
+def _is_high_surrogate_hex(raw: bytes, hex_start: int) -> bool:
+    if hex_start + 4 > len(raw):
+        return False
+    b0 = raw[hex_start]
+    b1 = raw[hex_start + 1]
+    return b0 in (ord("d"), ord("D")) and b1 in (
+        ord("8"),
+        ord("9"),
+        ord("a"),
+        ord("A"),
+        ord("b"),
+        ord("B"),
+    )
+
+
+def iter_unescaped_str_chunks(
+    raw: bytes, start: int, end: int, chunk_size: int = _UTF8_CHUNK_BYTES
+) -> Iterator[str]:
+    """Yield decoded ``str`` chunks for the interior of a JSON string literal."""
+    pos = start
+    while pos < end:
+        nxt = min(pos + chunk_size, end)
+        if nxt < end:
+            while nxt > pos and (raw[nxt] & 0xC0) == 0x80:
+                nxt -= 1
+            k = nxt
+            while k > pos and raw[k - 1] == 0x5C:
+                k -= 1
+            if (nxt - k) % 2 == 1:
+                if raw[nxt : nxt + 1] == b"u":
+                    u_pos = nxt - 1
+                    nxt = min(nxt + 5, end)
+                    if (
+                        _is_high_surrogate_hex(raw, u_pos + 2)
+                        and nxt + 6 <= end
+                        and raw[nxt : nxt + 2] == b"\\u"
+                    ):
+                        nxt += 6
+                else:
+                    nxt += 1
+                    while nxt < end and (raw[nxt] & 0xC0) == 0x80:
+                        nxt += 1
+            else:
+                for offset in (2, 3, 4, 5, 6):
+                    u_pos = nxt - offset
+                    if u_pos >= pos and raw[u_pos : u_pos + 2] == b"\\u":
+                        bk = u_pos
+                        while bk > pos and raw[bk - 1] == 0x5C:
+                            bk -= 1
+                        if (u_pos - bk) % 2 == 0:
+                            nxt = min(u_pos + 6, end)
+                            if (
+                                _is_high_surrogate_hex(raw, u_pos + 2)
+                                and nxt + 6 <= end
+                                and raw[nxt : nxt + 2] == b"\\u"
+                            ):
+                                nxt += 6
+                            break
+        yield json.loads(b'"' + raw[pos:nxt] + b'"')
+        pos = nxt
+
+
+def _validate_and_hash_span(raw: bytes, start: int, end: int, *, digest: bool) -> str | None:
+    hasher = hashlib.sha256() if digest else None
+    for chunk in iter_unescaped_str_chunks(raw, start, end):
+        if hasher is not None:
+            hasher.update(chunk.encode("utf-8", errors="surrogatepass"))
+    return hasher.hexdigest() if hasher is not None else None
+
+
+def scan_json_with_spans(
+    raw: bytes,
+    start: int,
+    end: int,
+    *,
+    check_duplicates: bool = False,
+) -> tuple[Any, dict[str, JsonByteSpan]]:
+    """Parse ``raw[start:end]`` while keeping large string literals as byte spans."""
+    hook = _unique_fields if check_duplicates else None
+    if end - start <= _LARGE_JSON_BYTES:
+        return json.loads(raw[start:end], object_pairs_hook=hook), {}
+
+    marker_prefix = f" __PW SPAN {os.urandom(8).hex()} "
+    key_prefix = f" __PW KEY {os.urandom(8).hex()} "
+    chunks: list[bytes] = []
+    spans: dict[str, JsonByteSpan] = {}
+    pos = start
+    while pos < end:
+        q = raw.find(b'"', pos, end)
+        if q == -1:
+            chunks.append(raw[pos:end])
+            break
+        chunks.append(raw[pos : q + 1])
+        str_start = q + 1
+        search_pos = str_start
+        while True:
+            cq = raw.find(b'"', search_pos, end)
+            if cq == -1:
+                raise ValueError("unterminated JSON string")
+            bs = cq - 1
+            while bs >= str_start and raw[bs] == 0x5C:
+                bs -= 1
+            if (cq - 1 - bs) % 2 == 0:
+                str_end = cq
+                break
+            search_pos = cq + 1
+
+        if str_end - str_start <= _LARGE_STRING_BYTES:
+            chunks.append(raw[str_start : str_end + 1])
+        else:
+            after = _skip_ascii_ws(raw, str_end + 1, end)
+            is_key = after < end and raw[after] == 0x3A
+            key_digest = _validate_and_hash_span(raw, str_start, str_end, digest=is_key)
+            if is_key:
+                token = f"{key_prefix}{key_digest}__"
+            else:
+                has_escape = raw.find(b"\\", str_start, str_end) != -1
+                token = f"{marker_prefix}{len(spans)}__"
+                spans[token] = JsonByteSpan(raw, str_start, str_end, has_escape)
+            chunks.append(token.encode("ascii") + b'"')
+        pos = str_end + 1
+
+    skeleton = b"".join(chunks)
+    del chunks
+    return json.loads(skeleton, object_pairs_hook=hook), spans
+
+
+def parse_json_document_with_spans(raw: bytes) -> tuple[Any | None, dict[str, JsonByteSpan]]:
+    """Bounded replacement for ``json_document(raw)`` returning ``(doc, spans)``."""
+    start, end = trim_warnings_bounds(raw)
+    if start >= end:
+        return None, {}
+    try:
+        return scan_json_with_spans(raw, start, end, check_duplicates=False)
+    except ValueError, RecursionError:
+        return None, {}
+
+
+def iter_json_line_bounds(
+    raw: bytes, start: int = 0, end: int | None = None
+) -> Iterator[tuple[int, int]]:
+    """Yield ``(line_start, line_end)`` for non-blank lines without copying ``raw``."""
+    stop = len(raw) if end is None else end
+    for match in _NON_EOL_RE.finditer(raw, start, stop):
+        ls, le = match.start(), match.end()
+        if _skip_ascii_ws(raw, ls, le) < le:
+            yield ls, le
+
+
+def resolve_json_value(value: Any, spans: Mapping[str, JsonByteSpan]) -> str | JsonByteSpan | None:
+    """Resolve a JSON string field to either a ``str`` or a ``JsonByteSpan``."""
+    if not isinstance(value, str):
+        return None
+    return spans.get(value, value)
+
+
+def span_is_nonempty(value: str | JsonByteSpan) -> bool:
+    """Return True iff the string or span contains non-whitespace characters."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    for chunk in iter_unescaped_str_chunks(value.raw, value.start, value.end):
+        if chunk.strip():
+            return True
+    return False
+
+
+def span_stripped_prefix(value: str | JsonByteSpan, length: int) -> str:
+    """Return up to ``length`` chars after leading whitespace without materializing whole span."""
+    if isinstance(value, str):
+        return value.lstrip()[:length]
+    collected: list[str] = []
+    remaining = length
+    started = False
+    for chunk in iter_unescaped_str_chunks(value.raw, value.start, value.end):
+        part = chunk if started else chunk.lstrip()
+        if not part:
+            continue
+        started = True
+        collected.append(part[:remaining])
+        remaining -= len(part[:remaining])
+        if remaining <= 0:
+            break
+    return "".join(collected)
+
+
+def encode_answer_parts(
+    parts: Sequence[str | JsonByteSpan], *, join_newline: bool = False
+) -> bytes:
+    """Materialize answer bytes with trailing newline from resolved parts with minimal copies."""
+    if len(parts) == 1:
+        only = parts[0]
+        if isinstance(only, str):
+            if not only:
+                return b""
+            encoded = only.encode("utf-8")
+            del only
+            return encoded + b"\n"
+        if only.end == only.start:
+            return b""
+        if not only.has_escape:
+            return b"".join((memoryview(only.raw)[only.start : only.end], b"\n"))
+        chunks = [
+            chunk.encode("utf-8")
+            for chunk in iter_unescaped_str_chunks(only.raw, only.start, only.end)
+        ]
+        if not any(chunks):
+            return b""
+        chunks.append(b"\n")
+        return b"".join(chunks)
+
+    segments: list[bytes | memoryview] = []
+    has_content = False
+    for idx, part in enumerate(parts):
+        if join_newline and idx > 0:
+            segments.append(b"\n")
+            has_content = True
+        if isinstance(part, str):
+            if part:
+                segments.append(part.encode("utf-8"))
+                has_content = True
+        elif part.end > part.start:
+            if not part.has_escape:
+                segments.append(memoryview(part.raw)[part.start : part.end])
+                has_content = True
+            else:
+                for chunk in iter_unescaped_str_chunks(part.raw, part.start, part.end):
+                    if chunk:
+                        segments.append(chunk.encode("utf-8"))
+                        has_content = True
+    if not has_content:
+        return b""
+    segments.append(b"\n")
+    return b"".join(segments)
+
+
+def parts_match_answer(
+    parts: Sequence[str | JsonByteSpan],
+    answer: bytes,
+    *,
+    join_newline: bool = False,
+) -> bool:
+    """Check whether stripped answer bytes of ``parts`` are non-empty and match ``answer``."""
+    a_start, a_end = ascii_strip_bounds(answer)
+    if a_start >= a_end:
+        return False
+
+    if len(parts) == 1:
+        only = parts[0]
+        if isinstance(only, JsonByteSpan) and not only.has_escape:
+            s_start, s_end = ascii_strip_bounds(only.raw, only.start, only.end)
+            if s_start >= s_end:
+                return False
+            return memoryview(only.raw)[s_start:s_end] == memoryview(answer)[a_start:a_end]
+
+    ans_view = memoryview(answer)
+    a_pos = a_start
+    started = False
+    pending_ws = bytearray()
+
+    def feed_piece(raw_piece: bytes | memoryview) -> bool:
+        nonlocal a_pos, started
+        piece = memoryview(raw_piece)
+        if not piece:
+            return True
+        if not started:
+            idx = 0
+            n = len(piece)
+            while idx < n and piece[idx] in _ASCII_WS_BYTES:
+                idx += 1
+            if idx == n:
+                return True
+            started = True
+            piece = piece[idx:]
+        n = len(piece)
+        tail = n
+        while tail > 0 and piece[tail - 1] in _ASCII_WS_BYTES:
+            tail -= 1
+        if tail == 0:
+            pending_ws.extend(piece)
+            return True
+        if pending_ws:
+            ws_len = len(pending_ws)
+            if a_pos + ws_len > a_end or ans_view[a_pos : a_pos + ws_len] != pending_ws:
+                return False
+            a_pos += ws_len
+            pending_ws.clear()
+        body = piece[:tail]
+        if a_pos + tail > a_end or ans_view[a_pos : a_pos + tail] != body:
+            return False
+        a_pos += tail
+        if tail < n:
+            pending_ws.extend(piece[tail:])
+        return True
+
+    for idx, part in enumerate(parts):
+        if join_newline and idx > 0 and not feed_piece(b"\n"):
+            return False
+        if isinstance(part, str):
+            if part and not feed_piece(part.encode("utf-8")):
+                return False
+        elif part.end > part.start:
+            if not part.has_escape:
+                if not feed_piece(memoryview(part.raw)[part.start : part.end]):
+                    return False
+            else:
+                for chunk in iter_unescaped_str_chunks(part.raw, part.start, part.end):
+                    if chunk and not feed_piece(chunk.encode("utf-8")):
+                        return False
+    return started and a_pos == a_end
+
+
+def iter_json_lines_with_spans(
+    raw: bytes,
+) -> Iterator[tuple[dict[str, Any], dict[str, JsonByteSpan]]]:
+    """Yield ``(event_dict, spans)`` line-by-line, ignoring blank, malformed, and non-dict lines."""
+    for ls, le in iter_json_line_bounds(raw):
+        try:
+            value, spans = scan_json_with_spans(raw, ls, le, check_duplicates=False)
+        except ValueError, RecursionError:
+            continue
+        if isinstance(value, dict):
+            yield value, spans
+
+
+def parse_result_array_output(raw: bytes) -> ParsedOutput:
+    """Parse Claude/Qwen-style JSON array output with bounded copies."""
+    data, spans = parse_json_document_with_spans(raw)
+    if not isinstance(data, list):
+        return ParsedOutput(b"", None)
+    result = next(
+        (
+            item
+            for item in reversed(data)
+            if isinstance(item, dict) and item.get("type") == "result"
+        ),
+        None,
+    )
+    del data
+    if result is None:
+        return ParsedOutput(b"", None)
+    resolved = resolve_json_value(result.get("result"), spans)
+    answer = encode_answer_parts([resolved]) if resolved is not None else b""
+    usage_data = result.get("usage")
+    if not isinstance(usage_data, dict):
+        return ParsedOutput(answer, None)
+    inp, out = as_int(usage_data.get("input_tokens")), as_int(usage_data.get("output_tokens"))
+    if inp is None or out is None:
+        return ParsedOutput(answer, None)
+    cache_read = as_int(usage_data.get("cache_read_input_tokens"))
+    cache_write = as_int(usage_data.get("cache_creation_input_tokens"))
+    cost = result.get("total_cost_usd")
+    return ParsedOutput(
+        answer,
+        TokenUsage(
+            inp,
+            out,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
+            total_tokens=inp + out + (cache_read or 0) + (cache_write or 0),
+            cost_usd=cost
+            if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0
+            else None,
+        ),
+    )

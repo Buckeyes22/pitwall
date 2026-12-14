@@ -84,12 +84,10 @@ class _CountingFile:
         return self._wrapped.__exit__(*args)
 
 
-class _StubStore:
-    def __init__(self, directory: Path) -> None:
-        self.directory = directory
-
-    def artifact(self, name: str) -> Path:
-        return self.directory / name
+def _make_store(root: Path) -> RunStore:
+    store = RunStore(root, "run")
+    store.path.mkdir(parents=True, exist_ok=True)
+    return store
 
 
 def _install_fake_qwen(root: Path, payload_path: Path) -> tuple[Path, Path]:
@@ -267,15 +265,14 @@ def test_soft_denial_fires_only_when_marker_is_in_last_64kib(tmp_path: Path) -> 
     filler = b"log line padding\n" * 6000  # > 100 KiB
 
     # Marker only before the last 64 KiB -> does not fire.
-    early_dir = tmp_path / "early"
-    early_dir.mkdir()
-    (early_dir / "stdout.log").write_bytes(b"ok\n")
-    (early_dir / "stderr.log").write_bytes(marker + b"\n" + filler)
+    early_store = _make_store(tmp_path / "early")
+    early_store.artifact("stdout.log").write_bytes(b"ok\n")
+    early_store.artifact("stderr.log").write_bytes(marker + b"\n" + filler)
 
     run_early = dispatch._LegacyDispatch.__new__(dispatch._LegacyDispatch)
     run_early.harness_id = "mcode"
     run_early.adapter = get_adapter("mcode")
-    run_early.store = _StubStore(early_dir)  # type: ignore[assignment]
+    run_early.store = early_store
     run_early.soft_denial_reason = None
     run_early.process_result = ProcessResult(
         0, None, False, False, 5, 3, len(marker) + 1 + len(filler)
@@ -285,15 +282,14 @@ def test_soft_denial_fires_only_when_marker_is_in_last_64kib(tmp_path: Path) -> 
     assert run_early.process_result.exit_code == 0
 
     # Marker in the last 64 KiB -> fires.
-    late_dir = tmp_path / "late"
-    late_dir.mkdir()
-    (late_dir / "stdout.log").write_bytes(b"ok\n")
-    (late_dir / "stderr.log").write_bytes(filler + marker + b"\n")
+    late_store = _make_store(tmp_path / "late")
+    late_store.artifact("stdout.log").write_bytes(b"ok\n")
+    late_store.artifact("stderr.log").write_bytes(filler + marker + b"\n")
 
     run_late = dispatch._LegacyDispatch.__new__(dispatch._LegacyDispatch)
     run_late.harness_id = "mcode"
     run_late.adapter = get_adapter("mcode")
-    run_late.store = _StubStore(late_dir)  # type: ignore[assignment]
+    run_late.store = late_store
     run_late.soft_denial_reason = None
     run_late.process_result = ProcessResult(
         0, None, False, False, 5, 3, len(filler) + len(marker) + 1
@@ -321,11 +317,10 @@ def test_split_utf8_at_tail_boundary_does_not_raise(tmp_path: Path) -> None:
     extracted = dispatch._read_tail(tmp_path / "missing", tail_limit)
     assert extracted == b""
 
-    pi_dir = tmp_path / "pi-run"
-    pi_dir.mkdir()
-    (pi_dir / "stdout.log").write_bytes(b"ok\n")
-    (pi_dir / "stderr.log").write_bytes(full_stderr)
-    raw_tail = dispatch._read_tail(pi_dir / "stderr.log", tail_limit)
+    pi_store = _make_store(tmp_path / "pi-run")
+    pi_store.artifact("stdout.log").write_bytes(b"ok\n")
+    pi_store.artifact("stderr.log").write_bytes(full_stderr)
+    raw_tail = dispatch._read_tail(pi_store.artifact("stderr.log"), tail_limit)
     assert raw_tail[:3] == rocket[1:]
     with pytest.raises(UnicodeDecodeError):
         raw_tail.decode("utf-8")
@@ -333,7 +328,7 @@ def test_split_utf8_at_tail_boundary_does_not_raise(tmp_path: Path) -> None:
     run_pi = dispatch._LegacyDispatch.__new__(dispatch._LegacyDispatch)
     run_pi.harness_id = "pi"
     run_pi.adapter = get_adapter("pi")
-    run_pi.store = _StubStore(pi_dir)  # type: ignore[assignment]
+    run_pi.store = pi_store
     run_pi.soft_denial_reason = None
     run_pi.process_result = ProcessResult(0, None, False, False, 5, 3, len(full_stderr))
     run_pi.apply_soft_denial()
@@ -342,20 +337,25 @@ def test_split_utf8_at_tail_boundary_does_not_raise(tmp_path: Path) -> None:
     assert run_pi.process_result.exit_code == 77
 
     # Also confirm a split multibyte boundary in a non-denial bytes detector (hermes) and large stdout.
-    hermes_dir = tmp_path / "hermes-run"
-    hermes_dir.mkdir()
+    hermes_store = _make_store(tmp_path / "hermes-run")
     large_stdout = b"z" * 5000 + rocket + b"z" * (tail_limit - 3)
-    (hermes_dir / "stdout.log").write_bytes(large_stdout)
-    (hermes_dir / "stderr.log").write_bytes(
+    hermes_store.artifact("stdout.log").write_bytes(large_stdout)
+    hermes_store.artifact("stderr.log").write_bytes(
         b"prefix-" + rocket + b"x" * (tail_limit - 3 - 4) + b"\nok\n"
     )
     run_hermes = dispatch._LegacyDispatch.__new__(dispatch._LegacyDispatch)
     run_hermes.harness_id = "hermes"
     run_hermes.adapter = get_adapter("hermes")
-    run_hermes.store = _StubStore(hermes_dir)  # type: ignore[assignment]
+    run_hermes.store = hermes_store
     run_hermes.soft_denial_reason = None
     run_hermes.process_result = ProcessResult(
-        0, None, False, False, 5, len(large_stdout), (hermes_dir / "stderr.log").stat().st_size
+        0,
+        None,
+        False,
+        False,
+        5,
+        len(large_stdout),
+        hermes_store.artifact("stderr.log").stat().st_size,
     )
     run_hermes.apply_soft_denial()
     assert run_hermes.soft_denial_reason is None

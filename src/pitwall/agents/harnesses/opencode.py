@@ -12,10 +12,18 @@ from typing import Any
 from pitwall.agents.errors import ProfileSyncError, UsageError
 from pitwall.agents.paths import xdg_dir
 from pitwall.agents.process import run_bounded_capture
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_lines
+from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int
 from pitwall.providers.model_studio import catalog as model_studio
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand
+from .base import (
+    HarnessAdapter,
+    JsonByteSpan,
+    ParsedRequest,
+    PreparedCommand,
+    encode_answer_parts,
+    iter_json_lines_with_spans,
+    resolve_json_value,
+)
 
 
 class OpenCodeAdapter(HarnessAdapter):
@@ -146,17 +154,19 @@ class OpenCodeAdapter(HarnessAdapter):
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
         usage: TokenUsage | None = None
-        texts: list[str] = []
+        texts: list[str | JsonByteSpan] = []
         pending = False
-        for event in json_lines(raw):
+        for event, spans in iter_json_lines_with_spans(raw):
             kind = event.get("type")
             if kind == "step_start":
                 pending = True
             part = event.get("part")
             if not isinstance(part, dict):
                 continue
-            if kind == "text" and isinstance(part.get("text"), str):
-                texts.append(part["text"])
+            if kind == "text":
+                resolved = resolve_json_value(part.get("text"), spans)
+                if resolved is not None:
+                    texts.append(resolved)
             elif kind == "step_finish":
                 pending = False
                 data = part.get("tokens")
@@ -183,8 +193,7 @@ class OpenCodeAdapter(HarnessAdapter):
                 usage = usage + step if usage is not None else step
         if usage is not None and pending:
             usage = replace(usage, complete=False)
-        text = "\n".join(texts)
-        return ParsedOutput((text + "\n").encode() if text else b"", usage)
+        return ParsedOutput(encode_answer_parts(texts, join_newline=True), usage)
 
     def workflow_args(self, model: str, effort: str | None, prompt_path: Path) -> list[str]:
         args = [model, str(prompt_path)]

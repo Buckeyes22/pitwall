@@ -9,9 +9,17 @@ from pathlib import Path
 
 from pitwall.agents.errors import UsageError
 from pitwall.agents.paths import codex_home
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_lines
+from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand
+from .base import (
+    HarnessAdapter,
+    JsonByteSpan,
+    ParsedRequest,
+    PreparedCommand,
+    encode_answer_parts,
+    iter_json_lines_with_spans,
+    resolve_json_value,
+)
 
 
 class CodexAdapter(HarnessAdapter):
@@ -35,20 +43,18 @@ class CodexAdapter(HarnessAdapter):
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
         usage: TokenUsage | None = None
-        text = ""
+        last_text: str | JsonByteSpan | None = None
         pending = False
-        for event in json_lines(raw):
+        for event, spans in iter_json_lines_with_spans(raw):
             kind = event.get("type")
             if kind == "turn.started":
                 pending = True
             elif kind == "item.completed":
                 item = event.get("item")
-                if (
-                    isinstance(item, dict)
-                    and item.get("type") == "agent_message"
-                    and isinstance(item.get("text"), str)
-                ):
-                    text = item["text"]
+                if isinstance(item, dict) and item.get("type") == "agent_message":
+                    resolved = resolve_json_value(item.get("text"), spans)
+                    if resolved is not None:
+                        last_text = resolved
             elif kind == "turn.completed":
                 pending = False
                 data = event.get("usage")
@@ -71,7 +77,8 @@ class CodexAdapter(HarnessAdapter):
                 usage = usage + turn if usage is not None else turn
         if usage is not None and pending:
             usage = replace(usage, complete=False)
-        return ParsedOutput((text + "\n").encode() if text else b"", usage)
+        answer = encode_answer_parts([last_text]) if last_text is not None else b""
+        return ParsedOutput(answer, usage)
 
     def workflow_args(self, model: str, effort: str | None, prompt_path: Path) -> list[str]:
         args = [str(prompt_path), "-m", model]
