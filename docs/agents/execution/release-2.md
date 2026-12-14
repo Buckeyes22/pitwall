@@ -105,7 +105,7 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | Review slice A (R16, R18, R19) | GLM-5.4 via OpenCode | integration | findings file | independent | reproduced findings | all | Done after a host memory kill and a restart: 10 confirmed findings, admitted as D11. |
 | A1 policy corrections (D11) | Gemini via Antigravity | 012d2af2 | report + diff | findings 1, 2, 4, 8, 9, 10 | 104 focused, 628 related; 8 new tests fail on base | timing, cli | Integrated |
 | Review slice C (R16, R18, R19 groups, queue, explain, bench) | GLM-5.4 via OpenCode | e02eaa56 | findings file | independent | reproduced findings | all | Done: 9 confirmed findings, admitted as D13. |
-| C1 self-heal, queue group and scope corrections (D13) | Gemini via Antigravity | e809f960 | report + diff | findings 1, 2, 5, 9 | regression tests failing on base | explain, scheduler, bench | Running |
+| C1 self-heal, queue group and scope corrections (D13) | Gemini via Antigravity | e809f960 | report + diff | findings 1, 2, 5, 9 | 109 focused, 574 related; 15 new cases fail on base | explain, scheduler, bench | Integrated. One-line merge conflict with A2's clock plumbing resolved; 185 combined tests passed. |
 | C2 explanation, acceptance and gate corrections (D13) | Grok Build | f5f6381e | report + diff | findings 3, 4, 6, 7, 8 | regression tests failing on base | resolver, queue | Running |
 | A2 timing and trace corrections (D11) | Grok Build | 012d2af2 | report + diff | findings 3, 5, 6, 7 | 75 focused, 765 and 538 related; 7 new tests fail on base | policy | Integrated after a timeout at the 2400 s limit and one continuation that removed a type-ignore and wrote the report. Merge kept both lanes' decision-trace tests: 137 passed. |
 
