@@ -16,7 +16,7 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate R17-E and U6; review slices A and C; then full validation, the controlled benchmark on the final candidate, PR and installation. |
+| Next action | Integrate A1 and A2; review slice C; full validation on the benchmark host; controlled benchmark on the final candidate; PR and installation. Full agents suite on the benchmark host at 012d2af2's parent: 3839 passed, 0 failed; the earlier 52 local failures were host starvation (load 35, 6 GB free). |
 
 ## Packages
 
@@ -100,9 +100,11 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | R19-B decision trace | Gemini via Antigravity | b9f0add4 | report + diff | sidecar per dispatch; parity; redaction; board and runs show | 7 trace tests, 765 related | route_explain, policy | Integrated. Integrator check: trace adds about 4 ms per dispatch; group IDs are validated as UUIDs before any path use. |
 | VERSION 0.3.0a3 | Gemini via Antigravity | d387559b | report + diff | lock and SBOM via uv 0.13.15; history untouched | release tests | src/ | Integrated. |
 | Review slice B (R17) | Grok Build | integration | findings file | independent | reproduced findings | all | Done: 4 findings, all confirmed; admitted as D09. |
-| R17-E review fixes (D09) | Gemini via Antigravity | integration | report + diff | 4 reproducers fixed; E17 rerun | regression tests | scripts/release | Running |
-| U6 benchmark resolution (D10) | Grok Build | integration | report + diff | 1 ms external resolution | fixture timing tests | src/ | Running |
-| Review slice A (R16, R18) | GLM-5.4 via OpenCode | integration | findings file | independent | reproduced findings | all | Running |
+| R17-E review fixes (D09) | Gemini via Antigravity | integration | report + diff | 4 reproducers fixed; E17 rerun | 40 focused, 643 related | scripts/release | Integrated after a host memory kill and one continuation. Integrator rechecked the hang and placeholder reproducers and a 960-case differential fuzz: 0 mismatches. |
+| U6 benchmark resolution (D10) | Grok Build | integration | report + diff | 1 ms external resolution | 32 bench tests | src/ | Integrated after a host memory kill and a restart. Child exit is observed through a pidfd. |
+| Review slice A (R16, R18, R19) | GLM-5.4 via OpenCode | integration | findings file | independent | reproduced findings | all | Done after a host memory kill and a restart: 10 confirmed findings, admitted as D11. |
+| A1 policy corrections (D11) | Gemini via Antigravity | 012d2af2 | report + diff | findings 1, 2, 4, 8, 9, 10 | regression tests failing on base | timing, cli | Running |
+| A2 timing and trace corrections (D11) | Grok Build | 012d2af2 | report + diff | findings 3, 5, 6, 7 | regression tests failing on base | policy | Running |
 
 ## Release 2 closure
 
