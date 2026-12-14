@@ -12,20 +12,20 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Branch | `feat/routing-release-2` |
 | Integration worktree | the integrator's Release 2 worktree (local path kept private) |
 | Base | public main `16931f0fcc7358e3dc7416b4bf09b32f1c7a871c` plus the carried Release 1 closeout records |
-| Candidate | `d0851290` merged (PR 43, reviewed head a0233860); D17 follow-up on `fix/r2-d17-repeat-upgrade` |
+| Candidate | `5fdb7130` on public main (PR 43 → d0851290, PR 44 → 5fdb7130) |
 | Public target | `Buckeyes22/pitwall` `main` |
-| PR / CI | [PR 43](https://github.com/Buckeyes22/pitwall/pull/43) squash-merged as d0851290 with the expected head; PR CI 19 passed, 3 skipped by workflow conditions; D17 follow-up PR pending |
+| PR / CI | [PR 43](https://github.com/Buckeyes22/pitwall/pull/43) and [PR 44](https://github.com/Buckeyes22/pitwall/pull/44) merged with expected heads; [integrated CI](https://github.com/Buckeyes22/pitwall/actions/runs/49395624258) passed |
 | Owner | integrator |
-| Next action | Land the D17 follow-up PR, then install from verified main with rollback rehearsal and offline smoke, fill the closure checks and deliver the cycle report. Disposable-home rehearsals of d0851290 passed for plain and grouped profiles; the real preview blocked on D17. |
+| Next action | Release 2 closed (E19 final disposition). Installed 0.3.0a3 at 5fdb7130. Start Release 3 from verified public main and carry this record into its PR. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R16](scope.md#r16) | R09, R11 (Done, E09, E11) | Review | integrator | `src/pitwall/agents/timing.py` (new), dispatch, scheduler, queue runner and group timing hooks, `runs timing` CLI, benchmark script and tests | E16 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
-| [R17](scope.md#r17) | R09, R16 | Review | integrator | output tail and hashing paths, `session_usage` streaming, retention classes in existing cleanup helpers | E17 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
-| [R18](scope.md#r18) | R04, R10, R16 | Review | integrator | optional task policy, reservations, enforcement at every launch path | E18 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
-| [R19](scope.md#r19) | R02, R10, R18 | Review | integrator | offline preview in profile resolution, decision trace in run inspection and board | E19 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
+| [R16](scope.md#r16) | R09, R11 (Done, E09, E11) | Done | integrator | `src/pitwall/agents/timing.py` (new), dispatch, scheduler, queue runner and group timing hooks, `runs timing` CLI, benchmark script and tests | E16 | Closed with Release 2 (E19 final disposition) |
+| [R17](scope.md#r17) | R09, R16 | Done | integrator | output tail and hashing paths, `session_usage` streaming, retention classes in existing cleanup helpers | E17 | Closed with Release 2 (E19 final disposition) |
+| [R18](scope.md#r18) | R04, R10, R16 | Done | integrator | optional task policy, reservations, enforcement at every launch path | E18 | Closed with Release 2 (E19 final disposition) |
+| [R19](scope.md#r19) | R02, R10, R18 | Done | integrator | offline preview in profile resolution, decision trace in run inspection and board | E19 | Closed with Release 2 (E19 final disposition) |
 
 ## R16 measurement contract (frozen 2026-12-13)
 
@@ -122,12 +122,12 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 
 ## Release 2 closure
 
-1. [ ] All current package IDs satisfy the frozen criteria, dependencies and negative controls.
-2. [ ] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded.
-3. [ ] Measurements are reproducible.
-4. [ ] Independent review passed the implementation and directly affected corrections. No mandatory blocker remains. All other findings have a disposition.
-5. [ ] The exact candidate passed mandatory validation and CI. The reviewed changes landed on verified public main.
-6. [ ] Integrated revision and post-merge CI are confirmed. Local main and the reviewed source are reconciled.
-7. [ ] Installation, offline smoke, preservation and rollback evidence are verified, or unchanged components are recorded with the reason.
-8. [ ] Closure record saved and cycle report delivered.
+1. [x] All current package IDs satisfy the frozen criteria, dependencies and negative controls. R16–R19 are Done (E16–E19).
+2. [x] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded (E16–E19, D11–D18).
+3. [x] Measurements are reproducible: the paired benchmark script, contract and controlled run are in E16.
+4. [x] Independent review passed the implementation and directly affected corrections (review slices A and C, correction review; D11, D13, D14). No mandatory blocker remains, and no Release 2 item is deferred.
+5. [x] The exact candidates passed mandatory validation and CI, and the reviewed changes landed on verified public main (PR 43, PR 44; E19).
+6. [x] Integrated revision 5fdb7130 and its post-merge CI are confirmed. Local main equals public main and the reviewed source (E19).
+7. [x] Installation, offline smoke, preservation and rollback evidence are verified (E19).
+8. [x] Closure record saved on the local Release 2 closeout branch and cycle report delivered.
 

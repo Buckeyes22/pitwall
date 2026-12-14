@@ -4,7 +4,7 @@
 
 ## Handoff
 
-Release 1 closed at public main 16931f0fcc7358e3dc7416b4bf09b32f1c7a871c via PR 40. CI 49167600294 and installed smoke passed. E15 records the result on docs/routing-release-1-closeout. No active workers or blockers. Stop at Release 1.
+Release 1 closed at public main 16931f0fcc7358e3dc7416b4bf09b32f1c7a871c via PR 40 (E15). Release 2 closed at public main 5fdb7130b8e9392b6ae3d6c939795d9df92bc2eb via PR 43 and PR 44; integrated CI 49395624258 and installed smoke passed (E19 final disposition, [release-2.md](release-2.md)). No active workers or blockers. Next: Release 3.
 
 Update this handoff at each transition with the owning branch, candidate commit, last passing check, blockers and next action. Count progress from the rows below. Ready means eligible, not underway. Waiting means prerequisites remain. Active, Review and Correction share the three-slot limit. Blocked requires a recovery step. Done requires evidence. In the final column use a unique evidence ID such as `E01` for Done or Blocked. Give its matching evidence entry a heading beginning with that ID. A deferred finding cannot be used to close a package.
 
