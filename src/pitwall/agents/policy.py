@@ -563,15 +563,21 @@ def _evaluate_policy(
     *,
     now_dt: datetime,
     alive_fn: Callable[[int], bool],
+    exclude_id: str | None = None,
 ) -> Decision:
     reservations: list[dict[str, Any]] = state["reservations"]
-    totals = _compute_totals(reservations)
+    eval_reservations = (
+        [entry for entry in reservations if entry.get("id") != exclude_id]
+        if exclude_id is not None
+        else reservations
+    )
+    totals = _compute_totals(eval_reservations)
 
     elapsed = _elapsed_ms(state, now_dt)
     attempts_used: int = totals["attempts"]
     active_concurrent = sum(
         1
-        for entry in reservations
+        for entry in eval_reservations
         if entry["state"] in {"reserved", "uncertain"} and _is_holder_alive(entry, alive_fn)
     )
     known_tokens: int = totals["tokens"]
@@ -947,6 +953,63 @@ class PolicyScope:
                 route=facts.route,
                 model=facts.model,
                 started_at=now_iso,
+                state="reserved",
+                decision=decision,
+            )
+
+    def resume(
+        self,
+        reservation_id: str,
+        *,
+        facts: RouteFacts,
+        pid: int,
+        now: Now | None = None,
+        alive: Callable[[int], bool] | None = None,
+    ) -> Reservation | Decision:
+        """Re-evaluate policy excluding *reservation_id* and refresh its holder pid if allowed."""
+        policy = self._require_policy()
+        if not _is_strict_int(pid):
+            raise PolicyError("pid must be an integer")
+        now_dt = _coerce_now(now)
+        alive_fn = alive if alive is not None else _default_pid_alive
+
+        with self._locked():
+            state = self._read_state_locked(policy)
+            target = next(
+                (entry for entry in state["reservations"] if entry["id"] == reservation_id),
+                None,
+            )
+            if target is None:
+                raise PolicyError(f"unknown reservation {reservation_id!r}")
+            if target["state"] not in {"reserved", "uncertain"}:
+                raise PolicyError(
+                    f"cannot resume reservation {reservation_id!r} in state {target['state']!r}"
+                )
+            decision = _evaluate_policy(
+                policy,
+                state,
+                facts,
+                now_dt=now_dt,
+                alive_fn=alive_fn,
+                exclude_id=reservation_id,
+            )
+            if not decision.allowed:
+                return decision
+
+            target["state"] = "reserved"
+            target["pid"] = pid
+            self._write_state_locked(state)
+
+            return Reservation(
+                id=reservation_id,
+                scope_key=self.key,
+                dispatch_id=str(target["dispatchId"]),
+                attempt=int(target["attempt"]),
+                pid=pid,
+                harness=str(target["harness"]),
+                route=target.get("route"),
+                model=target.get("model"),
+                started_at=str(target["startedAt"]),
                 state="reserved",
                 decision=decision,
             )

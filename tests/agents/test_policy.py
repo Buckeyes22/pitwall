@@ -773,3 +773,103 @@ def test_real_resolved_profile_and_spend_exhaustion_and_edge_cases(tmp_path: Pat
     rel_scope.release(res_rel.id, now=t0)
     with pytest.raises(PolicyError):
         rel_scope.settle(res_rel.id, usage=None, now=t0)
+
+
+def test_resume_excludes_self_refreshes_pid_and_enforces_rules(tmp_path: Path) -> None:
+    env = {"PITWALL_AGENTS_STATE_HOME": str(tmp_path)}
+    t0 = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    facts = RouteFacts(harness="codex", route="r1", model="m1", local=True)
+
+    # 1. maxAttempts=1: resume excludes itself so resume succeeds, while a new reserve is refused.
+    one_attempt_policy = parse_policy(
+        {"schemaVersion": 1, "maxAttempts": 1, "maxConcurrency": 1, "providers": ["codex"]}
+    )
+    scope_one = PolicyScope(env, scope_key(dispatch_id="resume-one")).open(one_attempt_policy)
+    dead_proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_pid = dead_proc.pid
+    dead_proc.wait(timeout=10)
+
+    r1 = scope_one.reserve(facts, dispatch_id="d1", attempt=1, pid=dead_pid, now=t0)
+    assert isinstance(r1, Reservation)
+
+    resumed_one = scope_one.resume(
+        r1.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=1)
+    )
+    assert isinstance(resumed_one, Reservation)
+    assert resumed_one.id == r1.id
+    assert resumed_one.state == "reserved"
+    assert resumed_one.pid == os.getpid()
+
+    # A new reserve in the same scope is still refused (attempts_used == 1).
+    blocked_new = scope_one.reserve(
+        facts, dispatch_id="d2", attempt=2, pid=os.getpid(), now=t0 + timedelta(seconds=2)
+    )
+    assert isinstance(blocked_new, Decision)
+    assert blocked_new.allowed is False
+    assert blocked_new.code == "policy.attempts_exhausted"
+
+    # 2. maxConcurrency=1 with dead pre-pause pid: reconcile -> uncertain, resume refreshes pid,
+    # and a concurrent reserve is refused with policy.concurrency while resumed holder is alive.
+    conc_policy = parse_policy(
+        {"schemaVersion": 1, "maxAttempts": 2, "maxConcurrency": 1, "providers": ["codex"]}
+    )
+    scope_conc = PolicyScope(env, scope_key(dispatch_id="resume-conc")).open(conc_policy)
+    r_conc = scope_conc.reserve(facts, dispatch_id="d1", attempt=1, pid=dead_pid, now=t0)
+    assert isinstance(r_conc, Reservation)
+    assert scope_conc.reconcile(now=t0 + timedelta(seconds=1)) == [r_conc.id]
+    assert scope_conc.snapshot()["reservations"][0]["state"] == "uncertain"
+
+    # Changed identity violating providers is refused and leaves state as it was (uncertain, dead_pid).
+    bad_facts = RouteFacts(harness="claude", route="r1", model="m1", local=True)
+    refused_provider = scope_conc.resume(
+        r_conc.id, facts=bad_facts, pid=os.getpid(), now=t0 + timedelta(seconds=2)
+    )
+    assert isinstance(refused_provider, Decision)
+    assert refused_provider.allowed is False
+    assert refused_provider.code == "policy.provider_not_allowed"
+    snap_after_refusal = scope_conc.snapshot()
+    assert snap_after_refusal["reservations"][0]["state"] == "uncertain"
+    assert snap_after_refusal["reservations"][0]["pid"] == dead_pid
+
+    # Valid resume restores state="reserved" with the live pid, blocking concurrent reserve.
+    resumed_conc = scope_conc.resume(
+        r_conc.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=3)
+    )
+    assert isinstance(resumed_conc, Reservation)
+    assert resumed_conc.state == "reserved"
+    assert resumed_conc.pid == os.getpid()
+    snap_after_resume = scope_conc.snapshot()
+    assert snap_after_resume["reservations"][0]["state"] == "reserved"
+    assert snap_after_resume["reservations"][0]["pid"] == os.getpid()
+    assert snap_after_resume["totals"]["attempts"] == 1
+    assert snap_after_resume["totals"]["reserved"] == 1
+    assert snap_after_resume["totals"]["uncertain"] == 0
+
+    blocked_conc = scope_conc.reserve(
+        facts, dispatch_id="d2", attempt=2, pid=os.getpid(), now=t0 + timedelta(seconds=4)
+    )
+    assert isinstance(blocked_conc, Decision)
+    assert blocked_conc.allowed is False
+    assert blocked_conc.code == "policy.concurrency"
+
+    # 3. Resuming a settled, released, or unknown reservation raises PolicyError.
+    scope_conc.settle(
+        r_conc.id,
+        usage=TokenUsage(input_tokens=10, output_tokens=5, cost_usd=0.01),
+        now=t0 + timedelta(seconds=5),
+    )
+    with pytest.raises(PolicyError, match="cannot resume reservation"):
+        scope_conc.resume(r_conc.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=6))
+
+    r_rel = scope_conc.reserve(
+        facts, dispatch_id="d3", attempt=2, pid=os.getpid(), now=t0 + timedelta(seconds=7)
+    )
+    assert isinstance(r_rel, Reservation)
+    scope_conc.release(r_rel.id, now=t0 + timedelta(seconds=8))
+    with pytest.raises(PolicyError, match="cannot resume reservation"):
+        scope_conc.resume(r_rel.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=9))
+
+    with pytest.raises(PolicyError, match="unknown reservation"):
+        scope_conc.resume(
+            "nonexistent", facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=10)
+        )
