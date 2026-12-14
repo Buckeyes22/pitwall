@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import contextvars
 import hashlib
 import json
+import locale
 import os
 import platform
 import queue
 import re
 import resource
+import select
 import shutil
+import signal
 import socket
 import statistics
 import subprocess
@@ -30,6 +34,10 @@ VALID_PATHS = ("direct", "group", "managed", "workflow", "queue")
 VALID_CONDITIONS = ("warm", "cold")
 DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_PAIRS = 30
+# perf_counter_ns taken when child exit is observed, before stderr/classification.
+_child_exit_ns: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "bench_child_exit_ns", default=None
+)
 
 
 class SetupError(RuntimeError):
@@ -746,6 +754,208 @@ def _read_lines_to_queue(stream: IO[bytes] | None, out: queue.Queue[bytes | None
         out.put(None)
 
 
+@dataclass(frozen=True, slots=True)
+class _ChildExit:
+    """One observed child exit. ``end_ns`` is taken when the exit is seen."""
+
+    timed_out: bool
+    returncode: int | None
+    end_ns: int
+
+
+@dataclass(frozen=True, slots=True)
+class _CommandOutcome:
+    """A finished command. ``status`` is ``exited``, ``timeout``, or ``noncompletion``."""
+
+    status: str
+    returncode: int | None
+    stdout: str
+    stderr: str
+    end_ns: int
+    spawn_error: str | None = None
+
+
+def _mark_child_exit(end_ns: int) -> None:
+    _child_exit_ns.set(end_ns)
+
+
+def _decode_output(data: bytes) -> str:
+    """Match ``subprocess`` text mode: locale encoding and universal newlines."""
+    text = data.decode(locale.getencoding())
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _drain_pipe(stream: IO[bytes] | None, sink: bytearray) -> None:
+    """Read *stream* until EOF so a full pipe cannot stall the child."""
+    if stream is None:
+        return
+    try:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            sink.extend(chunk)
+    except OSError, ValueError:
+        return
+    finally:
+        if not stream.closed:
+            stream.close()
+
+
+def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
+    """SIGKILL the child's session. ``start_new_session`` makes the child the leader."""
+    pid = process.pid
+    if pid is None:
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    except OSError:
+        with contextlib.suppress(OSError):
+            process.kill()
+
+
+def _pidfd_ready(pidfd: int, timeout: float) -> bool:
+    """Return True when *pidfd* is readable (the process has exited)."""
+    if timeout < 0:
+        timeout = 0.0
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining < 0:
+            remaining = 0.0
+        try:
+            readable, _, _ = select.select([pidfd], [], [], remaining)
+        except InterruptedError:
+            continue
+        return bool(readable)
+
+
+def _await_child_exit_blocking(process: subprocess.Popen[bytes], timeout: float) -> _ChildExit:
+    """Blocking ``waitpid`` plus a watchdog thread. No timed ``Popen.wait`` poll."""
+    done = threading.Event()
+    end_holder: list[int] = []
+
+    def _waiter() -> None:
+        with contextlib.suppress(OSError):
+            process.wait()
+        end_holder.append(time.perf_counter_ns())
+        done.set()
+
+    waiter = threading.Thread(target=_waiter, name="bench-child-wait", daemon=True)
+    waiter.start()
+    finished = done.wait(timeout)
+    if not finished:
+        _kill_process_group(process)
+    waiter.join()
+    end_ns = end_holder[0] if end_holder else time.perf_counter_ns()
+    _mark_child_exit(end_ns)
+    return _ChildExit(not finished, process.returncode, end_ns)
+
+
+def _await_child_exit(process: subprocess.Popen[bytes], timeout: float) -> _ChildExit:
+    """Wait until *process* exits or *timeout* seconds pass.
+
+    ``Popen.wait(timeout=...)`` polls with a delay that grows to 50 ms, so short
+    samples land on 50 ms steps. On Linux a pidfd is readable at the instant of
+    exit; elsewhere a blocking ``wait()`` plus a watchdog records the same moment.
+    The timestamp is taken when that exit is observed, before the caller reads
+    pipes or classifies the result. On timeout the child's process group is killed.
+    """
+    pid = process.pid
+    if pid is None:
+        end_ns = time.perf_counter_ns()
+        _mark_child_exit(end_ns)
+        return _ChildExit(True, None, end_ns)
+    try:
+        pidfd = os.pidfd_open(pid)
+    except AttributeError, OSError:
+        return _await_child_exit_blocking(process, timeout)
+    try:
+        exited = _pidfd_ready(pidfd, timeout)
+        if exited:
+            end_ns = time.perf_counter_ns()
+            _mark_child_exit(end_ns)
+            try:
+                returncode = process.wait()
+            except OSError:
+                returncode = process.returncode
+            return _ChildExit(False, returncode, end_ns)
+        _kill_process_group(process)
+        try:
+            returncode = process.wait()
+        except OSError:
+            returncode = process.returncode
+        end_ns = time.perf_counter_ns()
+        _mark_child_exit(end_ns)
+        return _ChildExit(True, returncode, end_ns)
+    finally:
+        os.close(pidfd)
+
+
+def _run_command(
+    args: Sequence[str],
+    *,
+    cwd: Path,
+    env: Mapping[str, str],
+    timeout: float,
+    capture_stdout: bool,
+    capture_stderr: bool,
+) -> _CommandOutcome:
+    """Spawn *args* and wait with :func:`_await_child_exit`.
+
+    Stdout and stderr pipes are drained on side threads for the whole wait, so a
+    chatty child cannot block on a full pipe. ``end_ns`` is the child's exit.
+    """
+    try:
+        process = subprocess.Popen(
+            list(args),
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE if capture_stdout else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        end_ns = time.perf_counter_ns()
+        _mark_child_exit(end_ns)
+        return _CommandOutcome(
+            status="noncompletion",
+            returncode=None,
+            stdout="",
+            stderr="",
+            end_ns=end_ns,
+            spawn_error=str(exc),
+        )
+
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
+    threads: list[threading.Thread] = []
+    if capture_stdout:
+        stdout_thread = threading.Thread(
+            target=_drain_pipe, args=(process.stdout, stdout_buf), daemon=True
+        )
+        stdout_thread.start()
+        threads.append(stdout_thread)
+    if capture_stderr:
+        stderr_thread = threading.Thread(
+            target=_drain_pipe, args=(process.stderr, stderr_buf), daemon=True
+        )
+        stderr_thread.start()
+        threads.append(stderr_thread)
+    try:
+        observed = _await_child_exit(process, timeout)
+    finally:
+        for thread in threads:
+            thread.join()
+    stdout = _decode_output(bytes(stdout_buf)) if capture_stdout else ""
+    stderr = _decode_output(bytes(stderr_buf)) if capture_stderr else ""
+    if observed.timed_out:
+        return _CommandOutcome("timeout", None, stdout, stderr, observed.end_ns, None)
+    return _CommandOutcome("exited", observed.returncode, stdout, stderr, observed.end_ns, None)
+
+
 def _extract_mcp_payload(result: Mapping[str, Any]) -> dict[str, Any] | None:
     structured = result.get("structuredContent")
     if isinstance(structured, dict):
@@ -782,6 +992,7 @@ def _call_managed_mcp(
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
+            start_new_session=True,
         )
     except OSError as exc:
         return "noncompletion", None, f"{label} mcp exec failed: {exc}"
@@ -793,6 +1004,13 @@ def _call_managed_mcp(
         daemon=True,
     )
     reader.start()
+    stderr_buf = bytearray()
+    stderr_thread: threading.Thread | None = None
+    if capture_error and process.stderr is not None:
+        stderr_thread = threading.Thread(
+            target=_drain_pipe, args=(process.stderr, stderr_buf), daemon=True
+        )
+        stderr_thread.start()
 
     def send_message(message: dict[str, Any]) -> str | None:
         if process.stdin is None:
@@ -936,57 +1154,58 @@ def _call_managed_mcp(
         if process.stdin is not None and not process.stdin.closed:
             process.stdin.close()
         remaining = max(0.1, deadline - time.monotonic())
-        try:
-            returncode = process.wait(timeout=remaining)
-        except subprocess.TimeoutExpired:
+        observed = _await_child_exit(process, remaining)
+        if observed.timed_out:
             return "timeout", None, f"{label} mcp server did not exit after EOF"
+        if stderr_thread is not None:
+            stderr_thread.join()
+        returncode = observed.returncode
         if returncode != 0:
-            stderr_text = ""
-            if capture_error and process.stderr is not None:
-                stderr_text = process.stderr.read().decode("utf-8", errors="replace")
+            stderr_text = stderr_buf.decode("utf-8", errors="replace") if capture_error else ""
             snippet = _last_output_line(stderr_text) or f"exit {returncode}"
             return "noncompletion", returncode, f"{label} mcp exited {returncode}: {snippet}"
         return "completed", 0, None
     finally:
         if process.poll() is None:
-            process.kill()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=5.0)
-        for stream in (process.stdin, process.stdout, process.stderr):
+            _kill_process_group(process)
+            with contextlib.suppress(OSError):
+                _await_child_exit(process, 5.0)
+        if process.stdin is not None and not process.stdin.closed:
+            process.stdin.close()
+        reader.join(timeout=1.0)
+        if stderr_thread is not None:
+            stderr_thread.join(timeout=1.0)
+        for stream in (process.stdout, process.stderr):
             if stream is not None and not stream.closed:
                 stream.close()
-        reader.join(timeout=1.0)
 
 
 def _invoke_cli_path(
     build: BuildEnv, path_name: str, timeout: float, *, capture_error: bool
 ) -> tuple[str, int | None, str | None]:
     argv, cwd = _command_for_path(build, path_name)
-    try:
-        result = subprocess.run(
-            argv,
-            cwd=cwd,
-            env=build.env,
-            stdout=subprocess.PIPE if capture_error else subprocess.DEVNULL,
-            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
-            text=capture_error,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+    outcome = _run_command(
+        argv,
+        cwd=cwd,
+        env=build.env,
+        timeout=timeout,
+        capture_stdout=capture_error,
+        capture_stderr=capture_error,
+    )
+    if outcome.spawn_error is not None:
+        return "noncompletion", None, f"{build.label} probe exec failed: {outcome.spawn_error}"
+    if outcome.status == "timeout":
         return "timeout", None, f"{build.label} probe timed out after {timeout}s"
-    except OSError as exc:
-        return "noncompletion", None, f"{build.label} probe exec failed: {exc}"
-    if result.returncode != 0:
+    if outcome.returncode != 0:
         snippet = (
-            _last_output_line(result.stderr, result.stdout) if capture_error else None
-        ) or f"exit {result.returncode}"
+            _last_output_line(outcome.stderr, outcome.stdout) if capture_error else None
+        ) or f"exit {outcome.returncode}"
         return (
             "noncompletion",
-            result.returncode,
-            f"{build.label} exited {result.returncode}: {snippet}",
+            outcome.returncode,
+            f"{build.label} exited {outcome.returncode}: {snippet}",
         )
-    return "completed", result.returncode, None
+    return "completed", outcome.returncode, None
 
 
 def _invoke_queue_path(
@@ -994,61 +1213,63 @@ def _invoke_queue_path(
 ) -> tuple[str, int | None, str | None]:
     deadline = time.monotonic() + timeout
     add_cmd = [str(build.cli), "agents", "queue", "add", "--file", str(build.queue_file)]
-    try:
-        add_res = subprocess.run(
-            add_cmd,
-            cwd=build.queue_repo,
-            env=build.env,
-            stdout=subprocess.PIPE if capture_error else subprocess.DEVNULL,
-            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
-            text=capture_error,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return "timeout", None, f"{build.label} queue add timed out after {timeout}s"
-    except OSError as exc:
-        return "noncompletion", None, f"{build.label} queue add exec failed: {exc}"
-    if add_res.returncode != 0:
-        snippet = (
-            _last_output_line(add_res.stderr, add_res.stdout) if capture_error else None
-        ) or f"exit {add_res.returncode}"
+    add_outcome = _run_command(
+        add_cmd,
+        cwd=build.queue_repo,
+        env=build.env,
+        timeout=timeout,
+        capture_stdout=capture_error,
+        capture_stderr=capture_error,
+    )
+    if add_outcome.spawn_error is not None:
         return (
             "noncompletion",
-            add_res.returncode,
-            f"{build.label} queue add exited {add_res.returncode}: {snippet}",
+            None,
+            f"{build.label} queue add exec failed: {add_outcome.spawn_error}",
+        )
+    if add_outcome.status == "timeout":
+        return "timeout", None, f"{build.label} queue add timed out after {timeout}s"
+    if add_outcome.returncode != 0:
+        snippet = (
+            _last_output_line(add_outcome.stderr, add_outcome.stdout) if capture_error else None
+        ) or f"exit {add_outcome.returncode}"
+        return (
+            "noncompletion",
+            add_outcome.returncode,
+            f"{build.label} queue add exited {add_outcome.returncode}: {snippet}",
         )
 
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         return "timeout", None, f"{build.label} queue run timed out after {timeout}s"
     run_cmd = [str(build.cli), "agents", "queue", "run"]
-    try:
-        run_res = subprocess.run(
-            run_cmd,
-            cwd=build.queue_repo,
-            env=build.env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE if capture_error else subprocess.DEVNULL,
-            text=True,
-            timeout=remaining,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return "timeout", None, f"{build.label} queue run timed out after {timeout}s"
-    except OSError as exc:
-        return "noncompletion", None, f"{build.label} queue run exec failed: {exc}"
-    if run_res.returncode != 0:
-        snippet = (
-            _last_output_line(run_res.stderr, run_res.stdout) if capture_error else None
-        ) or f"exit {run_res.returncode}"
+    run_outcome = _run_command(
+        run_cmd,
+        cwd=build.queue_repo,
+        env=build.env,
+        timeout=remaining,
+        capture_stdout=True,
+        capture_stderr=capture_error,
+    )
+    if run_outcome.spawn_error is not None:
         return (
             "noncompletion",
-            run_res.returncode,
-            f"{build.label} queue run exited {run_res.returncode}: {snippet}",
+            None,
+            f"{build.label} queue run exec failed: {run_outcome.spawn_error}",
         )
-    if not _queue_run_clean(run_res.stdout):
-        detail = _last_output_line(run_res.stdout) or "queue run did not complete cleanly"
+    if run_outcome.status == "timeout":
+        return "timeout", None, f"{build.label} queue run timed out after {timeout}s"
+    if run_outcome.returncode != 0:
+        snippet = (
+            _last_output_line(run_outcome.stderr, run_outcome.stdout) if capture_error else None
+        ) or f"exit {run_outcome.returncode}"
+        return (
+            "noncompletion",
+            run_outcome.returncode,
+            f"{build.label} queue run exited {run_outcome.returncode}: {snippet}",
+        )
+    if not _queue_run_clean(run_outcome.stdout):
+        detail = _last_output_line(run_outcome.stdout) or "queue run did not complete cleanly"
         return "noncompletion", 1, f"{build.label} {detail}"
     return "completed", 0, None
 
@@ -1115,9 +1336,12 @@ def _run_sample(
         _clear_pycache(build.pitwall_pkg_dir)
     before_runs = _existing_run_names(build.runs_dir) if build.label == "candidate" else set()
     usage_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    _child_exit_ns.set(None)
     start_ns = time.perf_counter_ns()
     status, exit_code, _detail = _invoke_path(build, path_name, timeout, capture_error=False)
-    end_ns = time.perf_counter_ns()
+    end_ns = _child_exit_ns.get()
+    if end_ns is None:
+        end_ns = time.perf_counter_ns()
     usage_after = resource.getrusage(resource.RUSAGE_CHILDREN)
 
     external_ms = (end_ns - start_ns) / 1_000_000.0

@@ -581,6 +581,143 @@ elif args[:3] == ["agents", "queue", "show"]:
     assert sample["timing"]["cliStartup"] == 3.5
 
 
+def _elapsed_wait_ms(seconds: str) -> float:
+    """Time ``/bin/sleep`` through the same exit wait the benchmark paths use."""
+    import os
+    import signal
+    import subprocess
+    import time
+
+    process = subprocess.Popen(
+        ["/bin/sleep", seconds],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        start_ns = time.perf_counter_ns()
+        observed = bench._await_child_exit(process, 5.0)
+    finally:
+        if process.poll() is None and process.pid is not None:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+    assert observed.timed_out is False
+    assert observed.returncode == 0
+    return (observed.end_ns - start_ns) / 1_000_000.0
+
+
+def test_wait_helper_resolves_short_sleeps_without_50ms_steps() -> None:
+    """0.123s and 0.071s must land in a window that excludes 50 ms quantization."""
+    for _ in range(3):
+        elapsed = _elapsed_wait_ms("0.123")
+        assert 115 <= elapsed <= 140, elapsed
+    for _ in range(3):
+        elapsed = _elapsed_wait_ms("0.071")
+        assert 63 <= elapsed <= 90, elapsed
+
+
+def test_blocking_wait_fallback_resolves_short_sleep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+
+    def _no_pidfd(_pid: int, _flags: int = 0) -> int:
+        raise OSError("pidfd unavailable")
+
+    monkeypatch.setattr(os, "pidfd_open", _no_pidfd)
+    elapsed = _elapsed_wait_ms("0.071")
+    assert 63 <= elapsed <= 90, elapsed
+
+
+def test_invoke_path_timeout_kills_child(tmp_path: Path) -> None:
+    import os
+
+    pid_file = tmp_path / "child.pid"
+    cli = tmp_path / "sleeper"
+    cli.write_text(
+        f"#!{sys.executable}\n"
+        "import os\n"
+        "import time\n"
+        "from pathlib import Path\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    build = _fake_build_env(tmp_path, cli, label="baseline")
+    status, code, detail = bench._invoke_path(build, "direct", 1.0, capture_error=True)
+    assert status == "timeout"
+    assert code is None
+    assert detail is not None and "timed out" in detail
+    pid = int(pid_file.read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_captured_pipes_do_not_stall_a_large_write(tmp_path: Path) -> None:
+    import time
+
+    cli = tmp_path / "writer"
+    cli.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "sys.stdout.write('x' * 200_000)\n"
+        "sys.stdout.flush()\n"
+        "sys.stderr.write('err-line\\n')\n"
+        "sys.stderr.flush()\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    build = _fake_build_env(tmp_path, cli, label="baseline")
+    started = time.perf_counter()
+    status, code, detail = bench._invoke_path(build, "direct", 5.0, capture_error=True)
+    elapsed = time.perf_counter() - started
+    assert (status, code, detail) == ("completed", 0, None)
+    assert elapsed < 2.0
+
+
+def test_cli_noncompletion_keeps_stderr_snippet(tmp_path: Path) -> None:
+    cli = tmp_path / "fail"
+    cli.write_text(
+        f"#!{sys.executable}\nimport sys\nsys.stderr.write('boom-detail\\n')\nsys.exit(3)\n",
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    build = _fake_build_env(tmp_path, cli, label="candidate")
+    status, code, detail = bench._invoke_path(build, "workflow", 5.0, capture_error=True)
+    assert status == "noncompletion"
+    assert code == 3
+    assert detail is not None and "boom-detail" in detail
+    assert "exited 3" in detail
+
+
+def test_exit_timestamp_precedes_output_bookkeeping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = tmp_path / "instant"
+    cli.write_text(f"#!{sys.executable}\nraise SystemExit(0)\n", encoding="utf-8")
+    cli.chmod(0o755)
+    build = _fake_build_env(tmp_path, cli, label="baseline")
+    import time
+
+    real_decode = bench._decode_output
+
+    def slow_decode(data: bytes) -> str:
+        time.sleep(0.2)
+        return real_decode(data)
+
+    monkeypatch.setattr(bench, "_decode_output", slow_decode)
+    bench._child_exit_ns.set(None)
+    start_ns = time.perf_counter_ns()
+    status, code, _detail = bench._invoke_path(build, "group", 5.0, capture_error=True)
+    end_ns = bench._child_exit_ns.get()
+    assert (status, code) == ("completed", 0)
+    assert end_ns is not None
+    # Two decodes sleep 0.2s each after the child is gone. The stamp must not include them.
+    assert (end_ns - start_ns) / 1_000_000.0 < 150
+
+
 def test_managed_probe_reports_setup_mcp_failure_as_not_applicable_reason(tmp_path: Path) -> None:
     cli = tmp_path / "pitwall-setup-fail"
     cli.write_text(
