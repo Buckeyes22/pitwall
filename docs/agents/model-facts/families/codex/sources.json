@@ -81,8 +81,8 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:6fe8ce759bc48d2b96aed210b9c05d8261f8cc7c92fea48890f9d347b4f31b8f",
-      "observedAt": "2026-12-13",
+      "observedHash": "sha256:6af09ba16b145cd33eae2dfe8381bd437bbff56a7b060bbc21e626361f7257c4",
+      "observedAt": "2026-12-14",
       "reviewedHash": "sha256:6396f9ad9b6ae5e9d8a201395169db93f0f1d232252d40e8e93823cc1381f94a",
       "reviewedAt": "2026-11-17"
     },
@@ -189,8 +189,8 @@
       "pageType": "guidance",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:652519d295ead5537a09594098912adb6126db0c4ae9b74a1df032dc6fe876e9",
-      "observedAt": "2026-12-13",
+      "observedHash": "sha256:91cebc104e2486dc063bc9596a61f74f60875a1a89454c09944fe3f6d6944fe6",
+      "observedAt": "2026-12-14",
       "reviewedHash": "sha256:81b514b52e26b6e89c8aca58307465f2377905ee5eae61036f86c1e92068bf31",
       "reviewedAt": "2026-11-17"
     },
