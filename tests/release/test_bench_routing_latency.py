@@ -718,6 +718,152 @@ def test_exit_timestamp_precedes_output_bookkeeping(
     assert (end_ns - start_ns) / 1_000_000.0 < 150
 
 
+def _latency_pair(
+    baseline_status: str,
+    candidate_status: str,
+    *,
+    baseline_ms: float = 200.0,
+    candidate_ms: float = 200.0,
+) -> dict[str, Any]:
+    def sample(status: str, external_ms: float) -> dict[str, Any]:
+        return {
+            "status": status,
+            "exitCode": 0 if status == "completed" else None,
+            "externalMs": external_ms,
+        }
+
+    return {
+        "baseline": sample(baseline_status, baseline_ms),
+        "candidate": sample(candidate_status, candidate_ms),
+    }
+
+
+def test_more_timeouts_than_baseline_is_regression_when_controlled() -> None:
+    pairs = [_latency_pair("completed", "timeout") for _ in range(29)]
+    pairs.append(_latency_pair("completed", "completed"))
+    summary = bench.summarize_condition(pairs, controlled=True)
+    assert summary["candidate"]["timeouts"] == 29
+    assert summary["candidate"]["completed"] == 1
+    assert summary["medianRatio"] == pytest.approx(1.0)
+    assert summary["p95Ratio"] == pytest.approx(1.0)
+    assert summary["gate"] == "regression"
+
+
+def test_more_noncompletions_than_baseline_is_regression_when_controlled() -> None:
+    pairs = [_latency_pair("completed", "noncompletion") for _ in range(2)]
+    pairs.extend(_latency_pair("completed", "completed") for _ in range(4))
+    summary = bench.summarize_condition(pairs, controlled=True)
+    assert summary["candidate"]["noncompletion"] == 2
+    assert summary["medianRatio"] == pytest.approx(1.0)
+    assert summary["gate"] == "regression"
+
+
+def test_all_failed_candidate_is_regression_when_controlled() -> None:
+    pairs = [_latency_pair("completed", "timeout") for _ in range(3)]
+    controlled = bench.summarize_condition(pairs, controlled=True)
+    assert controlled["candidate"]["completed"] == 0
+    assert controlled["medianRatio"] is None
+    assert controlled["gate"] == "regression"
+    uncontrolled = bench.summarize_condition(pairs, controlled=False)
+    assert uncontrolled["gate"] == "diagnostic-only"
+
+
+def test_equal_timeout_counts_and_latency_still_pass() -> None:
+    pairs = [
+        _latency_pair("timeout", "timeout"),
+        _latency_pair("completed", "completed", baseline_ms=100.0, candidate_ms=100.0),
+    ]
+    summary = bench.summarize_condition(pairs, controlled=True)
+    assert summary["gate"] == "pass"
+
+
+def test_markdown_header_states_timeout_noncompletion_gate() -> None:
+    report = {
+        "generatedAt": "2026-12-13T00:00:00Z",
+        "environment": {
+            "hostname": "host",
+            "platform": "linux",
+            "cpuModel": "cpu",
+            "logicalCpus": 8,
+            "totalMemoryBytes": 1024,
+            "loadAvgBefore": [0.1, 0.1, 0.1],
+            "loadAvgAfter": [0.1, 0.1, 0.1],
+            "controlled": True,
+            "controlReason": None,
+            "pythonVersion": "3.12",
+            "uvVersion": "0.0",
+            "baseline": {
+                "wheel": "base.whl",
+                "version": "0",
+                "buildRevision": "a",
+                "sha256": "ab" * 32,
+            },
+            "candidate": {
+                "wheel": "cand.whl",
+                "version": "1",
+                "buildRevision": "b",
+                "sha256": "cd" * 32,
+            },
+        },
+        "config": {"conditions": []},
+        "paths": [],
+    }
+    rendered = bench.render_markdown(report)
+    assert "more candidate timeouts or noncompletions" in rendered
+    assert "no completed candidate samples" in rendered
+    assert "diagnostic-only" in rendered
+
+
+def test_main_exits_nonzero_only_for_controlled_regression(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reports: list[dict[str, Any]] = []
+
+    def fake_run(**_kwargs: Any) -> dict[str, Any]:
+        return reports[0]
+
+    monkeypatch.setattr(bench, "run_benchmark", fake_run)
+    argv = ["--baseline", "base.whl", "--candidate", "cand.whl", "--out", "out"]
+
+    reports.append(
+        {
+            "environment": {"controlled": True},
+            "paths": [
+                {
+                    "applicable": True,
+                    "conditions": {"warm": {"gate": "pass"}, "cold": {"gate": "regression"}},
+                }
+            ],
+        }
+    )
+    assert bench.main(argv) == 1
+    assert "regression" in capsys.readouterr().err
+
+    reports[0] = {
+        "environment": {"controlled": True},
+        "paths": [{"applicable": True, "conditions": {"warm": {"gate": "pass"}}}],
+    }
+    assert bench.main(argv) == 0
+
+    reports[0] = {
+        "environment": {"controlled": True},
+        "paths": [{"applicable": True, "conditions": {"warm": {"gate": "diagnostic-only"}}}],
+    }
+    assert bench.main(argv) == 0
+
+    reports[0] = {
+        "environment": {"controlled": False},
+        "paths": [{"applicable": True, "conditions": {"warm": {"gate": "regression"}}}],
+    }
+    assert bench.main(argv) == 0
+
+    def boom(**_kwargs: Any) -> dict[str, Any]:
+        raise bench.SetupError("wheel missing")
+
+    monkeypatch.setattr(bench, "run_benchmark", boom)
+    assert bench.main(argv) == 2
+
+
 def test_managed_probe_reports_setup_mcp_failure_as_not_applicable_reason(tmp_path: Path) -> None:
     cli = tmp_path / "pitwall-setup-fail"
     cli.write_text(

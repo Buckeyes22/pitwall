@@ -25,6 +25,7 @@ from pitwall.providers.model_studio import catalog as model_studio
 from . import policy as _policy
 from . import profiles, profiles_resolve, rests
 from .errors import ProfileConfigError, UsageError
+from .inspection import _SECRET_PATTERNS
 from .paths import state_root
 from .policy import Policy
 from .registry import RegistryError, load_registry
@@ -38,6 +39,9 @@ SCHEMA_VERSION = 1
 _URL_RE = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _SECRET_KEY_RE = re.compile(r"apikey|api_key|token(?!s)|secret|password|passwd|pwd", re.IGNORECASE)
+# Route names treat "." and "-" as part of the token, so account labels must
+# not use ``\b`` (that boundary splits ``local-b`` and ``local-only``).
+_ROUTE_NAME_TOKEN_RE = re.compile(r"[A-Za-z0-9._-]+")
 _ENV_DIR_VARS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME")
 
 __all__ = [
@@ -258,12 +262,29 @@ def _collect_redaction_context(
     )
 
 
+def _redact_account_tokens(text: str, accounts: tuple[str, ...]) -> str:
+    """Replace account labels only where they are a whole route-name token."""
+    if not accounts or not text:
+        return text
+    labels = frozenset(accounts)
+
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token in labels:
+            return "[REDACTED_ACCOUNT]"
+        return token
+
+    return _ROUTE_NAME_TOKEN_RE.sub(replace, text)
+
+
 def _redact_text(text: str, ctx: _RedactionContext, *, exact_accounts_only: bool = False) -> str:
     if exact_accounts_only and text in ctx.accounts:
         return "[REDACTED_ACCOUNT]"
     redacted = text
     for secret in ctx.secrets:
         redacted = redacted.replace(secret, "[REDACTED]")
+    for pattern in _SECRET_PATTERNS:
+        redacted = pattern.sub("[REDACTED]", redacted)
     for url in ctx.urls:
         redacted = redacted.replace(url, "[REDACTED_URL]")
     redacted = _URL_RE.sub("[REDACTED_URL]", redacted)
@@ -271,8 +292,7 @@ def _redact_text(text: str, ctx: _RedactionContext, *, exact_accounts_only: bool
     for host in ctx.hosts:
         redacted = redacted.replace(host, "[REDACTED_HOST]")
     if not exact_accounts_only:
-        for acct in ctx.accounts:
-            redacted = redacted.replace(acct, "[REDACTED_ACCOUNT]")
+        redacted = _redact_account_tokens(redacted, ctx.accounts)
     for path_val in ctx.paths:
         redacted = redacted.replace(path_val, "[REDACTED_PATH]")
     return redacted
@@ -764,6 +784,7 @@ def _evaluate_candidate(
     scope_state: Mapping[str, Any] | None,
     availability: Availability,
     redact_ctx: _RedactionContext,
+    in_group: bool = False,
 ) -> tuple[dict[str, Any], list[tuple[str, str]], list[str]]:
     """Evaluate one candidate without writing state or launching subprocesses."""
     skip_reasons: list[str] = []
@@ -785,6 +806,7 @@ def _evaluate_candidate(
                 "local": None,
                 "eligible": False,
                 "skipReasons": skip_reasons,
+                "notes": [],
                 "rest": None,
                 "account": None,
             },
@@ -837,14 +859,22 @@ def _evaluate_candidate(
             if resolve_error:
                 failure_reasons.append(resolve_error)
 
+    notes: list[str] = []
     if self_heal_needed:
-        _add_reason(skip_reasons, "self-heal-needed")
-        failure_reasons.append(_redact_text(f"route {route_name!r} needs self-heal", redact_ctx))
-        if loaded_policy is not None and loaded_policy.spend_usd is not None:
-            _add_reason(skip_reasons, profiles_resolve.POLICY_SELF_HEAL_SPEND)
-            reason = _redact_text(profiles_resolve._SELF_HEAL_SPEND_REASON, redact_ctx)
-            policy_refusals.append((profiles_resolve.POLICY_SELF_HEAL_SPEND, reason))
-            failure_reasons.append(reason)
+        # Group dispatch does not self-heal or skip a member that still resolves.
+        # A single named route does self-heal, and spend policy refuses that.
+        if in_group and resolved is not None:
+            notes.append("may need self-heal")
+        else:
+            _add_reason(skip_reasons, "self-heal-needed")
+            failure_reasons.append(
+                _redact_text(f"route {route_name!r} needs self-heal", redact_ctx)
+            )
+            if loaded_policy is not None and loaded_policy.spend_usd is not None:
+                _add_reason(skip_reasons, profiles_resolve.POLICY_SELF_HEAL_SPEND)
+                reason = _redact_text(profiles_resolve._SELF_HEAL_SPEND_REASON, redact_ctx)
+                policy_refusals.append((profiles_resolve.POLICY_SELF_HEAL_SPEND, reason))
+                failure_reasons.append(reason)
 
     if loaded_policy is not None and (resolved is not None or harness is not None):
         decision = evaluate_policy_pure(loaded_policy, scope_state, facts, now=now_dt)
@@ -869,6 +899,7 @@ def _evaluate_candidate(
         "local": local,
         "eligible": len(skip_reasons) == 0,
         "skipReasons": skip_reasons,
+        "notes": notes,
         "rest": rest_info,
         "account": account_info,
     }
@@ -1014,6 +1045,7 @@ def explain(
             scope_state=effective_scope_state,
             availability=snap,
             redact_ctx=redact_ctx,
+            in_group=(kind == "group"),
         )
         candidates.append(cand)
         all_policy_refusals.extend(pol_refusals)
@@ -1035,7 +1067,24 @@ def explain(
         abstained: dict[str, Any] | None = None
     else:
         chosen = None
-        if all_policy_refusals:
+        single_route_rest = (
+            kind == "route" and len(candidates) == 1 and "rest" in candidates[0]["skipReasons"]
+        )
+        if single_route_rest:
+            # Dispatch checks rest before policy and exits 69 without a policy refusal.
+            code = "rest"
+            rest_info = candidates[0].get("rest")
+            if isinstance(rest_info, Mapping):
+                until = rest_info.get("until")
+                rest_reason = rest_info.get("reason") or "rest"
+                reason = (
+                    f"resting until {until} ({rest_reason})"
+                    if until
+                    else f"resting ({rest_reason})"
+                )
+            else:
+                reason = all_failure_reasons[0] if all_failure_reasons else "resting"
+        elif all_policy_refusals:
             code, reason = all_policy_refusals[-1]
         elif candidates and all("rest" in cand["skipReasons"] for cand in candidates):
             code = "rest"
@@ -1246,6 +1295,9 @@ def render_explain_text(trace: Mapping[str, Any]) -> str:
         lines.append("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))).rstrip())
         for row in rows:
             lines.append("  ".join(row[i].ljust(widths[i]) for i in range(len(headers))).rstrip())
+        for cand in candidates:
+            for note in cand.get("notes") or ():
+                lines.append(f"note: {cand.get('route')}: {note}")
 
     exp = trace.get("expectedOutput") or {}
     ver = trace.get("verification") or {}
