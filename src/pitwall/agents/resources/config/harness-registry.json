@@ -1351,7 +1351,7 @@
         "top_p": 1.0
       },
       "servingHint": "vllm; DSpark speculative decoding optional",
-      "modelCardUrl": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "modelCardUrl": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
       "promptReference": "docs/prompting/deepseek-prompting-reference.md",
       "runtimeReference": "references/model-prompting.md#deepseek-v4",
       "capabilityCard": "plugins/claude/skills/subagent-model-routing/ledger/deepseek.md",

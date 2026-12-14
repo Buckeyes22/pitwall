@@ -492,6 +492,17 @@
       "reasoningControl": "Use the native DeepSeek encoding for thinking controls",
       "modelCardUrl": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
       "family": "deepseek-v4"
+    },
+    "deepseek-v4.1-flash-1214": {
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "vendor": "DeepSeek",
+      "modelId": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "hfRepo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "license": "MIT",
+      "contextWindow": 1048576,
+      "reasoningControl": "Use the native DeepSeek encoding for thinking controls",
+      "modelCardUrl": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "family": "deepseek-v4"
     }
   }
 }

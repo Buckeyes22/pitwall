@@ -3,15 +3,15 @@
 | Field | Value |
 |---|---|
 | Vendor | DeepSeek |
-| Models in scope | `deepseek-ai/DeepSeek-V4-Pro-0813` and `deepseek-ai/DeepSeek-V4.1-Flash-1017` (`deepseek-ai/DeepSeek-V4-Flash-0731` is retired, superseded 2026-09-10) |
+| Models in scope | `deepseek-ai/DeepSeek-V4-Pro-0813` and `deepseek-ai/DeepSeek-V4.1-Flash-1214` (`deepseek-ai/DeepSeek-V4.1-Flash-1017` is superseded by 1214, 2026-12-14; `deepseek-ai/DeepSeek-V4-Flash-0731` is retired, superseded 2026-09-10) |
 | Primary access | Self-hosted OpenAI-compatible endpoint |
 | Official guidance | DeepSeek V4 model cards and local-serving instructions |
 | Canonical doc host | DeepSeek's `deepseek-ai` Hugging Face organization |
 | Compiled | 2026-08-26 |
 
-## V4.1 Flash 1017
+## V4.1 Flash 1214
 
-The [DeepSeek API](https://api-docs.deepseek.com/quick_start/pricing/) serves this checkpoint as `deepseek-flash`. OpenCode Go uses `opencode-go/deepseek-v4.1-flash`. Verify the server ID before selecting a self-hosted endpoint. The [1017 model card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) recommends temperature 1.0 and top_p 1.0 and provides a reference encoder. The older Flash 0731 examples below apply to the earlier checkpoint.
+The [DeepSeek API](https://api-docs.deepseek.com/quick_start/pricing/) serves this checkpoint as `deepseek-flash`; the API calling method and pricing are unchanged from 1017. OpenCode Go uses `opencode-go/deepseek-v4.1-flash`. Verify the server ID before selecting a self-hosted endpoint. The [1214 model card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) recommends temperature 1.0 and top_p 1.0 and provides a reference encoder; it supersedes the [1017 checkpoint](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017), which keeps the same effort values and default. The older Flash 0731 examples below apply to the earlier checkpoint.
 
 ## 1. Official guidance landscape
 
@@ -42,7 +42,7 @@ For local deployment, DeepSeek recommends `temperature=1.0` and `top_p=0.95` for
 **Evidence-derived operational guidance:** create an endpoint route for the Flash model and dispatch it through the route shim:
 
 ```bash
-pitwall agents profiles add deepseek --model deepseek-ai/DeepSeek-V4.1-Flash-1017 --base-url http://<host>:8000/v1 --api-key-env DEEPSEEK_API_KEY
+pitwall agents profiles add deepseek --model deepseek-ai/DeepSeek-V4.1-Flash-1214 --base-url http://<host>:8000/v1 --api-key-env DEEPSEEK_API_KEY
 route-shim.sh deepseek <prompt-file>
 ```
 

@@ -34,8 +34,8 @@
     },
     "deepseek-v4.1-flash": {
       "status": "current",
-      "displayName": "DeepSeek V4.1 Flash 1017 on OpenCode Go",
-      "of": "families/deepseek#deepseek-v4.1-flash-1017",
+      "displayName": "DeepSeek V4.1 Flash 1214 on OpenCode Go",
+      "of": "families/deepseek#deepseek-v4.1-flash-1214",
       "facts": {
         "contextWindow": {
           "value": 1000000,

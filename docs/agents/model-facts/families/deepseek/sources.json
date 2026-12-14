@@ -33,10 +33,23 @@
       "pageType": "changes",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:d89c0a1862545c232bfe76dcbf2b28bd0bfd15d80ffaf28d0b6c6124fb27b91a",
-      "observedAt": "2026-12-13",
-      "reviewedHash": "sha256:d4eeb4d74e55d984a4f270ba00fcfabc8942f26c1b765fc1c7929985554dc51b",
-      "reviewedAt": "2026-09-28"
+      "observedHash": "sha256:1e42787178fe8ddbc0a28d2bc371be52880ac4d9ecb7f3fce453795370f63536",
+      "observedAt": "2026-12-14",
+      "reviewedHash": "sha256:1e42787178fe8ddbc0a28d2bc371be52880ac4d9ecb7f3fce453795370f63536",
+      "reviewedAt": "2026-12-14"
+    },
+    {
+      "id": "hf-deepseek-v4.1-flash-1214",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "kind": "artifact",
+      "pageType": "model",
+      "fetch": "huggingface",
+      "format": "json",
+      "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "observedHash": "revision:1589ebaad349c28fa53ee02584ff0b48c1728522",
+      "observedAt": "2026-12-14",
+      "reviewedHash": "revision:1589ebaad349c28fa53ee02584ff0b48c1728522",
+      "reviewedAt": "2026-12-14"
     },
     {
       "id": "hf-deepseek-v4.1-flash-1017",
@@ -144,7 +157,8 @@
         "DeepSeek-V4-Pro-0813",
         "DeepSeek-V4-Pro-DSpark",
         "DeepSeek-V4.1-Flash",
-        "DeepSeek-V4.1-Flash-1017"
+        "DeepSeek-V4.1-Flash-1017",
+        "DeepSeek-V4.1-Flash-1214"
       ]
     }
   ]
