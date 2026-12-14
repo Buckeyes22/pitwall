@@ -996,14 +996,24 @@ def _dispatch_group(
     initial_scope_state: dict[str, Any] | None = None
     redact_ctx: Any = None
 
-    def _redact(text: str) -> str:
+    def _redaction_context() -> Any:
         nonlocal redact_ctx
         from . import route_explain
 
         if redact_ctx is None:
             norm_cfg = route_explain._normalize_config(config, registry)
             redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
-        return str(route_explain._redact_text(text, redact_ctx))
+        return redact_ctx
+
+    def _redact(text: str) -> str:
+        from . import route_explain
+
+        return str(route_explain._redact_text(text, _redaction_context()))
+
+    def _redact_route(route: str) -> str:
+        from . import route_explain
+
+        return route_explain._redact_route_name(route, _redaction_context())
 
     def _capture_group_snapshot(
         active_policy: policy.Policy | None, scope_state: dict[str, Any] | None
@@ -1017,7 +1027,11 @@ def _dispatch_group(
             initial_snap = route_explain.availability_snapshot(
                 env, config, now=gate_now, registry=registry, home=home
             )
-            initial_scope_state = scope_state
+            initial_scope_state = (
+                route_explain._redact_scope_state(scope_state, redact_ctx)
+                if isinstance(scope_state, Mapping)
+                else None
+            )
             initial_trace = route_explain.explain(
                 name,
                 env=env,
@@ -1056,7 +1070,14 @@ def _dispatch_group(
                 "snapshotDigest": initial_snap.digest if initial_snap is not None else None,
             }
             if initial_snap is not None:
-                group_doc["snapshot"] = initial_snap.to_dict()
+                snap_doc = initial_snap.to_dict()
+                self_heal = snap_doc.get("selfHeal")
+                if isinstance(self_heal, Mapping):
+                    snap_doc["selfHeal"] = {
+                        _redact_route(str(route_name)): needed
+                        for route_name, needed in self_heal.items()
+                    }
+                group_doc["snapshot"] = snap_doc
             if initial_scope_state is not None:
                 group_doc["scopeState"] = initial_scope_state
             atomic_write_json(group_decision_path(env, path.stem), group_doc)
@@ -1157,7 +1178,7 @@ def _dispatch_group(
             group_members.append(
                 {
                     "position": position,
-                    "route": member,
+                    "route": _redact_route(member),
                     "harness": None,
                     "model": None,
                     "eligible": False,
@@ -1200,7 +1221,7 @@ def _dispatch_group(
                 group_members.append(
                     {
                         "position": position,
-                        "route": resolved.name,
+                        "route": _redact_route(resolved.name),
                         "harness": resolved.harness,
                         "model": resolved.model,
                         "eligible": False,
@@ -1215,7 +1236,7 @@ def _dispatch_group(
                     }
                 )
                 print(
-                    f"route-shim: group {name}: skip {member} "
+                    f"route-shim: group {name}: skip {_redact_route(member)} "
                     f"(policy refused ({refusal_code}): {redacted_reason})",
                     file=sys.stderr,
                 )
@@ -1240,7 +1261,7 @@ def _dispatch_group(
             group_members.append(
                 {
                     "position": position,
-                    "route": resolved.name,
+                    "route": _redact_route(resolved.name),
                     "harness": resolved.harness,
                     "model": resolved.model,
                     "eligible": False,
@@ -1291,7 +1312,7 @@ def _dispatch_group(
             group_members.append(
                 {
                     "position": position,
-                    "route": resolved.name,
+                    "route": _redact_route(resolved.name),
                     "harness": resolved.harness,
                     "model": resolved.model,
                     "eligible": True,
@@ -1314,7 +1335,7 @@ def _dispatch_group(
         group_members.append(
             {
                 "position": position,
-                "route": resolved.name,
+                "route": _redact_route(resolved.name),
                 "harness": resolved.harness,
                 "model": resolved.model,
                 "eligible": True,
@@ -1330,7 +1351,7 @@ def _dispatch_group(
         if result is None or reason not in ("failed", "preflight-failed"):
             if code == 0:
                 chosen_member = {
-                    "route": resolved.name,
+                    "route": _redact_route(resolved.name),
                     "harness": resolved.harness,
                     "model": resolved.model,
                     "position": position,

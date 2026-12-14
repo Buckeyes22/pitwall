@@ -776,3 +776,114 @@ def test_redaction_of_account_named_routes_in_decision_candidates_scope_state_an
     ):
         for forbidden in (account_route, secret_email, SECRET_URL, SECRET_KEY):
             assert forbidden not in blob, f"{forbidden!r} leaked into {surface_name}"
+
+
+def test_group_decision_and_policy_skip_redact_account_named_routes(
+    sandbox: ShimSandbox,
+) -> None:
+    """Account-named group members stay out of the group decision file and skip stderr.
+
+    A settled attempt on ``acct-corp-42`` exhausts ``maxAttempts: 1`` for the shared
+    workflow scope. The next group dispatch must still refuse both members (exit 78)
+    and must not record or print that account identifier.
+    """
+    account_route = "acct-corp-42"
+    other_route = "local-ok"
+    group_name = "g"
+    marker_account = sandbox.root / "account.marker"
+    marker_other = sandbox.root / "other.marker"
+    sandbox.install_harness("qwen")
+    prompt = sandbox.prompt("group account route redaction\n")
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "ep-a": {"baseUrl": "http://127.0.0.1:8001/v1", "apiKeyEnv": "ROUTE_LOCAL_KEY"},
+                "ep-b": {"baseUrl": "http://127.0.0.1:8002/v1", "apiKeyEnv": "ROUTE_LOCAL_KEY"},
+            },
+            "models": {
+                account_route: {
+                    "model": "qwen3-coder",
+                    "harness": "qwen",
+                    "endpoint": "ep-a",
+                    "account": account_route,
+                    "env": {"FAKE_PID_FILE": str(marker_account)},
+                },
+                other_route: {
+                    "model": "qwen3-coder",
+                    "harness": "qwen",
+                    "endpoint": "ep-b",
+                    "env": {"FAKE_PID_FILE": str(marker_other)},
+                },
+            },
+            "groups": {group_name: {"members": [account_route, other_route]}},
+        }
+    )
+    policy_path = sandbox.root / "attempts.json"
+    policy_path.write_text(
+        json.dumps({"schemaVersion": 1, "maxAttempts": 1}),
+        encoding="utf-8",
+    )
+    group_id = str(uuid.uuid4())
+    env = _env(
+        sandbox,
+        PITWALL_AGENTS_DISPATCH_ID=group_id,
+        PITWALL_AGENTS_WORKFLOW_ID="wf-group-redact",
+        PITWALL_AGENTS_TASK_ID="t-group-redact",
+    )
+    scope_id = policy.scope_key(workflow_id="wf-group-redact", task_id="t-group-redact")
+    scope = policy.PolicyScope(env, scope_id).open(policy.load_policy(policy_path))
+    held = scope.reserve(
+        policy.RouteFacts(
+            harness="qwen",
+            route=account_route,
+            model="qwen3-coder",
+            local=True,
+        ),
+        dispatch_id=str(uuid.uuid4()),
+        attempt=1,
+        pid=999_999_999,
+    )
+    assert isinstance(held, policy.Reservation)
+    scope.settle(held.id, usage=None)
+
+    completed = sandbox.run_route(
+        [group_name, str(prompt), f"--routing-policy={policy_path}"],
+        env=env,
+    )
+
+    assert completed.returncode == EX_CONFIG
+    assert not marker_account.exists()
+    assert not marker_other.exists()
+    assert sandbox.run_directories() == []
+    stderr_text = completed.stderr.decode("utf-8")
+    decision_path = state_root(env) / "groups" / f"{group_id}.decision.json"
+    decision_text = decision_path.read_text(encoding="utf-8")
+    decision_doc = json.loads(decision_text)
+    assert account_route not in stderr_text
+    assert account_route not in decision_text
+    assert (
+        "route-shim: group g: skip [REDACTED_ACCOUNT] "
+        "(policy refused (policy.attempts_exhausted): attempt budget exhausted (1 >= 1))"
+    ) in stderr_text
+    assert (
+        "route-shim: group g: skip local-ok "
+        "(policy refused (policy.attempts_exhausted): attempt budget exhausted (1 >= 1))"
+    ) in stderr_text
+    assert decision_doc["group"] == group_name
+    assert [member["route"] for member in decision_doc["members"]] == [
+        "[REDACTED_ACCOUNT]",
+        other_route,
+    ]
+    assert [member["skipReasons"] for member in decision_doc["members"]] == [
+        ["policy.attempts_exhausted"],
+        ["policy.attempts_exhausted"],
+    ]
+    assert decision_doc["scopeState"]["reservations"][0]["route"] == "[REDACTED_ACCOUNT]"
+    assert decision_doc["chosen"] is None
+    assert decision_doc["abstained"]["code"] == "policy.attempts_exhausted"
+    assert [candidate["route"] for candidate in decision_doc["trace"]["candidates"]] == [
+        "[REDACTED_ACCOUNT]",
+        other_route,
+    ]
