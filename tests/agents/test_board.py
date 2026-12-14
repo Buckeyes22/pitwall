@@ -518,5 +518,5 @@ def test_board_module_not_imported_by_shim_or_startup_paths(tmp_path: Path) -> N
         for line in result.stderr.splitlines()
         if line.startswith("import time:") and "|" in line
     }
-    assert "pitwall.agents.dispatch" in modules, result.stderr[-800:]
+    assert "pitwall.agents.profiles" in modules, result.stderr[-800:]
     assert "pitwall.agents.board" not in modules

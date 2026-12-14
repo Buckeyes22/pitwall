@@ -17,9 +17,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from . import ledger_repair, policy, replay, timing
+from . import ledger_repair, replay, timing
 
 if TYPE_CHECKING:
+    from . import policy
     from .profiles_resolve import ResolvedProfile
 
 
@@ -103,6 +104,7 @@ TRANSITIONS = {
 #: wrote to the run mailbox (tier-4 ask contract). 124 (timeout) and 130
 #: (cancellation) are already reserved; 75 (EX_TEMPFAIL) was free.
 PAUSED_EXIT_CODE = 75
+POLICY_ENV_VAR = "PITWALL_AGENTS_POLICY_SCOPE"
 POLICY_FILE_ENV_VAR = "PITWALL_AGENTS_POLICY_FILE"
 
 #: Dispatcher-identity variables that must never reach a harness environment:
@@ -1372,6 +1374,8 @@ class _LegacyDispatch:
                 _emit_sentinel(0, leading_newline=False)
                 return 0
             if self.routing.policy_file is not None:
+                from . import policy
+
                 try:
                     self.policy_doc = policy.load_policy(self.routing.policy_file)
                 except policy.PolicyError as exc:
@@ -1615,6 +1619,8 @@ class _LegacyDispatch:
     def _resume_route_facts(
         self, harness: str, route_name: str | None, model: str | None
     ) -> policy.RouteFacts:
+        from . import policy
+
         if self.route is not None:
             return policy.route_facts(self.route, harness, model)
         if route_name is not None:
@@ -1644,7 +1650,9 @@ class _LegacyDispatch:
         return policy.route_facts(None, harness, model)
 
     def _resolve_policy_scope_and_doc(self) -> tuple[str, policy.Policy]:
-        env_scope_key = self.env.get(policy.POLICY_ENV_VAR) or None
+        from . import policy
+
+        env_scope_key = self.env.get(POLICY_ENV_VAR) or None
         env_policy_file = self.env.get(POLICY_FILE_ENV_VAR) or None
         if env_scope_key is not None:
             key = env_scope_key
@@ -1684,10 +1692,12 @@ class _LegacyDispatch:
         return key, loaded_policy
 
     def check_policy(self) -> int | None:
-        env_scope_key = self.env.get(policy.POLICY_ENV_VAR) or None
+        env_scope_key = self.env.get(POLICY_ENV_VAR) or None
         env_policy_file = self.env.get(POLICY_FILE_ENV_VAR) or None
         if self.policy_doc is None and env_scope_key is None and env_policy_file is None:
             return None
+        from . import policy
+
         try:
             key, loaded_policy = self._resolve_policy_scope_and_doc()
             scope = policy.PolicyScope(self.env, key).open(loaded_policy)
@@ -1829,9 +1839,11 @@ class _LegacyDispatch:
             scope_state = self._decision_scope_state
             if loaded_policy is None and (
                 self.policy_doc is not None
-                or self.env.get(policy.POLICY_ENV_VAR)
+                or self.env.get(POLICY_ENV_VAR)
                 or self.env.get(POLICY_FILE_ENV_VAR)
             ):
+                from . import policy
+
                 with contextlib.suppress(policy.PolicyError):
                     _, loaded_policy = self._resolve_policy_scope_and_doc()
                     scope_state = route_explain._read_scope_state_readonly(self.env, loaded_policy)
@@ -1925,6 +1937,8 @@ class _LegacyDispatch:
         )
 
     def _settle_refused_resume(self, scope: policy.PolicyScope, reservation_id: str) -> None:
+        from . import policy
+
         self._policy_finalized = True
         self.policy_reservation_id = None
         with contextlib.suppress(OSError, policy.PolicyError):
@@ -1937,6 +1951,8 @@ class _LegacyDispatch:
             or self.policy_reservation_id is None
         ):
             return
+        from . import policy
+
         self._policy_finalized = True
         try:
             if self.resume_mode:
@@ -1955,6 +1971,8 @@ class _LegacyDispatch:
             or self.policy_reservation_id is None
         ):
             return
+        from . import policy
+
         self._policy_finalized = True
         try:
             self.policy_scope.pause(self.policy_reservation_id, usage=self.usage)
@@ -1968,6 +1986,8 @@ class _LegacyDispatch:
             or self.policy_reservation_id is None
         ):
             return
+        from . import policy
+
         self._policy_finalized = True
         try:
             if not self._child_started and not self.resume_mode:
@@ -2291,7 +2311,7 @@ class _LegacyDispatch:
         harness_env[CHANNEL_STATE_ROOT_ENV] = str(state_root(env))
         harness_env[CHANNEL_ATTEMPT_ENV] = str(self.context.attempt)
         if self.policy_scope is not None and self.policy_file_path is not None:
-            harness_env[policy.POLICY_ENV_VAR] = self.policy_scope.key
+            harness_env[POLICY_ENV_VAR] = self.policy_scope.key
             harness_env[POLICY_FILE_ENV_VAR] = str(self.policy_file_path)
         if self.harness_id == "claude":
             harness_env.setdefault("MCP_TOOL_TIMEOUT", "3660000")
@@ -3111,9 +3131,9 @@ def resume_legacy(
     policy_scope_key = resume_doc.get("policyScope")
     policy_file = resume_doc.get("policyFile")
     if isinstance(policy_scope_key, str) and policy_scope_key:
-        child_env[policy.POLICY_ENV_VAR] = policy_scope_key
+        child_env[POLICY_ENV_VAR] = policy_scope_key
     else:
-        child_env.pop(policy.POLICY_ENV_VAR, None)
+        child_env.pop(POLICY_ENV_VAR, None)
     if isinstance(policy_file, str) and policy_file:
         child_env[POLICY_FILE_ENV_VAR] = policy_file
     else:

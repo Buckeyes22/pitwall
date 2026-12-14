@@ -14,12 +14,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from pitwall.providers.model_studio import catalog as model_studio
 
-from . import endpoints, policy, replay, rests, timing
+from . import endpoints, replay, rests, timing
 from .broker import (
     PITWALL_TOKEN_ENV,
     PitwallError,
@@ -33,10 +33,14 @@ from .broker import (
     wait_until_served,
 )
 from .dispatch import (  # shared sentinel writer; kept private to the package
+    POLICY_ENV_VAR,
     POLICY_FILE_ENV_VAR,
     _emit_sentinel,
     dispatch_legacy,
 )
+
+if TYPE_CHECKING:
+    from . import policy
 from .errors import EX_CONFIG, ProfileConfigError, UsageError
 from .group_result import GroupResult, group_path
 from .harnesses import get_adapter
@@ -437,6 +441,8 @@ def _extract_policy_flag(caller_args: tuple[str, ...] | list[str]) -> str | None
 
 def _load_policy_from_scope(env: Mapping[str, str], key: str) -> tuple[policy.Policy, str | None]:
     """Load the normalized policy document stored for an inherited policy scope."""
+    from . import policy
+
     probe = policy.PolicyScope(env, key)
     copy_path = probe.directory / f"{probe.key_hash}.policy.json"
     if copy_path.is_file():
@@ -463,7 +469,7 @@ def _resolve_policy_context(
     """Resolve ``(scope_key, policy, policy_file_path)`` if any policy applies, else ``None``."""
     if cli_policy_file is None and cli_policy_doc is None:
         cli_policy_file = _extract_policy_flag(caller_args)
-    env_scope_key = env.get(policy.POLICY_ENV_VAR) or None
+    env_scope_key = env.get(POLICY_ENV_VAR) or None
     env_policy_file = env.get(POLICY_FILE_ENV_VAR) or None
     if (
         cli_policy_file is None
@@ -472,6 +478,7 @@ def _resolve_policy_context(
         and env_policy_file is None
     ):
         return None
+    from . import policy
 
     if cli_policy_doc is None and cli_policy_file is not None:
         try:
@@ -517,6 +524,8 @@ def _evaluate_member_policy(
     resolved: ResolvedProfile,
 ) -> policy.Decision:
     """Evaluate a group member's route facts read-only against the task policy scope."""
+    from . import policy
+
     facts = policy.route_facts(resolved, resolved.harness, resolved.model)
     return policy.evaluate_scope_readonly(env, scope_key, loaded_policy, facts)
 
@@ -550,6 +559,8 @@ def _check_self_heal_policy(
         raise ProfileConfigError(
             f"policy refused ({POLICY_SELF_HEAL_SPEND}): {_SELF_HEAL_SPEND_REASON}"
         )
+    from . import policy
+
     harness = (
         override
         if override is not None
@@ -593,7 +604,9 @@ def _self_heal(
         return config, False
     active_policy = policy_doc
     active_scope_key = scope_key
-    if active_policy is None:
+    if active_policy is None and (env.get(POLICY_ENV_VAR) or env.get(POLICY_FILE_ENV_VAR)):
+        from . import policy
+
         try:
             resolved_policy = _resolve_policy_context(env, ())
         except policy.PolicyError as exc:
@@ -760,15 +773,26 @@ def dispatch_profile(
         if isinstance(model_entry, Mapping) and _needs_self_heal(model_entry):
             if override is not None and override not in registry["harnesses"]:
                 raise UsageError(f"route-shim: unknown harness {override!r}")
-            try:
-                policy_ctx = _resolve_policy_context(env, caller)
-            except policy.PolicyError as exc:
-                redacted_exc = _redact_with_config(
-                    str(exc), config=config, registry=registry, env=env
-                )
-                raise ProfileConfigError(
-                    f"policy refused (policy.scope_error): {redacted_exc}"
-                ) from exc
+            cli_policy_file = _extract_policy_flag(caller)
+            policy_ctx: tuple[str | None, policy.Policy, str | None] | None = None
+            if (
+                cli_policy_file is not None
+                or env.get(POLICY_ENV_VAR)
+                or env.get(POLICY_FILE_ENV_VAR)
+            ):
+                from . import policy
+
+                try:
+                    policy_ctx = _resolve_policy_context(
+                        env, caller, cli_policy_file=cli_policy_file
+                    )
+                except policy.PolicyError as exc:
+                    redacted_exc = _redact_with_config(
+                        str(exc), config=config, registry=registry, env=env
+                    )
+                    raise ProfileConfigError(
+                        f"policy refused (policy.scope_error): {redacted_exc}"
+                    ) from exc
             config, revived = _self_heal(
                 name,
                 model_entry,
@@ -948,6 +972,8 @@ def _dispatch_group(
     cli_policy_file = _extract_policy_flag(caller_args)
     cli_policy_doc: policy.Policy | None = None
     if cli_policy_file is not None:
+        from . import policy
+
         try:
             cli_policy_doc = policy.load_policy(cli_policy_file)
         except policy.PolicyError as exc:
@@ -1059,35 +1085,47 @@ def _dispatch_group(
     policy_scope_key: str | None = None
     loaded_policy: policy.Policy | None = None
     policy_file_for_child: str | None = None
-    try:
-        resolved_policy = _resolve_policy_context(
-            env,
-            caller_args,
-            group_id=path.stem,
-            cli_policy_file=cli_policy_file,
-            cli_policy_doc=cli_policy_doc,
-        )
-        scope_state_for_trace: dict[str, Any] | None = None
-        if resolved_policy is not None:
-            policy_scope_key, loaded_policy, policy_file_for_child = resolved_policy
-            scope_state_for_trace = {"createdAt": None, "reservations": []}
-            if policy_scope_key is not None:
-                existing_scope = policy.PolicyScope(env, policy_scope_key)
-                if existing_scope.path.exists():
-                    existing_scope.open(loaded_policy)
-                    snap_state = existing_scope.snapshot()
-                    scope_state_for_trace = {
-                        "createdAt": snap_state.get("createdAt"),
-                        "reservations": list(snap_state.get("reservations", [])),
-                    }
-        _capture_group_snapshot(loaded_policy, scope_state_for_trace)
-    except policy.PolicyError as exc:
+    if (
+        cli_policy_file is not None
+        or cli_policy_doc is not None
+        or env.get(POLICY_ENV_VAR)
+        or env.get(POLICY_FILE_ENV_VAR)
+    ):
+        from . import policy
+
+        try:
+            resolved_policy = _resolve_policy_context(
+                env,
+                caller_args,
+                group_id=path.stem,
+                cli_policy_file=cli_policy_file,
+                cli_policy_doc=cli_policy_doc,
+            )
+            scope_state_for_trace: dict[str, Any] | None = None
+            if resolved_policy is not None:
+                policy_scope_key, loaded_policy, policy_file_for_child = resolved_policy
+                scope_state_for_trace = {"createdAt": None, "reservations": []}
+                if policy_scope_key is not None:
+                    existing_scope = policy.PolicyScope(env, policy_scope_key)
+                    if existing_scope.path.exists():
+                        existing_scope.open(loaded_policy)
+                        snap_state = existing_scope.snapshot()
+                        scope_state_for_trace = {
+                            "createdAt": snap_state.get("createdAt"),
+                            "reservations": list(snap_state.get("reservations", [])),
+                        }
+            _capture_group_snapshot(loaded_policy, scope_state_for_trace)
+        except policy.PolicyError as exc:
+            _capture_group_snapshot(None, None)
+            redacted_exc = _redact(str(exc))
+            group_abstained = {"code": "policy.scope_error", "reason": redacted_exc}
+            print(
+                f"route-shim: policy refused (policy.scope_error): {redacted_exc}", file=sys.stderr
+            )
+            _emit_sentinel(EX_CONFIG, leading_newline=False)
+            return finish(EX_CONFIG, "policy-refused")
+    else:
         _capture_group_snapshot(None, None)
-        redacted_exc = _redact(str(exc))
-        group_abstained = {"code": "policy.scope_error", "reason": redacted_exc}
-        print(f"route-shim: policy refused (policy.scope_error): {redacted_exc}", file=sys.stderr)
-        _emit_sentinel(EX_CONFIG, leading_newline=False)
-        return finish(EX_CONFIG, "policy-refused")
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
     policy_refusals: list[tuple[str, str]] = []
@@ -1133,6 +1171,8 @@ def _dispatch_group(
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
             continue
         if policy_scope_key is not None and loaded_policy is not None:
+            from . import policy
+
             try:
                 decision = _evaluate_member_policy(env, policy_scope_key, loaded_policy, resolved)
             except policy.PolicyError as exc:
@@ -1226,7 +1266,7 @@ def _dispatch_group(
         child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
         child_env["PITWALL_AGENTS_GROUP_ID"] = path.stem
         if policy_scope_key is not None:
-            child_env[policy.POLICY_ENV_VAR] = policy_scope_key
+            child_env[POLICY_ENV_VAR] = policy_scope_key
             if policy_file_for_child is not None:
                 child_env[POLICY_FILE_ENV_VAR] = policy_file_for_child
         child_env["PITWALL_AGENTS_GROUP_CONTEXT"] = json.dumps(

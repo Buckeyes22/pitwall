@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from pitwall.agents import profiles_probe, profiles_resolve
-from pitwall.agents.policy import POLICY_ENV_VAR, PolicyScope, load_policy, scope_key
+from pitwall.agents.policy import POLICY_ENV_VAR, PolicyScope, RouteFacts, load_policy, scope_key
 from tests.agents.shim_test_support import ShimSandbox
 
 PROMPT_TEXT = "check policy before self-heal\n"
@@ -151,7 +151,7 @@ def test_self_heal_exhausted_max_attempts_refuses_with_zero_broker_calls(
     env = sandbox.environment(PITWALL_API_TOKEN="tok")
     key = scope_key(dispatch_id=str(uuid.uuid4()))
     scope = PolicyScope(env, key).open(load_policy(policy_path))
-    facts = profiles_resolve.policy.RouteFacts(
+    facts = RouteFacts(
         harness="qwen",
         route="glimmer",
         model="meta-models/Muse-Glimmer-30B",
@@ -214,7 +214,7 @@ def test_self_heal_exhausted_elapsed_and_concurrency_refuse_with_zero_broker_cal
     prompt = sandbox.prompt(PROMPT_TEXT)
     _write_pitwall_route(sandbox, state="stopped")
     env = sandbox.environment(PITWALL_API_TOKEN="tok")
-    facts = profiles_resolve.policy.RouteFacts(
+    facts = RouteFacts(
         harness="qwen",
         route="glimmer",
         model="meta-models/Muse-Glimmer-30B",
