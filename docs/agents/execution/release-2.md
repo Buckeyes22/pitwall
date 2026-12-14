@@ -12,20 +12,20 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Branch | `feat/routing-release-2` |
 | Integration worktree | the integrator's Release 2 worktree (local path kept private) |
 | Base | public main `16931f0fcc7358e3dc7416b4bf09b32f1c7a871c` plus the carried Release 1 closeout records |
-| Candidate | none yet |
+| Candidate | `f4264b485f3c280faa7a84db0c992405d1a759be` (code); later commits change only docs |
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate A1 and A2; review slice C; full validation on the benchmark host; controlled benchmark on the final candidate; PR and installation. Full agents suite on the benchmark host at 012d2af2's parent: 3839 passed, 0 failed; the earlier 52 local failures were host starvation (load 35, 6 GB free). |
+| Next action | Final validation on the benchmark host at f4264b48 (controlled benchmark with the stamped wheel, CI test job, integration, full journey runner); then evidence E16–E19, PII scan, one public PR, CI on Linux and macOS, merge with expected head, post-merge CI, installation and closure. Local at f4264b48: CI lint mirror 21/21, semgrep 0, secrets 1,547 reviewed, smoke passed. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R16](scope.md#r16) | R09, R11 (Done, E09, E11) | Active | integrator + workers | `src/pitwall/agents/timing.py` (new), dispatch, scheduler, queue runner and group timing hooks, `runs timing` CLI, benchmark script and tests | E16 | — |
-| [R17](scope.md#r17) | R09, R16 | Waiting | — | output tail and hashing paths, `session_usage` streaming, retention classes in existing cleanup helpers | E17 | Needs R16 contract |
-| [R18](scope.md#r18) | R04, R10, R16 | Waiting | — | optional task policy, reservations, enforcement at every launch path | E18 | Needs R16 contract |
-| [R19](scope.md#r19) | R02, R10, R18 | Waiting | — | offline preview in profile resolution, decision trace in run inspection and board | E19 | Needs R18 |
+| [R16](scope.md#r16) | R09, R11 (Done, E09, E11) | Review | integrator | `src/pitwall/agents/timing.py` (new), dispatch, scheduler, queue runner and group timing hooks, `runs timing` CLI, benchmark script and tests | E16 | Final candidate validation (D14, D15 integrated) |
+| [R17](scope.md#r17) | R09, R16 | Review | integrator | output tail and hashing paths, `session_usage` streaming, retention classes in existing cleanup helpers | E17 | Final candidate validation (D14, D15 integrated) |
+| [R18](scope.md#r18) | R04, R10, R16 | Review | integrator | optional task policy, reservations, enforcement at every launch path | E18 | Final candidate validation (D14, D15 integrated) |
+| [R19](scope.md#r19) | R02, R10, R18 | Review | integrator | offline preview in profile resolution, decision trace in run inspection and board | E19 | Final candidate validation (D14, D15 integrated) |
 
 ## R16 measurement contract (frozen 2026-12-13)
 
@@ -107,9 +107,14 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | Review slice C (R16, R18, R19 groups, queue, explain, bench) | GLM-5.4 via OpenCode | e02eaa56 | findings file | independent | reproduced findings | all | Done: 9 confirmed findings, admitted as D13. |
 | C1 self-heal, queue group and scope corrections (D13) | Gemini via Antigravity | e809f960 | report + diff | findings 1, 2, 5, 9 | 109 focused, 574 related; 15 new cases fail on base | explain, scheduler, bench | Integrated. One-line merge conflict with A2's clock plumbing resolved; 185 combined tests passed. |
 | C2 explanation, acceptance and gate corrections (D13) | Grok Build | f5f6381e | report + diff | findings 3, 4, 6, 7, 8 | 73 focused, 426 related; 12 new tests fail on base | resolver, queue | Integrated |
-| U7 load-independent exit-wait tests | GLM-5.4 via OpenCode | 92d7dedd | report + diff | exit-wait resolution tests exclude child start latency | 5 serial runs and one run under 16 busy loops | src/ | Running. Root cause: the 140 ms and 90 ms bounds included exec and scheduling of the child; worst of 60 samples at load 23 was 3 to 4 ms from the bound and one integrated run failed. |
-| D12 cold-start imports (D12) | Gemini via Antigravity | 8fc6f51c | report + diff | no command-only or policy modules on the shim path; benchmark gate passes | import-set guard test | explain, scheduler, bench | Running |
+| U7 load-independent exit-wait tests | GLM-5.4 via OpenCode | 92d7dedd | report + diff | exit-wait resolution tests exclude child start latency | 5 serial runs and one run under 16 busy loops | src/ | Integrated at ba6f8e3a after the shim hit its 1800 s limit with a complete diff; integrator reran 40 passed three times and 4 passed twice under 16 extra busy loops at load 33. Root cause: the 140 ms and 90 ms bounds included exec and scheduling of the child. |
+| D12 cold-start imports (D12) | Gemini via Antigravity | 8fc6f51c | report + diff | no command-only or policy modules on the shim path; benchmark gate passes | import-set guard test | explain, scheduler, bench | Integrated at 6967c1be. Gemini hit its quota partway; Grok finished from the partial diff. Median cold cumulative import of the CLI for a shim 641 ms to 95 ms. Guard narrowed to command-only modules: policy stays (every dispatch writes the R19 trace) and httpx arrives through the unchanged baseline rests import. |
 | A2 timing and trace corrections (D11) | Grok Build | 012d2af2 | report + diff | findings 3, 5, 6, 7 | 75 focused, 765 and 538 related; 7 new tests fail on base | policy | Integrated after a timeout at the 2400 s limit and one continuation that removed a type-ignore and wrote the report. Merge kept both lanes' decision-trace tests: 137 passed. |
+| S1 secrets baseline | Grok Build | 6967c1be | report + diff | 46 new fixture findings | check_secrets passes | src/, tests/ | Integrated at a51adc1a; integrator audited all 46 lines as placeholders. |
+| Correction review | GLM-5.4 via OpenCode | 6967c1be | findings-corr | review of 012d2af2..6967c1be | 1,139 tests in the reviewer's run | read-only | Done: four confirmed findings (one major) admitted as D14; no further review round. |
+| E1 policy resume corrections (D14) | Gemini via Antigravity | f51d97a5 | report + diff | findings 1, 2, 3 | 135 focused; 3 new tests fail on base, one existing test made deterministic | group redaction | Integrated at f51d97a5..b8d2bf8a; integrator reran 3 failed on base, 3 passed after. |
+| E2 group redaction (D14) | Grok Build | f51d97a5 | report + diff | finding 4 | 43 related; 1 new test fails on base | policy | Integrated at b8d2bf8a; integrator reran 1 failed on base, 1 passed after; append conflict kept both tests; 152 related passed, mypy clean. |
+| J1 journey surface coverage (D15) | Grok Build | f01fd863 | report + diff | J36: runs timing fixture, 613 surfaces | 2 registration tests, 40 release, 24 docs | src/ | Integrated at f4264b48; integrator reran 2 passed. |
 
 ## Release 2 closure
 
