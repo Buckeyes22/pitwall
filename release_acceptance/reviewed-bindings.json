@@ -17080,6 +17080,20 @@
       "generated": "journey-rule"
     },
     {
+      "surface_id": "ops:script:scripts/release/bench_routing_latency.py",
+      "framework": "pytest",
+      "source": "tests/release/test_bench_routing_latency.py:154",
+      "test_source_sha256": "f727fb5faeae1ffba1a75d23cd504558cb340b0e7b5a6cc5eaecb085f51fd32b",
+      "reviewed_oracle": "paired condition summaries compute median/p95 ratios, paired diff, gate verdict, and candidate timing metrics",
+      "proof_lane": "release",
+      "limits": "hermetic fixtures and loopback fakes; no paid provider or live RunPod call",
+      "reviewer": "root journey review (journey-coverage plan, Task 14)",
+      "review_state": "journey_bound_execution_by_harness",
+      "status": "not_run",
+      "test_node_id": "tests/release/test_bench_routing_latency.py::test_summarize_condition_computes_ratios_paired_diff_and_candidate_timing",
+      "generated": "journey-rule"
+    },
+    {
       "surface_id": "ops:script:scripts/release/inspect_artifacts.py",
       "framework": "pytest",
       "source": "tests/release/test_artifact_build_contract.py:75",
