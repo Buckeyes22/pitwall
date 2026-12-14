@@ -118,6 +118,7 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | B1 binding refresh (D16) | GLM-5.4 via OpenCode | be61d711 | report + diff | 653 stale journey-rule hashes | 137 acceptance tests; 0 hash mismatches of 1,686 | release_acceptance/ | Integrated at c7c5664b. |
 | B2 hermetic benchmark binding (D16) | Grok Build | a5a182c2 | report + diff | bound node passes in its lane | 40 moved tests, 531 acceptance tests | tests/, release_acceptance/ | First attempt stopped correctly (lane rule); second moved the tests. Integrated at f03d7b35; journeys 42 passed. |
 | D17 repeat upgrade (D17) | GLM-5.4 via OpenCode | d0851290 | report + diff | repeat upgrade with a user server on the same launcher | 29 new cases (15 fail on base), 76 install tests | installation_upgrade `_retarget`, tests, changelog | Integrated; integrator reran 15 failed on base and 76 passed after. |
+| D18 isolated memory measurement (D18) | GLM-5.4 via OpenCode | 3c6a9617 | diff | peak independent of coverage and other threads | 3 cases pass plain, with a churning thread and under `--cov`; 160 passed at `-n 8` with coverage | tests/agents/test_response_memory.py | Integrated. The lane timed out at 1500 s after a complete diff; the integrator ran the validation. |
 
 ## Release 2 closure
 
