@@ -608,14 +608,11 @@ def test_queue_failover_under_local_only_refuses_hosted_member_without_looping(
     task_rec = result["tasks"]["T-001"]
     assert local_marker.exists()
     assert not hosted_marker.exists()
-    assert len(task_rec["attempts"]) == 2
-    assert task_rec["attempts"][0]["status"] == "superseded"
-    assert task_rec["attempts"][1]["status"] == "preflight_failed"
-    assert task_rec["attempts"][1]["exitCode"] == 78
+    assert len(task_rec["attempts"]) == 1
+    assert task_rec["attempts"][0]["status"] == "failed"
     assert task_rec["state"] == "parked"
     assert task_rec["parkReason"] == "route_down"
-    assert "policy.locality" in task_rec["parkDetail"]
-    assert "policy.locality" in task_rec.get("error", "")
+    assert "quota" in task_rec["parkDetail"]
 
     queue_id = queue_directory(qfx.env, qfx.repo).name[:12]
     key = policy.scope_key(queue_id=queue_id, queue_task_id="T-001")
@@ -623,6 +620,305 @@ def test_queue_failover_under_local_only_refuses_hosted_member_without_looping(
     snap = policy.PolicyScope(qfx.env, key).open(policy.load_policy(policy_file)).snapshot()
     assert snap["totals"]["attempts"] == 1
     assert snap["totals"]["settled"] == 1
+
+
+def test_queue_group_hosted_first_under_local_only_skips_hosted_and_runs_local(
+    qfx: QueueFixture,
+) -> None:
+    hosted_marker = qfx.root / "hosted.marker"
+    local_marker = qfx.root / "local.marker"
+    write_profiles(
+        Path(qfx.env["PITWALL_AGENTS_PROFILES"]),
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "hosted-ep": {
+                    "baseUrl": "https://hosted.example.com/v1",
+                    "apiKeyEnv": "ROUTE_HOSTED_KEY",
+                },
+                "local-ep": {
+                    "baseUrl": "http://127.0.0.1:8000/v1",
+                    "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                },
+            },
+            "models": {
+                "hosted": {
+                    "model": "qwen3-coder",
+                    "endpoint": "hosted-ep",
+                    "env": {"FAKE_PID_FILE": str(hosted_marker)},
+                },
+                "local": {
+                    "model": "qwen3-coder",
+                    "endpoint": "local-ep",
+                    "env": {"FAKE_PID_FILE": str(local_marker)},
+                },
+            },
+            "groups": {"g": {"members": ["hosted", "local"]}},
+        },
+    )
+    registry = _registry_with_qwen()
+
+    qfx.store.add(
+        [
+            queue_task(
+                title="hosted-then-local",
+                mode="read",
+                route={"group": "g"},
+                policy={"schemaVersion": 1, "locality": "local-only"},
+            )
+        ]
+    )
+
+    with mock.patch("pitwall.agents.queue_runner.load_registry", return_value=registry):
+        result = run_queue(qfx.env, qfx.repo, max_concurrency=1)
+
+    task_rec = result["tasks"]["T-001"]
+    assert task_rec["state"] == "succeeded", task_rec
+    assert not hosted_marker.exists()
+    assert local_marker.exists()
+    assert len(task_rec["attempts"]) == 1
+    assert task_rec["attempts"][0]["status"] == "succeeded"
+
+
+def test_queue_group_failover_skips_hosted_to_second_local(
+    qfx: QueueFixture,
+) -> None:
+    local1_marker = qfx.root / "local1.marker"
+    hosted_marker = qfx.root / "hosted.marker"
+    local2_marker = qfx.root / "local2.marker"
+    write_profiles(
+        Path(qfx.env["PITWALL_AGENTS_PROFILES"]),
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "local-ep-1": {
+                    "baseUrl": "http://127.0.0.1:8001/v1",
+                    "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                },
+                "hosted-ep": {
+                    "baseUrl": "https://hosted.example.com/v1",
+                    "apiKeyEnv": "ROUTE_HOSTED_KEY",
+                },
+                "local-ep-2": {
+                    "baseUrl": "http://127.0.0.1:8002/v1",
+                    "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                },
+            },
+            "models": {
+                "local1": {
+                    "model": "qwen3-coder",
+                    "endpoint": "local-ep-1",
+                    "env": {
+                        "FAKE_PID_FILE": str(local1_marker),
+                        "FAKE_STDOUT": F1_CODEX,
+                        "FAKE_EXIT": "1",
+                    },
+                },
+                "hosted": {
+                    "model": "qwen3-coder",
+                    "endpoint": "hosted-ep",
+                    "env": {"FAKE_PID_FILE": str(hosted_marker)},
+                },
+                "local2": {
+                    "model": "qwen3-coder",
+                    "endpoint": "local-ep-2",
+                    "env": {
+                        "FAKE_PID_FILE": str(local2_marker),
+                        "FAKE_WRITE_RELATIVE": "delivered.txt",
+                        "FAKE_WRITE_CONTENT": "from local2\n",
+                        "FAKE_STDOUT": json.dumps([{"type": "result", "result": "ok"}]),
+                    },
+                },
+            },
+            "groups": {"g": {"members": ["local1", "hosted", "local2"]}},
+        },
+    )
+    registry = _registry_with_qwen()
+
+    head_sha = subprocess.check_output(
+        ["git", "-C", str(qfx.repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    qfx.env["PITWALL_AGENTS_REPLAY_BASE"] = head_sha
+    qfx.store.set_config("gates", {"quick": [[sys.executable, "-c", "pass"]]})
+    qfx.store.add(
+        [
+            queue_task(
+                title="failover-skip-hosted",
+                mode="write",
+                workspace="isolated",
+                merge=True,
+                route={"group": "g"},
+                policy={"schemaVersion": 1, "locality": "local-only"},
+            )
+        ]
+    )
+
+    with mock.patch("pitwall.agents.queue_runner.load_registry", return_value=registry):
+        result = run_queue(qfx.env, qfx.repo, max_concurrency=1)
+
+    task_rec = result["tasks"]["T-001"]
+    assert task_rec["state"] == "merged", task_rec
+    assert local1_marker.exists()
+    assert not hosted_marker.exists()
+    assert local2_marker.exists()
+    assert len(task_rec["attempts"]) == 2
+    assert task_rec["attempts"][0]["status"] == "superseded"
+    assert task_rec["attempts"][1]["status"] == "succeeded"
+
+
+def test_queue_group_no_allowed_member_fails_with_policy_refusal_not_parked(
+    qfx: QueueFixture,
+) -> None:
+    hosted1_marker = qfx.root / "hosted1.marker"
+    hosted2_marker = qfx.root / "hosted2.marker"
+    write_profiles(
+        Path(qfx.env["PITWALL_AGENTS_PROFILES"]),
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "hosted-ep-1": {
+                    "baseUrl": "https://hosted-one.example.com/v1",
+                    "apiKeyEnv": "ROUTE_HOSTED_KEY",
+                },
+                "hosted-ep-2": {
+                    "baseUrl": "https://hosted-two.example.com/v1",
+                    "apiKeyEnv": "ROUTE_HOSTED_KEY",
+                },
+            },
+            "models": {
+                "hosted1": {
+                    "model": "qwen3-coder",
+                    "endpoint": "hosted-ep-1",
+                    "env": {"FAKE_PID_FILE": str(hosted1_marker)},
+                },
+                "hosted2": {
+                    "model": "qwen3-coder",
+                    "endpoint": "hosted-ep-2",
+                    "env": {"FAKE_PID_FILE": str(hosted2_marker)},
+                },
+            },
+            "groups": {"g": {"members": ["hosted1", "hosted2"]}},
+        },
+    )
+    registry = _registry_with_qwen()
+
+    qfx.store.add(
+        [
+            queue_task(
+                title="all-hosted-refused",
+                mode="read",
+                route={"group": "g"},
+                policy={"schemaVersion": 1, "locality": "local-only"},
+            ),
+            queue_task(
+                title="dependent",
+                mode="read",
+                dependsOn=["T-001"],
+            ),
+        ]
+    )
+
+    with mock.patch("pitwall.agents.queue_runner.load_registry", return_value=registry):
+        result = run_queue(qfx.env, qfx.repo, max_concurrency=1)
+
+    task_rec = result["tasks"]["T-001"]
+    assert task_rec["state"] == "failed", task_rec
+    assert task_rec.get("outcome") == "failed"
+    assert "parkReason" not in task_rec
+    assert "policy refused (policy.locality):" in task_rec.get("error", "")
+    assert not hosted1_marker.exists()
+    assert not hosted2_marker.exists()
+    assert task_rec.get("attempts", []) == []
+    assert not (state_root(qfx.env) / "policy").exists()
+
+    dep_rec = result["tasks"]["T-002"]
+    assert dep_rec["state"] == "failed"
+    assert dep_rec.get("outcome") == "blocked"
+
+
+def test_queue_group_no_allowed_member_redacts_routes_and_blocks_exhausted_failover(
+    qfx: QueueFixture,
+) -> None:
+    local1_marker = qfx.root / "local1.marker"
+    local2_marker = qfx.root / "local2.marker"
+    write_profiles(
+        Path(qfx.env["PITWALL_AGENTS_PROFILES"]),
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "local-ep-1": {
+                    "baseUrl": "http://127.0.0.1:8001/v1",
+                    "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                },
+                "local-ep-2": {
+                    "baseUrl": "http://127.0.0.1:8002/v1",
+                    "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                },
+            },
+            "models": {
+                "local1": {
+                    "model": "qwen3-coder",
+                    "endpoint": "local-ep-1",
+                    "account": "acct-secret-88",
+                    "env": {
+                        "FAKE_PID_FILE": str(local1_marker),
+                        "FAKE_STDOUT": F1_CODEX,
+                        "FAKE_EXIT": "1",
+                    },
+                },
+                "local2": {
+                    "model": "qwen3-coder",
+                    "endpoint": "local-ep-2",
+                    "env": {"FAKE_PID_FILE": str(local2_marker)},
+                },
+            },
+            "groups": {"g": {"members": ["local1", "local2"]}},
+        },
+    )
+    registry = _registry_with_qwen()
+    head_sha = subprocess.check_output(
+        ["git", "-C", str(qfx.repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    qfx.env["PITWALL_AGENTS_REPLAY_BASE"] = head_sha
+    qfx.store.set_config("gates", {"quick": [[sys.executable, "-c", "pass"]]})
+    qfx.store.add(
+        [
+            queue_task(
+                title="redacted-routes-refusal",
+                mode="read",
+                route={"group": "g"},
+                policy={"schemaVersion": 1, "routes": ["alice@corp.example", "acct-secret-88"]},
+            ),
+            queue_task(
+                title="exhausted-failover",
+                mode="write",
+                workspace="isolated",
+                merge=True,
+                route={"group": "g"},
+                policy={"schemaVersion": 1, "maxAttempts": 1},
+            ),
+        ]
+    )
+
+    with mock.patch("pitwall.agents.queue_runner.load_registry", return_value=registry):
+        result = run_queue(qfx.env, qfx.repo, max_concurrency=1)
+
+    t1 = result["tasks"]["T-001"]
+    assert t1["state"] == "failed"
+    assert "policy refused (policy.route_not_allowed):" in t1.get("error", "")
+    assert "alice@corp.example" not in t1["error"]
+    assert "acct-secret-88" not in t1["error"]
+
+    t2 = result["tasks"]["T-002"]
+    assert local1_marker.exists()
+    assert not local2_marker.exists()
+    assert len(t2["attempts"]) == 1
+    assert t2["state"] == "parked"
+    assert t2["parkReason"] == "route_down"
 
 
 # -- 4. Auto-answers under policy --------------------------------------------

@@ -362,14 +362,13 @@ def _extract_endpoint_host(
     return None
 
 
-def _classify_locality(resolved: ResolvedProfile | None) -> bool | None:
-    if resolved is None:
-        return None
-    entry = resolved.entry
+def _classify_entry_locality(
+    entry: Mapping[str, Any], endpoint_host: str | None = None
+) -> bool | None:
     endpoint = _entry_endpoint(entry)
     origin = entry.get("origin")
     seat = entry.get("seat")
-    host = _extract_endpoint_host(endpoint, resolved.endpoint_host)
+    host = _extract_endpoint_host(endpoint, endpoint_host)
 
     if host is not None and _is_local_host(host):
         return True
@@ -377,12 +376,37 @@ def _classify_locality(resolved: ResolvedProfile | None) -> bool | None:
         return False
     if isinstance(origin, Mapping) and origin.get("kind") == "pitwall":
         return False
-    has_endpoint = bool(endpoint) or bool(resolved.endpoint_host)
+    has_endpoint = bool(endpoint) or bool(endpoint_host)
     if seat == "local" and has_endpoint:
         return True
     if host is not None:
         return False
     return None
+
+
+def _classify_locality(resolved: ResolvedProfile | None) -> bool | None:
+    if resolved is None:
+        return None
+    return _classify_entry_locality(resolved.entry, resolved.endpoint_host)
+
+
+def entry_route_facts(
+    name: str,
+    entry: Mapping[str, Any],
+    *,
+    harness: str,
+    endpoint_host: str | None = None,
+) -> RouteFacts:
+    """Extract policy-relevant ``RouteFacts`` from an unresolved profile entry."""
+    model = entry.get("model")
+    return RouteFacts(
+        harness=harness,
+        route=name,
+        model=str(model) if model is not None else None,
+        local=_classify_entry_locality(entry, endpoint_host),
+        per_attempt_token_ceiling=None,
+        per_attempt_spend_ceiling=None,
+    )
 
 
 def route_facts(
@@ -1153,3 +1177,26 @@ class PolicyScope:
                 return
             target["state"] = "released"
             self._write_state_locked(state)
+
+
+def evaluate_scope_readonly(
+    env: Mapping[str, str],
+    scope_key_str: str | None,
+    loaded_policy: Policy,
+    facts: RouteFacts,
+    *,
+    now: Now | None = None,
+) -> Decision:
+    """Evaluate *loaded_policy* for *facts* without reserving or creating scope files."""
+    if scope_key_str is not None:
+        scope = PolicyScope(env, scope_key_str)
+        if scope.path.exists():
+            return scope.open(loaded_policy).check(facts, now=now)
+    now_dt = _coerce_now(now)
+    return _evaluate_policy(
+        loaded_policy,
+        {"createdAt": None, "reservations": []},
+        facts,
+        now_dt=now_dt,
+        alive_fn=_default_pid_alive,
+    )
