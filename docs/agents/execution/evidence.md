@@ -483,11 +483,52 @@ integrated revision, installation, rollback, measured outcomes and limits.
 The post-merge record stays local on docs/routing-release-1-closeout.
 No second deployment or subsequent release is part of this cycle.
 
+## E16 · R16
+
+Start 16931f0f. Timing sidecars, a paired baseline/candidate latency
+benchmark and a regression gate for five dispatch paths.
+
+- **Contract.** At least 30 alternating baseline/candidate pairs per path
+  (direct, group, managed, workflow, queue) in warm and cold conditions on
+  an idle controlled runner. A controlled run fails on a median ratio above
+  1.10, a p95 ratio above 1.15, more candidate timeouts or noncompletions
+  than the baseline, or no completed candidate sample. Load above 25% of the
+  CPUs makes a run diagnostic only.
+- **Pre-D12 regression found.** The controlled run before D12 failed the
+  cold gate: direct 1.100, group 1.104 and queue 1.102 median ratio. Cause:
+  the CLI imported command-only modules on the shim path. D12 made them lazy
+  and added an import-set guard; median cold cumulative CLI import fell from
+  641 ms to 95 ms.
+- **Final controlled run.** mini-g9 (20 logical CPUs, load 0.96 before),
+  Python 3.14.10, uv 0.13.15; baseline wheel 0.3.0a2 at 16931f0f, candidate
+  wheel 0.3.0a3 stamped be61d711. All ten gates pass, 0 timeouts and 0
+  noncompletions on either side.
+
+  | Condition | Path | Median ratio | p95 ratio |
+  |---|---|---:|---:|
+  | warm | direct | 1.003 | 1.008 |
+  | warm | group | 0.976 | 0.982 |
+  | warm | managed | 0.972 | 0.960 |
+  | warm | workflow | 0.993 | 1.003 |
+  | warm | queue | 1.006 | 0.977 |
+  | cold | direct | 0.921 | 0.953 |
+  | cold | group | 0.942 | 0.970 |
+  | cold | managed | 0.962 | 0.961 |
+  | cold | workflow | 1.020 | 0.993 |
+  | cold | queue | 1.062 | 1.001 |
+
+- **Exit-wait test root cause (U7).** A child-exit test failed once at load
+  23 because its bound included the child's exec and scheduling time. The
+  tests now stamp the exit inside the child with `perf_counter_ns` before
+  `os._exit` and bound only the lag (<25 ms) across a phase sweep, for the
+  pidfd and blocking paths, with a negative control showing the polling
+  wait fails.
+
 ## E17 · R17
 
 Start 16931f0f. Bounded reads, streaming hashes, a streaming ledger and
 explicit retention classes. Measured on the integration worktree with
-traced allocation; candidate code at f4264b48.
+traced allocation; candidate code at 14251dc2.
 
 - **Ten-row ledger query.** Incremental traced peak at 1k / 25k / 250k
   ledger rows fell from 1,188,594 / 30,015,508 / 300,909,058 B to
