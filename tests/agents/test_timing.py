@@ -583,3 +583,55 @@ def test_import_weight_stays_stdlib_lightweight() -> None:
         text=True,
     )
     assert proc.stdout.strip() == "[]"
+
+
+def test_aggregate_counts_attempts_followed_by_a_later_attempt_of_the_same_task() -> None:
+    t0 = datetime(2026, 12, 13, 10, 0, 0, tzinfo=UTC)
+    failed_id = str(uuid.uuid4())
+    retried_id = str(uuid.uuid4())
+    succeeded_id = str(uuid.uuid4())
+    other_task_id = str(uuid.uuid4())
+
+    def record(dispatch_id: str, attempt: int, task_id: str, *, end_s: int) -> dict[str, Any]:
+        return _sample_record(
+            dispatch_id=dispatch_id,
+            started=t0 + timedelta(seconds=end_s - 2),
+            finished=t0 + timedelta(seconds=end_s),
+            end_to_end_ms=2_000,
+            phases={"harnessRuntime": 1_500},
+            correlation={
+                "workflowId": "wf-r",
+                "taskId": task_id,
+                "group": None,
+                "attempt": attempt,
+            },
+        )
+
+    # Attempts 1 and 2 of task-a were followed by a later attempt; attempt 3 was not.
+    # task-b attempt 1 has no later attempt, even though task-a reached attempt 3.
+    records = [
+        record(failed_id, 1, "task-a", end_s=2),
+        record(retried_id, 2, "task-a", end_s=5),
+        record(succeeded_id, 3, "task-a", end_s=8),
+        record(other_task_id, 1, "task-b", end_s=4),
+    ]
+    agg = aggregate(
+        records,
+        states={
+            failed_id: "failed",
+            retried_id: "failed",
+            succeeded_id: "succeeded",
+            other_task_id: "succeeded",
+        },
+    )
+    assert agg["counts"] == {"failed": 2, "succeeded": 2}
+    assert agg["retried"] == 2
+
+    same_attempt = aggregate(
+        [
+            record(str(uuid.uuid4()), 1, "task-a", end_s=2),
+            record(str(uuid.uuid4()), 1, "task-a", end_s=4),
+        ]
+    )
+    assert same_attempt["retried"] == 0
+    assert aggregate([])["retried"] == 0

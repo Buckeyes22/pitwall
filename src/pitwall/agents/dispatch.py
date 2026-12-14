@@ -1276,7 +1276,7 @@ class _LegacyDispatch:
             end_to_end_ms = this_end_to_end_ms
             record_clock = self.clock
 
-            current_resources = timing.resource_snapshot()
+            current_resources = self.clock.attempt_resources()
             merged_resources: dict[str, int | None] = dict(current_resources)
 
             if prior is not None:
@@ -1307,9 +1307,13 @@ class _LegacyDispatch:
                             merged_clock.add(phase, summed)
                 record_clock = merged_clock
                 prior_e2e = prior.get("endToEndMs")
+                # The pause between attempt 1's dispatch entry and this attempt's
+                # terminal persistence is part of endToEndMs (R16), same as channelWait.
                 end_to_end_ms = (
-                    prior_e2e if type(prior_e2e) is int and prior_e2e >= 0 else 0
-                ) + this_end_to_end_ms
+                    (prior_e2e if type(prior_e2e) is int and prior_e2e >= 0 else 0)
+                    + gap_ms
+                    + this_end_to_end_ms
+                )
 
                 prior_resources = prior.get("resources") or {}
                 for field in (
@@ -1741,6 +1745,12 @@ class _LegacyDispatch:
             now_dt = self._decision_now or datetime.now(UTC)
             reg = load_registry()
             config = profiles.load_profiles(self.env, registry=reg)
+            facts = self.policy_facts
+            reservation_route = (
+                facts.route
+                if facts is not None and isinstance(facts.route, str) and facts.route
+                else None
+            )
             if self.route is not None:
                 spec = self.route.spec
                 entry = self.route.entry
@@ -1756,8 +1766,12 @@ class _LegacyDispatch:
                     )
                 ):
                     config["models"][self.route.name] = dict(entry)
+            elif reservation_route is not None:
+                # Resume has no resolved route object. The reservation recorded the route.
+                spec = reservation_route
             else:
                 spec = f"{self.request.model}@{self.harness_id}"
+            named_route = self.route is not None or reservation_route is not None
 
             loaded_policy = self._decision_policy
             scope_state = self._decision_scope_state
@@ -1784,17 +1798,32 @@ class _LegacyDispatch:
                 registry=reg,
                 home=self.home,
             )
-            if refusal is not None and (
-                trace.get("chosen") is not None or trace.get("abstained") is None
-            ):
-                norm_cfg = route_explain._normalize_config(config, reg)
-                redact_ctx = route_explain._collect_redaction_context(norm_cfg, self.env)
+            if refusal is not None:
                 refusal_code, refusal_reason = refusal
-                trace["chosen"] = None
-                trace["abstained"] = {
-                    "code": refusal_code,
-                    "reason": route_explain._redact_text(refusal_reason, redact_ctx),
+                abstained = trace.get("abstained")
+                current_code = abstained.get("code") if isinstance(abstained, Mapping) else None
+                # Keep explain's reason when it already abstained with this code
+                # (rest parity). Replace a wrong abstention, including one explain
+                # produced because the resumed spec was not the reserved route.
+                if (
+                    current_code != refusal_code
+                    or trace.get("chosen") is not None
+                    or not isinstance(abstained, Mapping)
+                ):
+                    norm_cfg = route_explain._normalize_config(config, reg)
+                    redact_ctx = route_explain._collect_redaction_context(norm_cfg, self.env)
+                    trace["chosen"] = None
+                    trace["abstained"] = {
+                        "code": refusal_code,
+                        "reason": route_explain._redact_text(refusal_reason, redact_ctx),
+                    }
+            elif not named_route:
+                trace["chosen"] = {
+                    "route": None,
+                    "harness": self.harness_id,
+                    "model": self.request.model,
                 }
+                trace["abstained"] = None
 
             record: dict[str, Any] = {
                 "schemaVersion": DECISION_SCHEMA_VERSION,
