@@ -581,40 +581,100 @@ elif args[:3] == ["agents", "queue", "show"]:
     assert sample["timing"]["cliStartup"] == 3.5
 
 
-def _elapsed_wait_ms(seconds: str) -> float:
-    """Time ``/bin/sleep`` through the same exit wait the benchmark paths use."""
+_MAX_EXIT_LAG_MS = 25.0
+# Phase-swept sleeps spanning a full 50 ms polling cycle in 10 ms increments
+# (including the original 0.071 s and 0.123 s durations) so any 50 ms step
+# quantization produces an exit-observation lag above _MAX_EXIT_LAG_MS
+# regardless of process startup offset.
+_WAIT_RESOLUTION_SLEEPS = (0.071, 0.081, 0.091, 0.101, 0.111, 0.123)
+# Child uses the same time.perf_counter_ns clock as bench._await_child_exit
+# (CLOCK_MONOTONIC on Linux / mach_absolute_time on macOS, shared with
+# time.monotonic_ns on Python 3.13+) and os._exit(0) so interpreter teardown
+# does not inflate the post-exit observation lag.
+_EXIT_STAMP_CHILD = (
+    "import os, sys, time; "
+    "time.sleep(float(sys.argv[1])); "
+    "os.write(1, f'{time.perf_counter_ns()}\\n'.encode()); "
+    "os._exit(0)"
+)
+
+
+def _pidfd_supported() -> bool:
+    import os
+
+    pidfd_open = getattr(os, "pidfd_open", None)
+    if pidfd_open is None:
+        return False
+    try:
+        fd = pidfd_open(os.getpid())
+    except OSError:
+        return False
+    os.close(fd)
+    return True
+
+
+def _elapsed_wait_ms(seconds: float) -> tuple[float, float]:
+    """Run a child that stamps ``perf_counter_ns`` before exiting and wait via ``_await_child_exit``.
+
+    Returns ``(elapsed_ms, exit_lag_ms)`` where ``elapsed_ms`` is the total
+    observed wait duration from spawn and ``exit_lag_ms`` is
+    ``(observed.end_ns - child_exit_ns) / 1e6``, isolating exit-wait resolution
+    from process spawn and scheduling latency.
+    """
     import os
     import signal
     import subprocess
     import time
 
+    start_ns = time.perf_counter_ns()
     process = subprocess.Popen(
-        ["/bin/sleep", seconds],
+        [sys.executable, "-c", _EXIT_STAMP_CHILD, f"{seconds}"],
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
     try:
-        start_ns = time.perf_counter_ns()
         observed = bench._await_child_exit(process, 5.0)
+        assert observed.timed_out is False
+        assert observed.returncode == 0
+        assert process.stdout is not None
+        raw_stamp = process.stdout.read().decode("ascii").strip()
     finally:
+        if process.stdout is not None and not process.stdout.closed:
+            process.stdout.close()
         if process.poll() is None and process.pid is not None:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
-    assert observed.timed_out is False
-    assert observed.returncode == 0
-    return (observed.end_ns - start_ns) / 1_000_000.0
+    child_exit_ns = int(raw_stamp)
+    elapsed_ms = float(observed.end_ns - start_ns) / 1_000_000.0
+    exit_lag_ms = float(observed.end_ns - child_exit_ns) / 1_000_000.0
+    return elapsed_ms, exit_lag_ms
 
 
-def test_wait_helper_resolves_short_sleeps_without_50ms_steps() -> None:
-    """0.123s and 0.071s must land in a window that excludes 50 ms quantization."""
-    for _ in range(3):
-        elapsed = _elapsed_wait_ms("0.123")
-        assert 115 <= elapsed <= 140, elapsed
-    for _ in range(3):
-        elapsed = _elapsed_wait_ms("0.071")
-        assert 63 <= elapsed <= 90, elapsed
+def test_wait_helper_resolves_short_sleeps_without_50ms_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exit observation lag stays below 25 ms across a full 50 ms phase sweep."""
+    pidfd_calls = 0
+    real_pidfd_ready = bench._pidfd_ready
+
+    def _counting_pidfd_ready(pidfd: int, timeout: float) -> bool:
+        nonlocal pidfd_calls
+        pidfd_calls += 1
+        return bool(real_pidfd_ready(pidfd, timeout))
+
+    use_pidfd = _pidfd_supported()
+    if use_pidfd:
+        monkeypatch.setattr(bench, "_pidfd_ready", _counting_pidfd_ready)
+
+    for seconds in _WAIT_RESOLUTION_SLEEPS:
+        elapsed_ms, exit_lag_ms = _elapsed_wait_ms(seconds)
+        assert elapsed_ms >= seconds * 1000.0, (seconds, elapsed_ms)
+        assert 0.0 <= exit_lag_ms < _MAX_EXIT_LAG_MS, (seconds, exit_lag_ms)
+
+    if use_pidfd:
+        assert pidfd_calls == len(_WAIT_RESOLUTION_SLEEPS)
 
 
 def test_blocking_wait_fallback_resolves_short_sleep(
@@ -625,9 +685,103 @@ def test_blocking_wait_fallback_resolves_short_sleep(
     def _no_pidfd(_pid: int, _flags: int = 0) -> int:
         raise OSError("pidfd unavailable")
 
-    monkeypatch.setattr(os, "pidfd_open", _no_pidfd)
-    elapsed = _elapsed_wait_ms("0.071")
-    assert 63 <= elapsed <= 90, elapsed
+    blocking_calls = 0
+    real_blocking = bench._await_child_exit_blocking
+
+    def _counting_blocking(process: Any, timeout: float) -> Any:
+        nonlocal blocking_calls
+        blocking_calls += 1
+        return real_blocking(process, timeout)
+
+    monkeypatch.setattr(os, "pidfd_open", _no_pidfd, raising=False)
+    monkeypatch.setattr(bench, "_await_child_exit_blocking", _counting_blocking)
+
+    sleeps = (0.071, 0.088, 0.105)
+    for seconds in sleeps:
+        elapsed_ms, exit_lag_ms = _elapsed_wait_ms(seconds)
+        assert elapsed_ms >= seconds * 1000.0, (seconds, elapsed_ms)
+        assert 0.0 <= exit_lag_ms < _MAX_EXIT_LAG_MS, (seconds, exit_lag_ms)
+    assert blocking_calls == len(sleeps)
+
+
+def test_polling_wait_exceeds_exit_lag_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prove the exit-lag check catches a regression to ``Popen.wait(timeout=...)`` polling."""
+    import subprocess
+    import time
+
+    def _polling_wait(process: subprocess.Popen[bytes], timeout: float) -> Any:
+        try:
+            returncode = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            bench._kill_process_group(process)
+            returncode = process.wait()
+            end_ns = time.perf_counter_ns()
+            bench._mark_child_exit(end_ns)
+            return bench._ChildExit(True, returncode, end_ns)
+        end_ns = time.perf_counter_ns()
+        bench._mark_child_exit(end_ns)
+        return bench._ChildExit(False, returncode, end_ns)
+
+    monkeypatch.setattr(bench, "_await_child_exit", _polling_wait)
+    lags = [_elapsed_wait_ms(seconds)[1] for seconds in _WAIT_RESOLUTION_SLEEPS]
+    assert max(lags) >= _MAX_EXIT_LAG_MS, lags
+
+
+def test_await_child_exit_never_uses_timed_popen_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deterministically verify neither wait path calls ``Popen.wait(timeout=...)``."""
+    import os
+    import signal
+    import subprocess
+
+    def _timeout_arg(args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+        return args[0] if args else kwargs.get("timeout")
+
+    def _run_and_record_wait_calls() -> list[tuple[tuple[Any, ...], dict[str, Any]]]:
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import os; os._exit(0)"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        recorded: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        real_wait = process.wait
+
+        def _spy_wait(*args: Any, **kwargs: Any) -> int:
+            recorded.append((args, kwargs))
+            return real_wait(*args, **kwargs)
+
+        try:
+            monkeypatch.setattr(process, "wait", _spy_wait)
+            observed = bench._await_child_exit(process, 5.0)
+        finally:
+            if process.poll() is None and process.pid is not None:
+                os.killpg(process.pid, signal.SIGKILL)
+                real_wait()
+        assert observed.timed_out is False
+        assert observed.returncode == 0
+        return recorded
+
+    if _pidfd_supported():
+        pidfd_wait_calls = _run_and_record_wait_calls()
+        assert len(pidfd_wait_calls) == 1
+        assert all(_timeout_arg(args, kwargs) is None for args, kwargs in pidfd_wait_calls), (
+            pidfd_wait_calls
+        )
+
+    def _no_pidfd(_pid: int, _flags: int = 0) -> int:
+        raise OSError("pidfd unavailable")
+
+    monkeypatch.setattr(os, "pidfd_open", _no_pidfd, raising=False)
+    blocking_wait_calls = _run_and_record_wait_calls()
+    assert len(blocking_wait_calls) == 1
+    assert all(_timeout_arg(args, kwargs) is None for args, kwargs in blocking_wait_calls), (
+        blocking_wait_calls
+    )
 
 
 def test_invoke_path_timeout_kills_child(tmp_path: Path) -> None:
