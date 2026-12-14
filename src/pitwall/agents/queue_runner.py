@@ -1306,6 +1306,15 @@ def _park_guard_task(store: QueueStore, task_id: str, reason: str, detail: str) 
     _emit_pending(store.env, store.repo_root, pending)
 
 
+def _task_launch_env(
+    env: Mapping[str, str], *, task_id: str, queued_at: str | None
+) -> dict[str, str]:
+    launch_env = dict(env)
+    launch_env["PITWALL_AGENTS_QUEUE_TASK_ID"] = task_id
+    launch_env["PITWALL_AGENTS_QUEUED_AT"] = queued_at or utc_now()
+    return launch_env
+
+
 def run_queue(
     env: Mapping[str, str],
     repo_root: Path,
@@ -1357,6 +1366,7 @@ def run_queue(
         selected_runner: TaskRunner = runner or _ProductionRunner(registry, env)
         futures: dict[Future[tuple[str, str | None]], tuple[str, str]] = {}
         harness_active: dict[str, int] = {}
+        ready_at: dict[str, str] = {}
 
         with ThreadPoolExecutor(
             max_workers=runtime.max_concurrency, thread_name_prefix="pitwall-queue"
@@ -1386,18 +1396,23 @@ def run_queue(
                     if task_id not in active_ids
                 ]
                 for task_id in ready:
+                    ready_at.setdefault(task_id, utc_now())
+                for task_id in ready:
                     if cancel_event.is_set() or len(futures) >= runtime.max_concurrency:
                         break
                     harness = normalized["tasks"][task_id]["route"]["provider"]
                     limit = runtime.provider_concurrency.get(harness, runtime.max_concurrency)
                     if harness_active.get(harness, 0) >= limit:
                         continue
+                    task_env = _task_launch_env(
+                        env, task_id=task_id, queued_at=ready_at.pop(task_id, None)
+                    )
                     future = executor.submit(
                         _execute_task,
                         task_id,
                         normalized,
                         controller,
-                        env,
+                        task_env,
                         Path(repo_root),
                         selected_runner,
                         cancel_event,

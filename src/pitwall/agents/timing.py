@@ -6,6 +6,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import sys
 import time
 import uuid
@@ -31,6 +32,7 @@ PHASES = (
 )
 PRE_ENTRY_PHASES = ("queueWait", "cliStartup")
 
+_ISO_MS_Z_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 _PHASE_SET = frozenset(PHASES)
 _CORRELATION_STR_FIELDS = ("workflowId", "taskId", "group", "queueTaskId", "parentDispatchId")
 _RESOURCE_NUMERIC_FIELDS = (
@@ -55,6 +57,7 @@ _RECORD_KEYS = frozenset(
         "parentDispatchId",
         "wallStartedAt",
         "wallFinishedAt",
+        "acceptedAt",
         "phasesMs",
         "endToEndMs",
         "otherMs",
@@ -251,6 +254,12 @@ def _parse_iso_datetime(value: Any, field: str) -> datetime:
     return parsed
 
 
+def _parse_iso_ms_z(value: Any, field: str) -> datetime:
+    if not isinstance(value, str) or not _ISO_MS_Z_RE.fullmatch(value):
+        raise TimingError(f"{field} must be a UTC ISO-8601 timestamp with milliseconds and Z")
+    return _parse_iso_datetime(value, field)
+
+
 def _is_non_negative_int(value: Any) -> bool:
     return type(value) is int and value >= 0
 
@@ -266,6 +275,7 @@ def build_record(
     resources: Mapping[str, Any],
     run_dir_bytes: int | None,
     artifact_bytes: Mapping[str, int],
+    accepted_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Assemble a schemaVersion 1 timing record."""
     phases_ms: dict[str, int | None] = {phase: clock.ms(phase) for phase in PHASES}
@@ -288,6 +298,7 @@ def build_record(
         "parentDispatchId": correlation.get("parentDispatchId"),
         "wallStartedAt": _format_utc(wall_started_at),
         "wallFinishedAt": _format_utc(wall_finished_at),
+        "acceptedAt": _format_utc(accepted_at) if accepted_at is not None else None,
         "phasesMs": phases_ms,
         "endToEndMs": end_to_end_ms,
         "otherMs": other_ms,
@@ -340,6 +351,12 @@ def validate_timing(doc: Any) -> None:
     finished = _parse_iso_datetime(doc["wallFinishedAt"], "wallFinishedAt")
     if finished < started:
         raise TimingError("wallFinishedAt must not precede wallStartedAt")
+
+    accepted_raw = doc["acceptedAt"]
+    if accepted_raw is not None:
+        accepted = _parse_iso_ms_z(accepted_raw, "acceptedAt")
+        if accepted < started:
+            raise TimingError("acceptedAt must not precede wallStartedAt")
 
     phases_ms = doc["phasesMs"]
     if not isinstance(phases_ms, dict) or set(phases_ms) != _PHASE_SET:
@@ -406,6 +423,274 @@ def read_timing(run_dir: Path) -> tuple[dict[str, Any] | None, str | None]:
     return doc, None
 
 
+def record_acceptance(
+    run_dir: Path,
+    *,
+    verification_ms: int,
+    accepted_at: datetime | None,
+) -> bool:
+    """Add verification duration and optional acceptance timestamp to ``timing.json``.
+
+    Reads and validates the existing timing record, adds ``verification_ms`` to
+    ``phasesMs.verification`` (``None + x = x``), sets ``acceptedAt`` when
+    ``accepted_at`` is given, recomputes ``unmeasured``, and rewrites the file
+    atomically. Returns ``False`` without raising if the record is missing,
+    invalid, or cannot be updated.
+    """
+    if not _is_non_negative_int(verification_ms):
+        return False
+
+    record, _reason = read_timing(run_dir)
+    if record is None:
+        return False
+
+    current_verification = record["phasesMs"]["verification"]
+    record["phasesMs"]["verification"] = (
+        verification_ms if current_verification is None else current_verification + verification_ms
+    )
+    if accepted_at is not None:
+        record["acceptedAt"] = _format_utc(accepted_at)
+    record["unmeasured"] = sorted(phase for phase in PHASES if record["phasesMs"][phase] is None)
+
+    try:
+        write_timing(run_dir, record)
+    except TimingError, OSError, ValueError:
+        return False
+    return True
+
+
+def _read_json_object(path: Path) -> dict[str, Any] | None:
+    try:
+        if path.is_symlink():
+            return None
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _workflow_dispatch_ids(state_root: Path, workflow_id: str) -> set[str]:
+    workflows_dir = state_root / "workflows"
+    if not workflows_dir.is_dir() or workflows_dir.is_symlink():
+        return set()
+    ids: set[str] = set()
+    try:
+        with os.scandir(workflows_dir) as entries:
+            for entry in entries:
+                if (
+                    entry.name != workflow_id
+                    or entry.is_symlink()
+                    or not entry.is_dir(follow_symlinks=False)
+                ):
+                    continue
+                doc = _read_json_object(Path(entry.path) / "state.json")
+                if doc is None:
+                    continue
+                tasks = doc.get("tasks")
+                if not isinstance(tasks, dict):
+                    continue
+                for task_record in tasks.values():
+                    if not isinstance(task_record, dict):
+                        continue
+                    attempts = task_record.get("attempts")
+                    if not isinstance(attempts, list):
+                        continue
+                    for attempt in attempts:
+                        if isinstance(attempt, dict) and isinstance(attempt.get("dispatchId"), str):
+                            ids.add(attempt["dispatchId"])
+    except OSError:
+        return set()
+    return ids
+
+
+def _group_dispatch_ids(state_root: Path, group: str) -> set[str]:
+    groups_dir = state_root / "groups"
+    if not groups_dir.is_dir() or groups_dir.is_symlink():
+        return set()
+    ids: set[str] = set()
+    try:
+        with os.scandir(groups_dir) as entries:
+            for entry in entries:
+                if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                    continue
+                if not entry.name.endswith(".json"):
+                    continue
+                doc = _read_json_object(Path(entry.path))
+                if doc is None:
+                    continue
+                if doc.get("groupId") != group and doc.get("name") != group:
+                    continue
+                attempts = doc.get("attempts")
+                if not isinstance(attempts, list):
+                    continue
+                for attempt in attempts:
+                    if isinstance(attempt, dict) and isinstance(attempt.get("dispatchId"), str):
+                        ids.add(attempt["dispatchId"])
+    except OSError:
+        return set()
+    return ids
+
+
+def _queue_task_dispatch_ids(state_root: Path, queue_task_id: str) -> set[str]:
+    queues_dir = state_root / "queues"
+    if not queues_dir.is_dir() or queues_dir.is_symlink():
+        return set()
+    ids: set[str] = set()
+    try:
+        with os.scandir(queues_dir) as entries:
+            for entry in entries:
+                if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                    continue
+                doc = _read_json_object(Path(entry.path) / "queue.json")
+                if doc is None:
+                    continue
+                tasks = doc.get("tasks")
+                if not isinstance(tasks, list):
+                    continue
+                for task_record in tasks:
+                    if not isinstance(task_record, dict) or task_record.get("id") != queue_task_id:
+                        continue
+                    attempts = task_record.get("attempts")
+                    if not isinstance(attempts, list):
+                        continue
+                    for attempt in attempts:
+                        if isinstance(attempt, dict) and isinstance(attempt.get("dispatchId"), str):
+                            ids.add(attempt["dispatchId"])
+    except OSError:
+        return set()
+    return ids
+
+
+def _extract_group_name(doc: Mapping[str, Any] | None) -> str | None:
+    if doc is None:
+        return None
+    raw = doc.get("group")
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, Mapping):
+        name = raw.get("name")
+        if isinstance(name, str):
+            return name
+    return None
+
+
+def _run_matches_fallback(
+    run_dir: Path,
+    dispatch_id: str,
+    *,
+    workflow_id: str | None,
+    group: str | None,
+    queue_task_id: str | None,
+    wf_ids: set[str],
+    grp_ids: set[str],
+    qt_ids: set[str],
+) -> bool:
+    run_doc: dict[str, Any] | None = None
+    result_doc: dict[str, Any] | None = None
+    loaded = False
+
+    def load_docs() -> None:
+        nonlocal run_doc, result_doc, loaded
+        if loaded:
+            return
+        loaded = True
+        run_doc = _read_json_object(run_dir / "run.json")
+        result_doc = _read_json_object(run_dir / "result.json")
+
+    if workflow_id is not None and dispatch_id not in wf_ids:
+        load_docs()
+        wf_match = (run_doc is not None and run_doc.get("workflowId") == workflow_id) or (
+            result_doc is not None and result_doc.get("workflowId") == workflow_id
+        )
+        if not wf_match:
+            return False
+
+    if group is not None and dispatch_id not in grp_ids:
+        load_docs()
+        if _extract_group_name(result_doc) != group and _extract_group_name(run_doc) != group:
+            return False
+
+    if queue_task_id is not None and dispatch_id not in qt_ids:
+        load_docs()
+        qt_match = (run_doc is not None and run_doc.get("queueTaskId") == queue_task_id) or (
+            result_doc is not None and result_doc.get("queueTaskId") == queue_task_id
+        )
+        if not qt_match:
+            return False
+
+    return True
+
+
+def scan_timing(
+    state_root: Path,
+    *,
+    workflow_id: str | None = None,
+    group: str | None = None,
+    queue_task_id: str | None = None,
+) -> Iterator[tuple[str, dict[str, Any] | None, str | None]]:
+    """Lazily walk run directories under ``state_root`` and yield matching timing records.
+
+    Yields ``(dispatch_id, record, None)`` for matching runs with a valid
+    ``timing.json``, and ``(dispatch_id, None, reason)`` for matching runs that
+    lack a valid ``timing.json`` so callers can list them as unfinished.
+    """
+    root = Path(state_root)
+    runs_dir = root / "runs"
+    if not runs_dir.is_dir() or runs_dir.is_symlink():
+        return
+
+    wf_ids = _workflow_dispatch_ids(root, workflow_id) if workflow_id is not None else set()
+    grp_ids = _group_dispatch_ids(root, group) if group is not None else set()
+    qt_ids = _queue_task_dispatch_ids(root, queue_task_id) if queue_task_id is not None else set()
+    has_filter = workflow_id is not None or group is not None or queue_task_id is not None
+
+    try:
+        with os.scandir(runs_dir) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                dispatch_id = entry.name
+                run_dir = Path(entry.path)
+                record, reason = read_timing(run_dir)
+                if record is not None:
+                    if (
+                        workflow_id is not None
+                        and record["workflowId"] != workflow_id
+                        and dispatch_id not in wf_ids
+                    ):
+                        continue
+                    if (
+                        group is not None
+                        and record["group"] != group
+                        and dispatch_id not in grp_ids
+                    ):
+                        continue
+                    if (
+                        queue_task_id is not None
+                        and record["queueTaskId"] != queue_task_id
+                        and dispatch_id not in qt_ids
+                    ):
+                        continue
+                    yield dispatch_id, record, None
+                else:
+                    if not has_filter or _run_matches_fallback(
+                        run_dir,
+                        dispatch_id,
+                        workflow_id=workflow_id,
+                        group=group,
+                        queue_task_id=queue_task_id,
+                        wf_ids=wf_ids,
+                        grp_ids=grp_ids,
+                        qt_ids=qt_ids,
+                    ):
+                        yield dispatch_id, None, reason
+    except OSError:
+        return
+
+
 def aggregate(
     records: Sequence[Mapping[str, Any]],
     *,
@@ -420,6 +705,8 @@ def aggregate(
     counts: dict[str, int] = {}
     intervals: list[tuple[datetime, datetime]] = []
     worker_ms: int | None = 0 if measured > 0 else None
+    earliest_origin: datetime | None = None
+    latest_accepted: datetime | None = None
 
     for rec in records:
         dispatch_id = str(rec["dispatchId"])
@@ -429,6 +716,19 @@ def aggregate(
         start = _parse_iso_datetime(rec["wallStartedAt"], "wallStartedAt")
         end = _parse_iso_datetime(rec["wallFinishedAt"], "wallFinishedAt")
         intervals.append((start, end))
+
+        queue_wait = rec["phasesMs"].get("queueWait")
+        origin = (
+            start - timedelta(milliseconds=int(queue_wait)) if queue_wait is not None else start
+        )
+        if earliest_origin is None or origin < earliest_origin:
+            earliest_origin = origin
+
+        accepted_raw = rec.get("acceptedAt")
+        if accepted_raw is not None:
+            accepted = _parse_iso_ms_z(accepted_raw, "acceptedAt")
+            if latest_accepted is None or accepted > latest_accepted:
+                latest_accepted = accepted
 
         if worker_ms is not None:
             worker_ms += int(rec["endToEndMs"])
@@ -446,6 +746,14 @@ def aggregate(
         total_td = sum((end - start for start, end in merged), timedelta(0))
         elapsed_ms = max(0, int(total_td // timedelta(milliseconds=1)))
 
+    time_to_acceptance_ms: int | None
+    if latest_accepted is None or earliest_origin is None:
+        time_to_acceptance_ms = None
+    else:
+        time_to_acceptance_ms = max(
+            0, int((latest_accepted - earliest_origin) // timedelta(milliseconds=1))
+        )
+
     phases_ms: dict[str, int | None] = {}
     phases_unmeasured: dict[str, int] = {}
     for phase in PHASES:
@@ -459,6 +767,7 @@ def aggregate(
         "unfinished": unfinished_sorted,
         "elapsedMs": elapsed_ms,
         "workerMs": worker_ms,
+        "timeToAcceptanceMs": time_to_acceptance_ms,
         "counts": counts,
         "phasesMs": phases_ms,
         "phasesUnmeasured": phases_unmeasured,

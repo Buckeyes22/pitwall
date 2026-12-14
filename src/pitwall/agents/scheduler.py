@@ -17,10 +17,11 @@ import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import replay
+from . import replay, timing
 from .delivery import deliver
 from .errors import ProfileConfigError, UsageError
 from .evidence import EvidenceStore, GateRunLog
@@ -458,6 +459,8 @@ class _ProductionRunner:
                 "PITWALL_AGENTS_TIMEOUT_SECS": str(task["timeoutSeconds"]),
             }
         )
+        if not child_env.get("PITWALL_AGENTS_QUEUED_AT"):
+            child_env["PITWALL_AGENTS_QUEUED_AT"] = utc_now()
         if task["route"].get("effort") is not None:
             child_env["PITWALL_AGENTS_EFFORT"] = str(task["route"]["effort"])
         if _task_uses_delivery(task) and task["mode"] == "write":
@@ -666,6 +669,25 @@ def _compose_prompt(
         ).encode()
         sections.extend([header, selected, b"\n--- end dependency context ---\n"])
     return b"".join(sections)
+
+
+def _record_timing_acceptance(
+    env: Mapping[str, str],
+    dispatch_id: str,
+    *,
+    verification_ms: int,
+    accepted_at: datetime | None,
+) -> None:
+    """Record verification duration and optional acceptance time without affecting control flow."""
+    try:
+        run_dir = state_root(env) / "runs" / dispatch_id
+        timing.record_acceptance(
+            run_dir,
+            verification_ms=max(0, int(verification_ms)),
+            accepted_at=accepted_at,
+        )
+    except Exception:  # reason: timing failures must never alter scheduler or queue outcomes
+        return
 
 
 def _run_verification(
@@ -1153,6 +1175,7 @@ def _dispatch_fix(
     if cancel_event.is_set():
         outcome = AttemptOutcome(dispatch_id, "cancelled", 130)
     else:
+        fix_env = {**env, "PITWALL_AGENTS_QUEUED_AT": started_at}
         outcome = _run_answering(
             fix_task,
             task_id,
@@ -1169,7 +1192,7 @@ def _dispatch_fix(
                 dispatch_id,
                 controller.state["workflowId"],
                 controller.directory,
-                env,
+                fix_env,
                 repo_root,
             ),
         )
@@ -1368,6 +1391,7 @@ def _deliver_and_gate(
             merge = False
         assert delivery.sha is not None
         worktree = Path(load_worktree_metadata(env, dispatch_id).path)
+        gate_start_ns = time.monotonic_ns()
         result = run_gates(
             env,
             worktree=worktree,
@@ -1380,6 +1404,7 @@ def _deliver_and_gate(
             round=round_number,
             slot_dir=slot_dir,
         )
+        gate_ms = max(0, (time.monotonic_ns() - gate_start_ns) // 1_000_000)
         if (
             cancel_event.is_set()
             or not result.entry.clean
@@ -1391,6 +1416,7 @@ def _deliver_and_gate(
             )
             != proof
         ):
+            _record_timing_acceptance(env, dispatch_id, verification_ms=gate_ms, accepted_at=None)
             return "verification_failed", evidence_path
         _append_gate_round(
             controller,
@@ -1404,6 +1430,7 @@ def _deliver_and_gate(
             },
         )
         if not result.green:
+            _record_timing_acceptance(env, dispatch_id, verification_ms=gate_ms, accepted_at=None)
             if round_number >= max_fix_rounds:
                 return "verification_failed", evidence_path
             round_number += 1
@@ -1432,11 +1459,18 @@ def _deliver_and_gate(
                 **proof["executor"],
                 "decision": "verified",
             }:
+                _record_timing_acceptance(
+                    env, dispatch_id, verification_ms=gate_ms, accepted_at=None
+                )
                 return "verification_failed", evidence_path
             _update_task(controller, task_id, {"acceptance": accepted})
         if not merge:
+            _record_timing_acceptance(
+                env, dispatch_id, verification_ms=gate_ms, accepted_at=datetime.now(UTC)
+            )
             return "verified", evidence_path
 
+        _record_timing_acceptance(env, dispatch_id, verification_ms=gate_ms, accepted_at=None)
         delivery_sha = delivery.sha
         # Persist the merge phase before calling it: a crash between the gate
         # and the merge must resume without a second merge commit.
@@ -1452,6 +1486,7 @@ def _deliver_and_gate(
             },
         )
         resume = _merge_state_in_progress(env, repo_root, task_id)
+        merge_start_ns = time.monotonic_ns()
         merge_outcome = merge_task(
             env,
             repo_root,
@@ -1465,6 +1500,7 @@ def _deliver_and_gate(
             dispatch_id=dispatch_id,
             resume=resume,
         )
+        merge_ms = max(0, (time.monotonic_ns() - merge_start_ns) // 1_000_000)
         if merge_outcome.status == "merged":
             _update_task(
                 controller,
@@ -1488,7 +1524,11 @@ def _deliver_and_gate(
                 repo_root,
                 production=production,
             )
+            _record_timing_acceptance(
+                env, dispatch_id, verification_ms=merge_ms, accepted_at=datetime.now(UTC)
+            )
             return "merged", evidence_path
+        _record_timing_acceptance(env, dispatch_id, verification_ms=merge_ms, accepted_at=None)
         if merge_outcome.status in {"conflict", "red"}:
             if round_number >= max_fix_rounds:
                 _update_task(
@@ -1659,7 +1699,10 @@ def _resume_interrupted_fix_round(
 
     # The interrupted fix delivered nothing, so its round has no work to gate.
     # Re-run the failing gate for real output, then replace the dead fix round.
+    probe_start_ns = time.monotonic_ns()
     result = _probe_gate(task_id, task, normalized, env, repo_root, dispatch_id, round_number)
+    probe_ms = max(0, (time.monotonic_ns() - probe_start_ns) // 1_000_000)
+    _record_timing_acceptance(env, dispatch_id, verification_ms=probe_ms, accepted_at=None)
     if result.green:
         return _deliver_and_gate(
             task_id,
@@ -1960,8 +2003,20 @@ def _finish_executor_success(
                 prompt,
                 outcome.dispatch_id,
             )
+        verify_commands = bool(task["verify"])
+        verify_start_ns = time.monotonic_ns() if verify_commands else 0
         status, path = _run_verification(task_id, task, outcome, controller.directory, env)
+        verify_ms = (
+            max(0, (time.monotonic_ns() - verify_start_ns) // 1_000_000) if verify_commands else 0
+        )
         if not production or status not in TERMINAL_SUCCESS:
+            if verify_commands:
+                _record_timing_acceptance(
+                    env,
+                    outcome.dispatch_id,
+                    verification_ms=verify_ms,
+                    accepted_at=datetime.now(UTC) if status in TERMINAL_SUCCESS else None,
+                )
             return status, path
         after = evidence(status == "verified")
         if {**before, "decision": after["decision"]} != after or after["decision"] not in {
@@ -1969,6 +2024,10 @@ def _finish_executor_success(
             "verified",
             "recorded",
         }:
+            if verify_commands:
+                _record_timing_acceptance(
+                    env, outcome.dispatch_id, verification_ms=verify_ms, accepted_at=None
+                )
             return "verification_failed", path
         if path:
             after["verificationDigest"] = _artifact_hash(Path(path))
@@ -1977,6 +2036,13 @@ def _finish_executor_success(
             state["tasks"][task_id]["acceptance"] = after
 
         controller.mutate(accept)
+        if verify_commands:
+            _record_timing_acceptance(
+                env,
+                outcome.dispatch_id,
+                verification_ms=verify_ms,
+                accepted_at=datetime.now(UTC),
+            )
         return status, path
     except WorkflowRunError, ValueError, KeyError, TypeError, OSError, WorkspaceError:
         return "verification_failed", None
@@ -2076,6 +2142,11 @@ def _execute_task(
             if cancel_event.is_set():
                 outcome = AttemptOutcome(dispatch_id, "cancelled", 130)
             else:
+                existing_queued_at = env.get("PITWALL_AGENTS_QUEUED_AT")
+                queued_at = (
+                    existing_queued_at if attempt_in_run == 1 and existing_queued_at else started_at
+                )
+                attempt_env = {**env, "PITWALL_AGENTS_QUEUED_AT": queued_at}
                 outcome = _run_answering(
                     task,
                     task_id,
@@ -2092,7 +2163,7 @@ def _execute_task(
                         dispatch_id,
                         controller.state["workflowId"],
                         controller.directory,
-                        env,
+                        attempt_env,
                         repo_root,
                     ),
                 )
@@ -2175,6 +2246,7 @@ def _execute_task(
                 )
 
             controller.mutate(resumed_started)
+            resume_env = {**env, "PITWALL_AGENTS_QUEUED_AT": started_at}
             outcome = _run_answering(
                 task,
                 task_id,
@@ -2190,7 +2262,7 @@ def _execute_task(
                     dispatch_id,
                     controller.state["workflowId"],
                     controller.directory,
-                    env,
+                    resume_env,
                     repo_root,
                 ),
             )
@@ -2319,6 +2391,7 @@ def _run_state_machine(
         raise
     futures: dict[Future[tuple[str, str | None]], tuple[str, str]] = {}
     harness_active: dict[str, int] = {}
+    ready_at: dict[str, str] = {}
     failure_triggered = False
     maximum = normalized["defaults"]["maxConcurrency"]
     try:
@@ -2337,6 +2410,8 @@ def _run_state_machine(
                         if record["state"] == "ready" and task_id not in running_ids
                     ]
                 for task_id in ready:
+                    ready_at.setdefault(task_id, utc_now())
+                for task_id in ready:
                     if cancel_event.is_set() or len(futures) >= maximum:
                         break
                     harness = normalized["tasks"][task_id]["route"]["provider"]
@@ -2345,12 +2420,13 @@ def _run_state_machine(
                     )
                     if harness_active.get(harness, 0) >= harness_limit:
                         continue
+                    task_env = {**env, "PITWALL_AGENTS_QUEUED_AT": ready_at.pop(task_id, utc_now())}
                     future = executor.submit(
                         _execute_task,
                         task_id,
                         normalized,
                         controller,
-                        env,
+                        task_env,
                         repo_root,
                         runner,
                         cancel_event,
