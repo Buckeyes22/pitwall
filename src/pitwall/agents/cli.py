@@ -388,6 +388,106 @@ def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     return None
 
 
+def _format_routing_decision(doc: Mapping[str, Any], group_doc: Mapping[str, Any] | None) -> str:
+    trace = doc.get("trace") or {}
+    lines = ["Routing decision:"]
+    id_parts = [
+        f"dispatch={doc.get('dispatchId') or '-'}",
+        f"workflow={doc.get('workflowId') or '-'}",
+        f"task={doc.get('taskId') or '-'}",
+        f"queueTask={doc.get('queueTaskId') or '-'}",
+        f"group={doc.get('groupId') or '-'}",
+        f"attempt={doc.get('attempt') if doc.get('attempt') is not None else '-'}",
+    ]
+    if doc.get("parentDispatchId"):
+        id_parts.append(f"parentDispatch={doc['parentDispatchId']}")
+    lines.append("  ids: " + " ".join(id_parts))
+
+    chosen = trace.get("chosen")
+    abstained = trace.get("abstained")
+    if isinstance(chosen, Mapping):
+        lines.append(
+            f"  chosen: {chosen.get('route') or '-'} -> "
+            f"{chosen.get('harness') or '-'} {chosen.get('model') or '-'}"
+        )
+    elif isinstance(abstained, Mapping):
+        lines.append(
+            f"  abstained: {abstained.get('code') or '-'} ({abstained.get('reason') or '-'})"
+        )
+    else:
+        lines.append("  chosen: none")
+
+    skipped_items: list[str] = []
+    seen_skipped: set[str] = set()
+    if isinstance(group_doc, Mapping):
+        for member in group_doc.get("members") or ():
+            if not isinstance(member, Mapping):
+                continue
+            reasons = [str(r) for r in (member.get("skipReasons") or ()) if r]
+            if not reasons:
+                continue
+            route_label = str(member.get("route") or "-")
+            seen_skipped.add(route_label)
+            detail = ",".join(reasons)
+            rest_info = member.get("rest")
+            pol_ref = member.get("policyRefusal")
+            if isinstance(rest_info, Mapping) and rest_info.get("until"):
+                detail += f" until {rest_info['until']}"
+            elif isinstance(pol_ref, Mapping) and pol_ref.get("reason"):
+                detail += f" ({pol_ref['reason']})"
+            skipped_items.append(f"{route_label} [{detail}]")
+    for cand in trace.get("candidates") or ():
+        if not isinstance(cand, Mapping):
+            continue
+        reasons = [str(r) for r in (cand.get("skipReasons") or ()) if r]
+        if not reasons:
+            continue
+        route_label = str(cand.get("route") or "-")
+        if route_label in seen_skipped:
+            continue
+        seen_skipped.add(route_label)
+        detail = ",".join(reasons)
+        rest_info = cand.get("rest")
+        if isinstance(rest_info, Mapping) and rest_info.get("until"):
+            detail += f" until {rest_info['until']}"
+        skipped_items.append(f"{route_label} [{detail}]")
+    lines.append("  skipped: " + ("; ".join(skipped_items) if skipped_items else "none"))
+
+    pol = trace.get("policy")
+    if isinstance(pol, Mapping):
+        rem = pol.get("remaining") or {}
+        rem_parts = [f"{k}={v}" for k, v in rem.items() if v is not None]
+        lines.append(
+            f"  policy: {str(pol.get('digest') or '')[:12]}"
+            + (f" remaining: {', '.join(rem_parts)}" if rem_parts else " remaining: unlimited")
+        )
+    else:
+        lines.append("  policy: none")
+    lines.append(f"  snapshot: {str(doc.get('snapshotDigest') or '')[:12]}")
+    return "\n".join(lines)
+
+
+def _print_routing_decision_note(run_dir: Path) -> None:
+    try:
+        from .dispatch import read_decision
+        from .profiles_resolve import read_group_decision
+
+        doc, reason = read_decision(run_dir)
+        if doc is None:
+            note = "missing decision.json" if reason == "missing" else "unreadable decision.json"
+            print(f"\nRouting decision: unavailable ({note})", file=sys.stderr)
+            return
+        group_id = doc.get("groupId")
+        group_doc = (
+            read_group_decision(run_dir.parent.parent, group_id)
+            if isinstance(group_id, str) and group_id
+            else None
+        )
+        print("\n" + _format_routing_decision(doc, group_doc), file=sys.stderr)
+    except Exception:  # reason: routing decision display must never fail runs show
+        print("\nRouting decision: unavailable (unreadable decision.json)", file=sys.stderr)
+
+
 def _runs_show(dispatch_id: str | None, *, decision: bool = False) -> int:
     dispatch_id = _infer_dispatch_id(dispatch_id, "show")
     if dispatch_id is None:
@@ -409,10 +509,11 @@ def _runs_show(dispatch_id: str | None, *, decision: bool = False) -> int:
         target = path / "run.json"
     try:
         sys.stdout.write(target.read_text(encoding="utf-8"))
-        return 0
     except OSError as exc:
         print(f"pitwall agents: cannot read run: {exc}", file=sys.stderr)
         return 1
+    _print_routing_decision_note(path)
+    return 0
 
 
 def _runs_logs(dispatch_id: str, channel: str) -> int:

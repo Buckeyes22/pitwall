@@ -114,6 +114,7 @@ _DISPATCHER_IDENTITY = (
     "PITWALL_AGENTS_WORKFLOW_ID",
     "PITWALL_AGENTS_TASK_ID",
     "PITWALL_AGENTS_GROUP_CONTEXT",
+    "PITWALL_AGENTS_GROUP_ID",
     # Queue timing is dispatcher-side. The child harness must not observe it.
     "PITWALL_AGENTS_QUEUED_AT",
     "PITWALL_AGENTS_QUEUE_TASK_ID",
@@ -197,6 +198,62 @@ def _legacy_timestamp() -> str:
 
 
 _ledger_path = ledger_path
+
+DECISION_FILE = "decision.json"
+DECISION_SCHEMA_VERSION = 1
+
+
+def write_decision(run_dir: Path, record: Mapping[str, Any]) -> None:
+    """Atomically write ``decision.json`` inside ``run_dir``."""
+    atomic_write_json(run_dir / DECISION_FILE, record)
+
+
+def _validate_decision(doc: Any) -> None:
+    if not isinstance(doc, dict):
+        raise ValueError("decision record must be an object")
+    if type(doc.get("schemaVersion")) is not int or doc["schemaVersion"] != DECISION_SCHEMA_VERSION:
+        raise ValueError("unsupported decision schemaVersion")
+    dispatch_id = doc.get("dispatchId")
+    if not isinstance(dispatch_id, str):
+        raise ValueError("dispatchId must be a UUID string")
+    try:
+        uuid.UUID(dispatch_id)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("dispatchId must be a valid UUID") from exc
+    for field in ("workflowId", "taskId", "queueTaskId", "groupId", "parentDispatchId"):
+        val = doc.get(field)
+        if val is not None and not isinstance(val, str):
+            raise ValueError(f"{field} must be a string or null")
+    attempt = doc.get("attempt")
+    if attempt is not None and (type(attempt) is not int or attempt < 1):
+        raise ValueError("attempt must be a positive integer or null")
+    if not isinstance(doc.get("snapshotDigest"), str):
+        raise ValueError("snapshotDigest must be a string")
+    trace = doc.get("trace")
+    if not isinstance(trace, dict) or trace.get("schemaVersion") != 1:
+        raise ValueError("trace must be a schemaVersion 1 trace object")
+
+
+def read_decision(run_dir: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read and validate ``decision.json`` from ``run_dir`` without raising."""
+    path = run_dir / DECISION_FILE
+    try:
+        if path.is_symlink():
+            return None, "unreadable"
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError, ValueError:
+        return None, "unreadable"
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return None, "unreadable"
+    try:
+        _validate_decision(doc)
+    except ValueError as exc:
+        return None, f"invalid: {exc}"
+    return doc, None
 
 
 def _ledger_record(
@@ -1044,6 +1101,7 @@ def _dispatch_legacy(
             run.open_run,
             run.check_rest,
             run.check_policy,
+            run.record_decision,
             run.check_binary,
             run.load_prompt,
             run.deliver_prompt,
@@ -1080,6 +1138,10 @@ class _LegacyDispatch:
     _rendered_raw: bytes | None = None
     _rendered_answer: bytes | None = None
     _output_write_error: str | None = None
+    group_id: str | None = None
+    _decision_now: datetime | None = None
+    _decision_policy: policy.Policy | None = None
+    _decision_scope_state: dict[str, Any] | None = None
 
     def __init__(
         self,
@@ -1116,6 +1178,7 @@ class _LegacyDispatch:
         # here like the resume handoff so the harness environment never carries it;
         # the run record and the dispatch.created event report it instead.
         self.group = _group_context(self.env.pop("PITWALL_AGENTS_GROUP_CONTEXT", None), harness_id)
+        self.group_id = self.env.pop("PITWALL_AGENTS_GROUP_ID", None) or None
         self.route_spec = route.spec if route is not None else None
         self.route_revived = route.revived if route is not None else False
         self.adapter = get_adapter(harness_id)
@@ -1143,6 +1206,9 @@ class _LegacyDispatch:
         self.policy_file_path: Path | None = None
         self.policy_reservation_id: str | None = None
         self.policy_facts: policy.RouteFacts | None = None
+        self._decision_now = None
+        self._decision_policy = None
+        self._decision_scope_state = None
         self._child_started = False
         self._policy_finalized = False
 
@@ -1442,9 +1508,12 @@ class _LegacyDispatch:
             home=self.home,
         )
         self.rest_subject = subject
-        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        gate_now = datetime.now(UTC)
+        rest = rests.active_rest(env, subject, now=gate_now)
         if rest is None:
             return None
+        self._decision_now = gate_now
+        self._write_decision_record(refusal=("rest", rest.evidence or rest.kind))
         print(
             f"{self.harness_id}-shim: resting: {subject} ran out ({rest.kind}) "
             f"and rests until {rest.until.isoformat()}; source: {rest.until_source}. "
@@ -1471,6 +1540,7 @@ class _LegacyDispatch:
         return code
 
     def _refuse_policy(self, code: str, reason: str) -> int:
+        self._write_decision_record(refusal=(code, reason))
         print(
             f"{self.harness_id}-shim: policy refused ({code}): {reason}",
             file=sys.stderr,
@@ -1581,6 +1651,8 @@ class _LegacyDispatch:
 
             if self.resume_mode:
                 snapshot = scope.snapshot()
+                self._decision_policy = loaded_policy
+                self._decision_now = datetime.now(UTC)
                 rec = next(
                     (
                         entry
@@ -1591,9 +1663,21 @@ class _LegacyDispatch:
                     None,
                 )
                 if rec is None:
+                    self._decision_scope_state = {
+                        "createdAt": snapshot.get("createdAt"),
+                        "reservations": list(snapshot.get("reservations", [])),
+                    }
                     raise policy.PolicyError(
                         f"no active reservation found for resumed dispatch {self.dispatch_id!r}"
                     )
+                self._decision_scope_state = {
+                    "createdAt": snapshot.get("createdAt"),
+                    "reservations": [
+                        entry
+                        for entry in snapshot["reservations"]
+                        if entry.get("id") != rec.get("id")
+                    ],
+                }
                 res_harness = str(rec.get("harness") or self.harness_id)
                 res_route = rec.get("route")
                 res_model = rec.get("model") or self.request.model
@@ -1616,6 +1700,13 @@ class _LegacyDispatch:
                 self.policy_reservation_id = outcome.id
                 return None
 
+            pre_gate = scope.snapshot()
+            self._decision_policy = loaded_policy
+            self._decision_now = datetime.now(UTC)
+            self._decision_scope_state = {
+                "createdAt": pre_gate.get("createdAt"),
+                "reservations": list(pre_gate.get("reservations", [])),
+            }
             facts = policy.route_facts(self.route, self.harness_id, self.request.model)
             self.policy_facts = facts
             outcome = scope.reserve(
@@ -1638,7 +1729,101 @@ class _LegacyDispatch:
                 )
             self.timeout_seconds = remaining
         except policy.PolicyError as exc:
+            self._decision_now = self._decision_now or datetime.now(UTC)
             return self._refuse_policy("policy.scope_error", str(exc))
+        return None
+
+    def _write_decision_record(self, *, refusal: tuple[str, str] | None = None) -> None:
+        try:
+            from . import profiles, route_explain
+            from .registry import load_registry
+
+            now_dt = self._decision_now or datetime.now(UTC)
+            reg = load_registry()
+            config = profiles.load_profiles(self.env, registry=reg)
+            if self.route is not None:
+                spec = self.route.spec
+                entry = self.route.entry
+                if (
+                    self.route.name not in config.get("models", {})
+                    and isinstance(entry, Mapping)
+                    and "model" in entry
+                    and (
+                        set(entry) - {"model", "args", "env"}
+                        or entry.get("args")
+                        or entry.get("env")
+                        or profiles._known_registry_model(reg, self.route.name) is None
+                    )
+                ):
+                    config["models"][self.route.name] = dict(entry)
+            else:
+                spec = f"{self.request.model}@{self.harness_id}"
+
+            loaded_policy = self._decision_policy
+            scope_state = self._decision_scope_state
+            if loaded_policy is None and (
+                self.policy_doc is not None
+                or self.env.get(policy.POLICY_ENV_VAR)
+                or self.env.get(POLICY_FILE_ENV_VAR)
+            ):
+                with contextlib.suppress(policy.PolicyError):
+                    _, loaded_policy = self._resolve_policy_scope_and_doc()
+                    scope_state = route_explain._read_scope_state_readonly(self.env, loaded_policy)
+
+            snap = route_explain.availability_snapshot(
+                self.env, config, now=now_dt, registry=reg, home=self.home
+            )
+            trace = route_explain.explain(
+                spec,
+                env=self.env,
+                config=config,
+                now=now_dt,
+                policy=loaded_policy,
+                scope_state=scope_state,
+                availability=snap,
+                registry=reg,
+                home=self.home,
+            )
+            if refusal is not None and (
+                trace.get("chosen") is not None or trace.get("abstained") is None
+            ):
+                norm_cfg = route_explain._normalize_config(config, reg)
+                redact_ctx = route_explain._collect_redaction_context(norm_cfg, self.env)
+                refusal_code, refusal_reason = refusal
+                trace["chosen"] = None
+                trace["abstained"] = {
+                    "code": refusal_code,
+                    "reason": route_explain._redact_text(refusal_reason, redact_ctx),
+                }
+
+            record: dict[str, Any] = {
+                "schemaVersion": DECISION_SCHEMA_VERSION,
+                "dispatchId": self.dispatch_id,
+                "workflowId": self.context.workflow_id,
+                "taskId": self.context.task_id,
+                "queueTaskId": self.queue_task_id,
+                "groupId": self.group_id,
+                "attempt": self.context.attempt,
+                "parentDispatchId": (
+                    self.caller.parent_dispatch_id if self.caller is not None else None
+                ),
+                "trace": trace,
+                "snapshotDigest": snap.digest,
+                "snapshot": snap.to_dict(),
+            }
+            if scope_state is not None:
+                record["scopeState"] = scope_state
+            write_decision(self.store.path, record)
+        except (
+            Exception
+        ) as exc:  # reason: decision trace failure must never affect dispatch outcome or outputs
+            with contextlib.suppress(Exception):
+                self.emitter.emit("decision.error", {"errorType": type(exc).__name__})
+
+    def record_decision(self) -> int | None:
+        if self.resume_mode and (self.store.path / DECISION_FILE).exists():
+            return None
+        self._write_decision_record()
         return None
 
     def _release_policy_before_spawn(self) -> None:

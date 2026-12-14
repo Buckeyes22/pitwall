@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -59,6 +60,7 @@ from .profiles import (
 )
 from .registry import RegistryError, load_registry
 from .run_store import (
+    atomic_write_json,
     ensure_private_directory,
     state_root,
 )
@@ -796,6 +798,30 @@ def group_member_context(
     return child_env, subject
 
 
+def group_decision_path(env: Mapping[str, str], group_id: str) -> Path:
+    return state_root(env) / "groups" / f"{uuid.UUID(group_id)}.decision.json"
+
+
+def read_group_decision(root: Path, group_id: str) -> dict[str, Any] | None:
+    """Read a group-level decision trace from ``<state_root>/groups/<groupId>.decision.json``."""
+    try:
+        canonical = str(uuid.UUID(group_id))
+    except ValueError, TypeError, AttributeError:
+        return None
+    path = root / "groups" / f"{canonical}.decision.json"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(doc, dict) or doc.get("schemaVersion") != 1:
+        return None
+    if doc.get("groupId") != canonical:
+        return None
+    return doc
+
+
 def _dispatch_group(
     name: str,
     members: list[str],
@@ -829,7 +855,76 @@ def _dispatch_group(
         _emit_sentinel(74, leading_newline=False)
         return 74
 
+    group_members: list[dict[str, Any]] = []
+    chosen_member: dict[str, Any] | None = None
+    group_abstained: dict[str, Any] | None = None
+    gate_now = datetime.now(UTC)
+    initial_trace: dict[str, Any] | None = None
+    initial_snap: Any = None
+    initial_scope_state: dict[str, Any] | None = None
+    redact_ctx: Any = None
+
+    def _redact(text: str) -> str:
+        if redact_ctx is None:
+            return text
+        from . import route_explain
+
+        return str(route_explain._redact_text(text, redact_ctx))
+
+    def _capture_group_snapshot(
+        active_policy: policy.Policy | None, scope_state: dict[str, Any] | None
+    ) -> None:
+        nonlocal initial_trace, initial_snap, initial_scope_state, redact_ctx
+        with contextlib.suppress(Exception):
+            from . import route_explain
+
+            norm_cfg = route_explain._normalize_config(config, registry)
+            redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+            initial_snap = route_explain.availability_snapshot(
+                env, config, now=gate_now, registry=registry, home=home
+            )
+            initial_scope_state = scope_state
+            initial_trace = route_explain.explain(
+                name,
+                env=env,
+                config=config,
+                now=gate_now,
+                policy=active_policy,
+                scope_state=scope_state,
+                availability=initial_snap,
+                registry=registry,
+                home=home,
+            )
+
+    def _parse_attempt(raw: str | None) -> int:
+        if raw:
+            with contextlib.suppress(ValueError):
+                parsed = int(raw)
+                if parsed >= 1:
+                    return parsed
+        return 1
+
     def finish(code: int, reason: str) -> int:
+        with contextlib.suppress(Exception):
+            group_doc: dict[str, Any] = {
+                "schemaVersion": 1,
+                "groupId": path.stem,
+                "group": name,
+                "workflowId": env.get("PITWALL_AGENTS_WORKFLOW_ID") or None,
+                "taskId": env.get("PITWALL_AGENTS_TASK_ID") or None,
+                "queueTaskId": env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None,
+                "attempt": _parse_attempt(env.get("PITWALL_AGENTS_ATTEMPT")),
+                "members": group_members,
+                "chosen": chosen_member,
+                "abstained": group_abstained,
+                "trace": initial_trace,
+                "snapshotDigest": initial_snap.digest if initial_snap is not None else None,
+            }
+            if initial_snap is not None:
+                group_doc["snapshot"] = initial_snap.to_dict()
+            if initial_scope_state is not None:
+                group_doc["scopeState"] = initial_scope_state
+            atomic_write_json(group_decision_path(env, path.stem), group_doc)
         try:
             final = summary.finish(code, reason)
         except OSError:
@@ -842,6 +937,10 @@ def _dispatch_group(
         return final
 
     if prompt_source == "-":
+        group_abstained = {
+            "code": "stdin-not-replayable",
+            "reason": "stdin prompts cannot be replayed",
+        }
         print(
             f"route-shim: group {name}: stdin prompts cannot be replayed; pass a prompt file",
             file=sys.stderr,
@@ -859,13 +958,23 @@ def _dispatch_group(
             cli_policy_file=cli_policy_file,
             cli_policy_doc=cli_policy_doc,
         )
+        scope_state_for_trace: dict[str, Any] | None = None
         if resolved_policy is not None:
             policy_scope_key, loaded_policy, policy_file_for_child = resolved_policy
+            scope_state_for_trace = {"createdAt": None, "reservations": []}
             if policy_scope_key is not None:
                 existing_scope = policy.PolicyScope(env, policy_scope_key)
                 if existing_scope.path.exists():
                     existing_scope.open(loaded_policy)
+                    snap_state = existing_scope.snapshot()
+                    scope_state_for_trace = {
+                        "createdAt": snap_state.get("createdAt"),
+                        "reservations": list(snap_state.get("reservations", [])),
+                    }
+        _capture_group_snapshot(loaded_policy, scope_state_for_trace)
     except policy.PolicyError as exc:
+        _capture_group_snapshot(None, None)
+        group_abstained = {"code": "policy.scope_error", "reason": _redact(str(exc))}
         print(f"route-shim: policy refused (policy.scope_error): {exc}", file=sys.stderr)
         _emit_sentinel(EX_CONFIG, leading_newline=False)
         return finish(EX_CONFIG, "policy-refused")
@@ -888,12 +997,27 @@ def _dispatch_group(
         except (UsageError, PitwallError, ProfileConfigError, ProfilesError, RegistryError) as exc:
             skipped.append({"route": member, "reason": "unavailable", "kind": None, "until": None})
             summary.skipped.append({"position": position, **skipped[-1]})
+            group_members.append(
+                {
+                    "position": position,
+                    "route": member,
+                    "harness": None,
+                    "model": None,
+                    "eligible": False,
+                    "skipReasons": ["unavailable"],
+                    "rest": None,
+                    "policyRefusal": None,
+                    "dispatchId": None,
+                    "outcome": "skipped",
+                }
+            )
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
             continue
         if policy_scope_key is not None and loaded_policy is not None:
             try:
                 decision = _evaluate_member_policy(env, policy_scope_key, loaded_policy, resolved)
             except policy.PolicyError as exc:
+                group_abstained = {"code": "policy.scope_error", "reason": _redact(str(exc))}
                 print(f"route-shim: policy refused (policy.scope_error): {exc}", file=sys.stderr)
                 _emit_sentinel(EX_CONFIG, leading_newline=bool(attempts))
                 return finish(EX_CONFIG, "policy-refused")
@@ -909,6 +1033,23 @@ def _dispatch_group(
                 )
                 summary.skipped.append({"position": position, **skipped[-1]})
                 policy_refusals.append((refusal_code, decision.reason))
+                group_members.append(
+                    {
+                        "position": position,
+                        "route": resolved.name,
+                        "harness": resolved.harness,
+                        "model": resolved.model,
+                        "eligible": False,
+                        "skipReasons": [refusal_code],
+                        "rest": None,
+                        "policyRefusal": {
+                            "code": refusal_code,
+                            "reason": _redact(decision.reason),
+                        },
+                        "dispatchId": None,
+                        "outcome": "skipped",
+                    }
+                )
                 print(
                     f"route-shim: group {name}: skip {member} "
                     f"(policy refused ({refusal_code}): {decision.reason})",
@@ -927,6 +1068,31 @@ def _dispatch_group(
                 }
             )
             summary.skipped.append({"position": position, **skipped[-1]})
+            rest_reason = (
+                f"{rest.kind}: {_redact(rest.evidence)}"
+                if rest.evidence
+                else f"{rest.kind} ({rest.until_source})"
+            )
+            group_members.append(
+                {
+                    "position": position,
+                    "route": resolved.name,
+                    "harness": resolved.harness,
+                    "model": resolved.model,
+                    "eligible": False,
+                    "skipReasons": ["rest"],
+                    "rest": {
+                        "until": rest.until.astimezone(UTC)
+                        .isoformat(timespec="milliseconds")
+                        .replace("+00:00", "Z"),
+                        "kind": rest.kind,
+                        "reason": rest_reason,
+                    },
+                    "policyRefusal": None,
+                    "dispatchId": None,
+                    "outcome": "skipped",
+                }
+            )
             print(
                 f"route-shim: group {name}: skip {member} (resting until {rest.until.isoformat()})",
                 file=sys.stderr,
@@ -934,6 +1100,7 @@ def _dispatch_group(
             continue
         dispatch_id = str(uuid.uuid4())
         child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
+        child_env["PITWALL_AGENTS_GROUP_ID"] = path.stem
         if policy_scope_key is not None:
             child_env[policy.POLICY_ENV_VAR] = policy_scope_key
             if policy_file_for_child is not None:
@@ -956,14 +1123,60 @@ def _dispatch_group(
             code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
         except KeyboardInterrupt:
             summary.attempt(run, member, position, 130, None)
+            group_members.append(
+                {
+                    "position": position,
+                    "route": resolved.name,
+                    "harness": resolved.harness,
+                    "model": resolved.model,
+                    "eligible": True,
+                    "skipReasons": [],
+                    "rest": None,
+                    "policyRefusal": None,
+                    "dispatchId": dispatch_id,
+                    "exitCode": 130,
+                    "failureKind": None,
+                    "outcome": "cancelled",
+                }
+            )
+            group_abstained = {"code": "cancelled", "reason": "cancelled"}
             _emit_sentinel(130, leading_newline=True)
             return finish(130, "cancelled")
         result = _attempt_result(child_env, dispatch_id)
         reason = summary.attempt(run, member, position, code, result)
-        if result is None or reason not in ("failed", "preflight-failed"):
-            return finish(code, reason)
-        failure = result.get("failure")
+        failure = result.get("failure") if result is not None else None
         failure_kind = failure.get("kind") if isinstance(failure, Mapping) else None
+        group_members.append(
+            {
+                "position": position,
+                "route": resolved.name,
+                "harness": resolved.harness,
+                "model": resolved.model,
+                "eligible": True,
+                "skipReasons": [],
+                "rest": None,
+                "policyRefusal": None,
+                "dispatchId": dispatch_id,
+                "exitCode": code,
+                "failureKind": failure_kind,
+                "outcome": reason,
+            }
+        )
+        if result is None or reason not in ("failed", "preflight-failed"):
+            if code == 0:
+                chosen_member = {
+                    "route": resolved.name,
+                    "harness": resolved.harness,
+                    "model": resolved.model,
+                    "position": position,
+                    "dispatchId": dispatch_id,
+                }
+            else:
+                group_abstained = {
+                    "code": reason,
+                    "reason": f"member {resolved.name} ended: {reason}",
+                }
+            return finish(code, reason)
         attempts.append(
             {
                 "route": member,
@@ -985,11 +1198,17 @@ def _dispatch_group(
                 file=sys.stderr,
             )
             continue
+        group_abstained = {
+            "code": str(failure_kind or reason),
+            "reason": f"member {resolved.name} ended: {reason}",
+        }
         return finish(code, reason)
     if attempts:
+        group_abstained = {"code": "exhausted", "reason": "all eligible group members failed"}
         return finish(code, "exhausted")
     if policy_refusals:
         refusal_code, refusal_reason = policy_refusals[-1]
+        group_abstained = {"code": refusal_code, "reason": _redact(refusal_reason)}
         print(
             f"route-shim: policy refused ({refusal_code}): "
             f"no allowed member in group {name!r} ({refusal_reason})",
@@ -997,6 +1216,7 @@ def _dispatch_group(
         )
         _emit_sentinel(EX_CONFIG, leading_newline=False)
         return finish(EX_CONFIG, "policy-refused")
+    group_abstained = {"code": "all-skipped", "reason": "every member is resting or unavailable"}
     print(f"route-shim: group {name}: every member is resting or unavailable", file=sys.stderr)
     _emit_sentinel(rests.REST_EXIT, leading_newline=False)
     return finish(rests.REST_EXIT, "all-skipped")

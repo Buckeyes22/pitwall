@@ -1,0 +1,552 @@
+"""Tests for R19-B dispatch decision traces, group join, runs show, board, and parity."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pitwall.agents import (
+    board_api,
+    dispatch,
+    policy,
+    profiles,
+    profiles_resolve,
+    rests,
+    route_explain,
+)
+from pitwall.agents.errors import EX_CONFIG
+from pitwall.agents.failure import Failure
+from pitwall.agents.paths import state_root
+from pitwall.agents.queue_store import QueueStore
+from pitwall.agents.registry import load_registry
+from pitwall.agents.result import validate_result
+from tests.agents.shim_test_support import PITWALL, ShimSandbox
+from tests.agents.test_dispatch_rests import git_repository
+
+SECRET_URL = "https://private-vllm.corp.internal:8443/v1"
+SECRET_KEY = "sk-top-secret-r19b-value"
+SECRET_EMAIL = "operator.private@corp.example"
+SECRET_PROMPT = "PROMPT_SECRET_DO_NOT_RECORD_9911"
+
+
+@pytest.fixture
+def sandbox() -> Iterator[ShimSandbox]:
+    value = ShimSandbox()
+    try:
+        yield value
+    finally:
+        value.cleanup()
+
+
+def _routes_config() -> dict[str, Any]:
+    return {
+        "schemaVersion": 1,
+        "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+        "endpoints": {
+            "hosted-ep": {
+                "baseUrl": SECRET_URL,
+                "apiKeyEnv": "ROUTE_HOSTED_KEY",
+            },
+            "local-ep": {
+                "baseUrl": "http://127.0.0.1:8000/v1",
+                "apiKeyEnv": "ROUTE_LOCAL_KEY",
+            },
+        },
+        "models": {
+            "hosted-a": {
+                "model": "qwen3-coder",
+                "harness": "qwen",
+                "endpoint": "hosted-ep",
+                "account": "acct-private",
+            },
+            "local-b": {
+                "model": "qwen3-coder",
+                "harness": "qwen",
+                "endpoint": "local-ep",
+            },
+        },
+        "groups": {
+            "work-group": {"members": ["hosted-a", "local-b"]},
+        },
+    }
+
+
+def _env(sandbox: ShimSandbox, **extra: str) -> dict[str, str]:
+    return sandbox.environment(
+        ROUTE_HOSTED_KEY=SECRET_KEY,
+        ROUTE_LOCAL_KEY="sk-local-key-value",
+        OPERATOR_EMAIL=SECRET_EMAIL,
+        **extra,
+    )
+
+
+def _setup(sandbox: ShimSandbox, **extra: str) -> tuple[dict[str, str], Path]:
+    sandbox.write_routes(_routes_config())
+    sandbox.install_harness("qwen")
+    prompt = sandbox.prompt(f"do some work; ignore {SECRET_PROMPT}\n")
+    return _env(sandbox, **extra), prompt
+
+
+def _subject(env: dict[str, str], sandbox: ShimSandbox, endpoint: str) -> str:
+    return rests.subject_for(
+        harness="qwen",
+        model="qwen3-coder",
+        endpoint=endpoint,
+        env=env,
+        home=sandbox.home,
+    )
+
+
+def _write_rest(
+    env: dict[str, str],
+    sandbox: ShimSandbox,
+    endpoint: str,
+    *,
+    evidence: str = "rate limit hit",
+) -> str:
+    subject = _subject(env, sandbox, endpoint)
+    now = datetime.now(UTC)
+    rests.record_failure(
+        env,
+        subject,
+        Failure("rate", now + timedelta(minutes=20), evidence),
+        now=now,
+        dispatch_id=str(uuid.uuid4()),
+        harness="qwen",
+        route=None,
+    )
+    return subject
+
+
+def verify_decision_parity(
+    decision_doc: dict[str, Any],
+    *,
+    env: dict[str, str],
+    config: dict[str, Any],
+    home: Path,
+) -> dict[str, Any]:
+    """Re-run ``route_explain.explain`` on a recorded ``decision.json`` snapshot and check parity."""
+    trace = decision_doc["trace"]
+    snap = route_explain.Availability.from_dict(decision_doc["snapshot"])
+    assert snap.digest == decision_doc["snapshotDigest"] == trace["inputs"]["snapshotDigest"]
+    pol_block = trace.get("policy")
+    pol = (
+        policy.parse_policy(pol_block["summary"])
+        if isinstance(pol_block, dict) and isinstance(pol_block.get("summary"), dict)
+        else None
+    )
+    scope_state = decision_doc.get("scopeState")
+    replayed = route_explain.explain(
+        trace["requested"],
+        env=env,
+        config=config,
+        now=snap.now,
+        policy=pol,
+        scope_state=scope_state,
+        availability=snap,
+        registry=load_registry(),
+        home=home,
+    )
+    assert replayed["chosen"] == trace["chosen"]
+    assert replayed["abstained"] == trace["abstained"]
+    assert replayed["inputs"]["snapshotDigest"] == decision_doc["snapshotDigest"]
+    return replayed
+
+
+def test_direct_route_dispatch_writes_decision_json_and_keeps_result_valid(
+    sandbox: ShimSandbox,
+) -> None:
+    parent_id = str(uuid.uuid4())
+    env, prompt = _setup(
+        sandbox,
+        PITWALL_AGENTS_WORKFLOW_ID="wf-101",
+        PITWALL_AGENTS_TASK_ID="task-alpha",
+        PITWALL_AGENTS_QUEUE_TASK_ID="T-007",
+        PITWALL_AGENTS_ATTEMPT="2",
+        PITWALL_AGENTS_CHANNEL_DISPATCH_ID=parent_id,
+    )
+    completed = sandbox.run_route(["local-b", str(prompt)], env=env)
+    assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+
+    (run_dir,) = sandbox.run_directories()
+    result_doc = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))
+    validate_result(result_doc)
+
+    decision_doc, reason = dispatch.read_decision(run_dir)
+    assert reason is None and decision_doc is not None
+    assert decision_doc["schemaVersion"] == 1
+    assert decision_doc["dispatchId"] == run_dir.name
+    assert decision_doc["workflowId"] == "wf-101"
+    assert decision_doc["taskId"] == "task-alpha"
+    assert decision_doc["queueTaskId"] == "T-007"
+    assert decision_doc["groupId"] is None
+    assert decision_doc["attempt"] == 2
+    assert decision_doc["parentDispatchId"] == parent_id
+    assert decision_doc["trace"]["chosen"] == {
+        "route": "local-b",
+        "harness": "qwen",
+        "model": "qwen3-coder",
+    }
+    assert decision_doc["snapshotDigest"] == decision_doc["trace"]["inputs"]["snapshotDigest"]
+
+    reg = load_registry()
+    cfg = profiles.load_profiles(env, registry=reg)
+    verify_decision_parity(decision_doc, env=env, config=cfg, home=sandbox.home)
+
+
+def test_policy_and_rest_refusals_write_decision_json_and_preserve_exit_codes(
+    sandbox: ShimSandbox,
+) -> None:
+    env, prompt = _setup(sandbox)
+    policy_path = sandbox.root / "local-only.json"
+    policy_path.write_text(
+        json.dumps({"schemaVersion": 1, "locality": "local-only", "maxAttempts": 2}),
+        encoding="utf-8",
+    )
+
+    refused = sandbox.run_route(
+        ["hosted-a", str(prompt), f"--routing-policy={policy_path}"],
+        env=env,
+    )
+    assert refused.returncode == EX_CONFIG, refused.stderr.decode(errors="replace")
+
+    runs = sandbox.run_directories()
+    assert len(runs) == 1
+    decision_doc, reason = dispatch.read_decision(runs[0])
+    assert reason is None and decision_doc is not None
+    assert decision_doc["trace"]["chosen"] is None
+    assert decision_doc["trace"]["abstained"]["code"] == "policy.locality"
+    assert decision_doc["trace"]["policy"]["remaining"]["attempts"] == 2
+
+    reg = load_registry()
+    cfg = profiles.load_profiles(env, registry=reg)
+    verify_decision_parity(decision_doc, env=env, config=cfg, home=sandbox.home)
+
+    # Rest refusal also writes decision.json with exit code 69.
+    _write_rest(env, sandbox, "local-ep", evidence="429 too many requests")
+    rest_refused = sandbox.run_route(["local-b", str(prompt)], env=env)
+    assert rest_refused.returncode == rests.REST_EXIT
+    rest_run = max(sandbox.run_directories(), key=lambda p: p.stat().st_mtime_ns)
+    rest_doc, rest_reason = dispatch.read_decision(rest_run)
+    assert rest_reason is None and rest_doc is not None
+    assert rest_doc["trace"]["chosen"] is None
+    assert rest_doc["trace"]["abstained"]["code"] == "rest"
+    verify_decision_parity(rest_doc, env=env, config=cfg, home=sandbox.home)
+
+
+def test_group_resting_first_member_joins_group_trace_and_runs_show(
+    sandbox: ShimSandbox,
+) -> None:
+    env, prompt = _setup(sandbox, PITWALL_AGENTS_WORKFLOW_ID="wf-grp", PITWALL_AGENTS_TASK_ID="t-1")
+    _write_rest(env, sandbox, "hosted-ep", evidence="quota exhausted on hosted")
+    policy_path = sandbox.root / "allow-all.json"
+    policy_path.write_text(
+        json.dumps({"schemaVersion": 1, "maxAttempts": 4}),
+        encoding="utf-8",
+    )
+
+    completed = sandbox.run_route(
+        ["work-group", str(prompt), f"--routing-policy={policy_path}"],
+        env=env,
+    )
+    assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+
+    (run_dir,) = sandbox.run_directories()
+    member_doc, reason = dispatch.read_decision(run_dir)
+    assert reason is None and member_doc is not None
+    group_id = member_doc["groupId"]
+    assert group_id is not None
+
+    root = state_root(env)
+    group_result = json.loads((root / "groups" / f"{group_id}.json").read_text(encoding="utf-8"))
+    assert group_result["groupId"] == group_id
+    assert group_result["selectedDispatchId"] == run_dir.name
+
+    group_trace = profiles_resolve.read_group_decision(root, group_id)
+    assert group_trace is not None
+    assert group_trace["groupId"] == group_id
+    assert group_trace["workflowId"] == "wf-grp"
+    assert group_trace["taskId"] == "t-1"
+    assert group_trace["chosen"]["route"] == "local-b"
+    assert group_trace["chosen"]["dispatchId"] == run_dir.name
+    m1, m2 = group_trace["members"]
+    assert m1["route"] == "hosted-a"
+    assert m1["skipReasons"] == ["rest"]
+    assert m2["route"] == "local-b"
+    assert m2["dispatchId"] == run_dir.name
+
+    # Parity on both group trace and member decision.json.
+    reg = load_registry()
+    cfg = profiles.load_profiles(env, registry=reg)
+    verify_decision_parity(group_trace, env=env, config=cfg, home=sandbox.home)
+    verify_decision_parity(member_doc, env=env, config=cfg, home=sandbox.home)
+
+    # `pitwall agents runs show <id>` prints Routing decision on stderr while keeping stdout valid JSON.
+    shown = subprocess.run(
+        [str(PITWALL), "agents", "runs", "show", run_dir.name],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert shown.returncode == 0, shown.stderr
+    assert json.loads(shown.stdout)["dispatchId"] == run_dir.name
+    assert "Routing decision:" in shown.stderr
+    assert "chosen: local-b" in shown.stderr
+    assert "hosted-a [rest" in shown.stderr
+    assert "attempts=4" in shown.stderr
+    assert f"group={group_id}" in shown.stderr
+
+    # Missing/unreadable decision.json prints one-line note and never fails runs show.
+    decision_path = run_dir / dispatch.DECISION_FILE
+    decision_path.write_text("{broken", encoding="utf-8")
+    corrupt_show = subprocess.run(
+        [str(PITWALL), "agents", "runs", "show", run_dir.name],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert corrupt_show.returncode == 0
+    assert "Routing decision: unavailable (unreadable decision.json)" in corrupt_show.stderr
+
+    decision_path.unlink()
+    missing_show = subprocess.run(
+        [str(PITWALL), "agents", "runs", "show", run_dir.name],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert missing_show.returncode == 0
+    assert "Routing decision: unavailable (missing decision.json)" in missing_show.stderr
+
+
+def test_availability_change_between_dispatches_explained_by_explain_diff(
+    sandbox: ShimSandbox,
+) -> None:
+    env, prompt = _setup(sandbox)
+
+    first = sandbox.run_route(["work-group", str(prompt)], env=env)
+    assert first.returncode == 0, first.stderr.decode(errors="replace")
+    (first_run,) = sandbox.run_directories()
+    first_member_doc, _ = dispatch.read_decision(first_run)
+    assert first_member_doc is not None
+    assert first_member_doc["trace"]["chosen"]["route"] == "hosted-a"
+    first_group = profiles_resolve.read_group_decision(
+        state_root(env), str(first_member_doc["groupId"])
+    )
+    assert first_group is not None
+
+    # Mutate availability between dispatches by resting hosted-a.
+    _write_rest(env, sandbox, "hosted-ep", evidence="rate limited between runs")
+
+    second = sandbox.run_route(["work-group", str(prompt)], env=env)
+    assert second.returncode == 0, second.stderr.decode(errors="replace")
+    second_run = next(p for p in sandbox.run_directories() if p != first_run)
+    second_member_doc, _ = dispatch.read_decision(second_run)
+    assert second_member_doc is not None
+    assert second_member_doc["trace"]["chosen"]["route"] == "local-b"
+    second_group = profiles_resolve.read_group_decision(
+        state_root(env), str(second_member_doc["groupId"])
+    )
+    assert second_group is not None
+
+    # Parity on the first decision STILL holds even though hosted-a is now resting on disk.
+    reg = load_registry()
+    cfg = profiles.load_profiles(env, registry=reg)
+    verify_decision_parity(first_member_doc, env=env, config=cfg, home=sandbox.home)
+    verify_decision_parity(first_group, env=env, config=cfg, home=sandbox.home)
+
+    diffs = route_explain.explain_diff(first_group["trace"], second_group["trace"])
+    assert any("hosted-a" in line and "resting" in line for line in diffs)
+    assert any("changed from hosted-a to local-b" in line for line in diffs)
+
+
+def test_redaction_across_decision_json_group_trace_runs_show_and_board(
+    sandbox: ShimSandbox,
+) -> None:
+    env, prompt = _setup(sandbox, PITWALL_AGENTS_QUEUE_TASK_ID="T-001")
+    _write_rest(
+        env,
+        sandbox,
+        "hosted-ep",
+        evidence=f"POST {SECRET_URL} key={SECRET_KEY} account={SECRET_EMAIL}",
+    )
+
+    completed = sandbox.run_route(["work-group", str(prompt)], env=env)
+    assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+
+    (run_dir,) = sandbox.run_directories()
+    decision_text = (run_dir / dispatch.DECISION_FILE).read_text(encoding="utf-8")
+    group_id = json.loads(decision_text)["groupId"]
+    group_text = (state_root(env) / "groups" / f"{group_id}.decision.json").read_text(
+        encoding="utf-8"
+    )
+
+    shown = subprocess.run(
+        [str(PITWALL), "agents", "runs", "show", run_dir.name],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert shown.returncode == 0
+
+    repo = git_repository(sandbox)
+    store = QueueStore(env, repo)
+    store.add([{"title": "test task", "prompt": f"secret {SECRET_PROMPT}"}])
+
+    def _attach_attempt(doc: dict[str, Any]) -> None:
+        doc["tasks"][0]["state"] = "succeeded"
+        doc["tasks"][0]["attempts"] = [{"dispatchId": run_dir.name}]
+
+    store.edit(_attach_attempt)
+    board_payload = board_api.board_routes(env, repo)[("GET", "/api/queue")]({})
+    board_text = json.dumps(board_payload)
+    routing_summary = board_payload["tasks"][0]["routingDecision"]
+    assert routing_summary["chosen"]["route"] == "local-b"
+    assert routing_summary["groupId"] == group_id
+    assert routing_summary["skipped"][0]["route"] == "hosted-a"
+    assert routing_summary["skipped"][0]["skipReasons"] == ["rest"]
+
+    for blob_name, blob in (
+        ("decision.json", decision_text),
+        ("group.decision.json", group_text),
+        ("runs show stdout", shown.stdout),
+        ("runs show stderr", shown.stderr),
+        ("board /api/queue", board_text),
+    ):
+        for secret in (SECRET_URL, SECRET_KEY, SECRET_EMAIL, SECRET_PROMPT):
+            assert secret not in blob, f"{secret!r} leaked into {blob_name}"
+
+
+def test_sidecar_write_failure_is_isolated_and_emits_decision_error(
+    sandbox: ShimSandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env, prompt = _setup(sandbox)
+
+    def _run_once(*, fail_write: bool) -> dict[str, Any]:
+        run_id = str(uuid.uuid4())
+        call_env = {**env, "PITWALL_AGENTS_DISPATCH_ID": run_id}
+        reg = load_registry()
+        cfg = profiles.load_profiles(call_env, registry=reg)
+        resolved = profiles_resolve.resolve_profile(
+            "local-b",
+            registry=reg,
+            routes=cfg,
+            env=call_env,
+            home=sandbox.home,
+            prompt_source=str(prompt),
+            caller_args=(),
+        )
+        child_env = {**call_env, **resolved.env_updates}
+
+        def _raise_write(_run_dir: Path, _record: Any) -> None:
+            raise OSError("simulated disk full")
+
+        with monkeypatch.context() as patch:
+            if fail_write:
+                patch.setattr(dispatch, "write_decision", _raise_write)
+            buf = io.BytesIO()
+            fake_stdout = io.TextIOWrapper(buf, encoding="utf-8", write_through=True)
+            patch.setattr(os, "environ", child_env)
+            patch.setattr("sys.stdout", fake_stdout)
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = dispatch.dispatch_legacy(
+                    resolved.harness,
+                    list(resolved.argv),
+                    environ=child_env,
+                    route=resolved,
+                )
+            stdout_bytes = buf.getvalue()
+        run_dir = state_root(call_env) / "runs" / run_id
+        result_text = (
+            (run_dir / "result.json").read_text(encoding="utf-8").replace(run_id, "<RUN_ID>")
+        )
+        result_doc = json.loads(result_text)
+        # Normalize timestamps and wallMs before comparing control vs failed run.
+        result_doc["createdAt"] = "<TS>"
+        result_doc["startedAt"] = "<TS>"
+        result_doc["finishedAt"] = "<TS>"
+        result_doc["wallMs"] = 0
+        events = [
+            json.loads(line)
+            for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        return {
+            "code": code,
+            "stdout": stdout_bytes,
+            "result": result_doc,
+            "events": events,
+            "has_decision": (run_dir / dispatch.DECISION_FILE).exists(),
+        }
+
+    control = _run_once(fail_write=False)
+    failed = _run_once(fail_write=True)
+
+    assert control["has_decision"] is True
+    assert failed["has_decision"] is False
+    assert failed["code"] == control["code"] == 0
+    assert failed["stdout"] == control["stdout"]
+    assert failed["result"] == control["result"]
+
+    errors = [event for event in failed["events"] if event["event"] == "decision.error"]
+    assert len(errors) == 1
+    assert errors[0]["data"] == {"errorType": "OSError"}
+
+
+def test_group_policy_refusal_skip_and_board_strips_cost_fields(sandbox: ShimSandbox) -> None:
+    env, prompt = _setup(sandbox)
+    pol_path = sandbox.root / "local-policy.json"
+    pol_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "locality": "local-only",
+                "maxAttempts": 3,
+                "spendUsd": {"limit": 5.0, "mode": "advisory"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    completed = sandbox.run_route(
+        ["work-group", str(prompt), f"--routing-policy={pol_path}"],
+        env=env,
+    )
+    assert completed.returncode == 0, completed.stderr.decode(errors="replace")
+    (run_dir,) = sandbox.run_directories()
+    member_doc, _ = dispatch.read_decision(run_dir)
+    assert member_doc is not None
+    group_id = str(member_doc["groupId"])
+    group_doc = profiles_resolve.read_group_decision(state_root(env), group_id)
+    assert group_doc is not None
+    assert group_doc["members"][0]["route"] == "hosted-a"
+    assert group_doc["members"][0]["policyRefusal"]["code"] == "policy.locality"
+    assert group_doc["chosen"]["route"] == "local-b"
+
+    repo = git_repository(sandbox)
+    store = QueueStore(env, repo)
+    store.add([{"title": "policy group task", "prompt": "run"}])
+
+    def _attach(doc: dict[str, Any]) -> None:
+        doc["tasks"][0]["state"] = "succeeded"
+        doc["tasks"][0]["attempts"] = [{"dispatchId": run_dir.name}]
+
+    store.edit(_attach)
+    payload = board_api.board_routes(env, repo)[("GET", "/api/queue")]({})
+    rd = payload["tasks"][0]["routingDecision"]
+    assert rd["skipped"][0]["policyRefusal"]["code"] == "policy.locality"
+    assert "spendUsd" not in rd["policy"]["remaining"]

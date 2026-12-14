@@ -112,6 +112,20 @@
     card.appendChild(el("span", "meta", "Route: " + route + " · Round: " + round));
     card.appendChild(el("span", "state-text", "State: " + (textOf(task.state) || "unknown")));
     if (task.decision) { card.appendChild(el("span", "meta", "Decision: " + textOf(task.decision))); }
+    if (task.routingDecision && typeof task.routingDecision === "object") {
+      var rd = task.routingDecision;
+      var routeLabel = rd.chosen
+        ? textOf(rd.chosen.route || rd.chosen.harness)
+        : (rd.abstained ? "abstained (" + textOf(rd.abstained.code) + ")" : "none");
+      var parts = ["Routing: " + routeLabel];
+      if (Array.isArray(rd.skipped) && rd.skipped.length) {
+        parts.push("skipped " + rd.skipped.map(function (item) {
+          return textOf(item.route) + " (" + list(item.skipReasons).join(",") + ")";
+        }).join(", "));
+      }
+      if (rd.groupId) { parts.push("group " + textOf(rd.groupId).slice(0, 8)); }
+      card.appendChild(el("span", "meta", parts.join(" · ")));
+    }
     var deps = list(task.dependsOn).map(textOf).filter(function (dep) { return dep !== ""; });
     card.appendChild(el("span", "deps", "Depends on: " + (deps.length ? deps.join(", ") : "nothing")));
     if (task.reason) { card.appendChild(el("span", "deps", "Reason: " + textOf(task.reason))); }
