@@ -9,9 +9,16 @@ from pathlib import Path
 
 from pitwall.agents.errors import UsageError
 from pitwall.agents.registry import load_registry
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_document
+from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand
+from .base import (
+    HarnessAdapter,
+    ParsedRequest,
+    PreparedCommand,
+    encode_answer_parts,
+    parse_json_document_with_spans,
+    resolve_json_value,
+)
 
 DEFAULT_MODEL = "minimax/MiniMax-M3.1-Flash"
 # mcode's own rule for --model (verified: anything else exits 2).
@@ -65,11 +72,11 @@ class MCodeAdapter(HarnessAdapter):
     endpoint_delivery = "none"
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
-        document = json_document(raw)
+        document, spans = parse_json_document_with_spans(raw)
         if not isinstance(document, dict):
             return ParsedOutput(b"", None)
-        text = document.get("output")
-        answer = (text + "\n").encode() if isinstance(text, str) and text else b""
+        resolved = resolve_json_value(document.get("output"), spans)
+        answer = encode_answer_parts([resolved]) if resolved is not None else b""
         data = document.get("usage")
         if not isinstance(data, dict):
             return ParsedOutput(answer, None)

@@ -12,7 +12,15 @@ from pitwall.agents.errors import ProfileSyncError, UsageError
 from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_lines
 from pitwall.providers.model_studio import catalog as model_studio
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand
+from .base import (
+    HarnessAdapter,
+    JsonByteSpan,
+    ParsedRequest,
+    PreparedCommand,
+    encode_answer_parts,
+    iter_json_lines_with_spans,
+    resolve_json_value,
+)
 
 _RESERVED_FLAGS = ("-p", "--print", "--mode", "--export")
 
@@ -61,9 +69,9 @@ class PiAdapter(HarnessAdapter):
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
         usage: TokenUsage | None = None
-        text = ""
+        last_parts: list[str | JsonByteSpan] = []
         complete = False
-        for event in json_lines(raw):
+        for event, spans in iter_json_lines_with_spans(raw):
             kind = event.get("type")
             if kind == "agent_start":
                 complete = False
@@ -75,13 +83,13 @@ class PiAdapter(HarnessAdapter):
             if kind == "message_end" and message.get("role") == "assistant":
                 content = message.get("content")
                 if isinstance(content, list):
-                    text = "".join(
-                        part["text"]
-                        for part in content
-                        if isinstance(part, dict)
-                        and part.get("type") == "text"
-                        and isinstance(part.get("text"), str)
-                    )
+                    parts: list[str | JsonByteSpan] = []
+                    for part in content:
+                        if isinstance(part, dict) and part.get("type") == "text":
+                            resolved = resolve_json_value(part.get("text"), spans)
+                            if resolved is not None:
+                                parts.append(resolved)
+                    last_parts = parts
             elif kind == "turn_end":
                 # Captured Pi output nests usage in message; some versions emit it on the event.
                 data = event.get("usage", message.get("usage"))
@@ -106,7 +114,7 @@ class PiAdapter(HarnessAdapter):
                 usage = usage + turn if usage is not None else turn
         if usage is not None:
             usage = replace(usage, complete=complete)
-        return ParsedOutput((text + "\n").encode() if text else b"", usage)
+        return ParsedOutput(encode_answer_parts(last_parts, join_newline=False), usage)
 
     def workflow_args(self, model: str, effort: str | None, prompt_path: Path) -> list[str]:
         args = [str(prompt_path), "--model", model]

@@ -986,6 +986,19 @@ def dispatch_legacy(
 _OUTPUT_TAIL_BYTES = 65536
 
 
+def _read_tail(path: Path, limit: int) -> bytes:
+    """Return at most the last *limit* bytes of *path*, or b'' when *path* is missing."""
+    if limit <= 0:
+        return b""
+    try:
+        with path.open("rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - limit), os.SEEK_SET)
+            return handle.read(limit)
+    except FileNotFoundError:
+        return b""
+
+
 def _stdout_is_blank(stdout_bytes: int, stdout_tail: bytes) -> bool:
     """True when the child wrote nothing, or only whitespace, to stdout.
 
@@ -1063,6 +1076,11 @@ class _LegacyDispatch:
     ``None`` when the next step should run.
     """
 
+    # Class-level defaults keep _LegacyDispatch.__new__ test stubs valid.
+    _rendered_raw: bytes | None = None
+    _rendered_answer: bytes | None = None
+    _output_write_error: str | None = None
+
     def __init__(
         self,
         harness_id: str,
@@ -1115,6 +1133,10 @@ class _LegacyDispatch:
         self.changeset: Changeset | None = None
         # Why apply_soft_denial rewrote a zero exit to 77; None when it did not.
         self.soft_denial_reason: str | None = None
+        # JSON-mode raw and parsed answer cached between render_output and check_response.
+        self._rendered_raw: bytes | None = None
+        self._rendered_answer: bytes | None = None
+        self._output_write_error: str | None = None
         # Task policy enforcement state (R18); stays None when no policy applies.
         self.policy_doc: policy.Policy | None = None
         self.policy_scope: policy.PolicyScope | None = None
@@ -2037,6 +2059,9 @@ class _LegacyDispatch:
         self.child_exit = self.process_result.exit_code
         self.usage: TokenUsage | None = None
         self.usage_error: str | None = None
+        self._rendered_raw = None
+        self._rendered_answer = None
+        self._output_write_error = None
         mode = self.adapter.output_mode
         if mode == "usage-file":
             path = self.store.artifact("harness-usage.json")
@@ -2056,7 +2081,22 @@ class _LegacyDispatch:
         answer = parsed.answer
         if parsed.usage is None and not answer:
             answer = raw  # Never hide what the harness printed.
-        self.store.write_bytes("stdout.log", answer)
+        try:
+            self.store.write_bytes("stdout.log", answer)
+        except OSError as exc:
+            self._output_write_error = f"cannot write stdout.log: {exc.strerror or exc}"
+            print(f"{self.harness_id}-shim: {self._output_write_error}", file=sys.stderr)
+            self.process_result = replace(
+                self.process_result,
+                exit_code=self.process_result.exit_code or 74,
+                stdout_bytes=0,
+            )
+            self.usage = parsed.usage
+            if parsed.usage is None:
+                self.usage_error = parsed.diagnostic or "harness output carried no usage"
+            return
+        self._rendered_raw = raw
+        self._rendered_answer = answer
         self.process_result = replace(self.process_result, stdout_bytes=len(answer))
         if parsed.diagnostic:
             with self.store.artifact("stderr.log").open("ab") as handle:
@@ -2080,7 +2120,7 @@ class _LegacyDispatch:
         for artifact_name in ("stderr.log", "stdout.log", "harness-output.jsonl"):
             try:
                 output_tails.append(
-                    self.store.artifact(artifact_name).read_bytes()[-_OUTPUT_TAIL_BYTES:]
+                    _read_tail(self.store.artifact(artifact_name), _OUTPUT_TAIL_BYTES)
                 )
             except OSError:
                 output_tails.append(b"")
@@ -2119,13 +2159,31 @@ class _LegacyDispatch:
             "change" if self.routing.task_mode == "write" else "answer"
         )
         self.answer_digest: str | None = None
+        cached_answer = self._rendered_answer
+        cached_raw = self._rendered_raw
+        # Drop cached large buffers immediately so they are never held through finish().
+        self._rendered_answer = None
+        self._rendered_raw = None
+        if self._output_write_error is not None:
+            del cached_answer, cached_raw
+            self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
+            return
         try:
-            answer = self.store.artifact("stdout.log").read_bytes()
-            raw = (
-                self.store.artifact("harness-output.jsonl").read_bytes()
-                if self.adapter.output_mode == "json"
-                else answer
+            answer = (
+                cached_answer
+                if cached_answer is not None
+                else self.store.artifact("stdout.log").read_bytes()
             )
+            cached_answer = None
+            if self.adapter.output_mode == "json":
+                raw = (
+                    cached_raw
+                    if cached_raw is not None
+                    else self.store.artifact("harness-output.jsonl").read_bytes()
+                )
+            else:
+                raw = answer
+            cached_raw = None
             self.response, self.reported_model, self.identity = inspect_response(
                 self.harness_id,
                 raw,
@@ -2136,11 +2194,13 @@ class _LegacyDispatch:
                 and self.store.artifact("harness-usage.json").is_file()
                 else None,
             )
+            del raw
         except ValueError, OSError:
             answer = b""
             self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
-        if self.response == "valid" and answer.strip():
+        if self.response == "valid" and answer and not answer.isspace():
             self.answer_digest = hashlib.sha256(answer).hexdigest()
+        del answer
         if self.identity == "mismatch":
             print(
                 f"{self.harness_id}-shim: reported model differs from requested target",
