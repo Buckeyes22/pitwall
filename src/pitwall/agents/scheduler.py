@@ -716,12 +716,25 @@ def _record_timing_acceptance(
     env: Mapping[str, str],
     dispatch_id: str,
     *,
-    verification_ms: int,
+    verification_ms: int | None,
     accepted_at: datetime | None,
 ) -> None:
-    """Record verification duration and optional acceptance time without affecting control flow."""
+    """Record acceptance time, and verification duration when verification ran.
+
+    ``verification_ms is None`` means verification was not measured. Only
+    ``acceptedAt`` is written, so a null verification phase stays null.
+    """
     try:
         run_dir = state_root(env) / "runs" / dispatch_id
+        if verification_ms is None:
+            if accepted_at is None:
+                return
+            record, _reason = timing.read_timing(run_dir)
+            if record is None:
+                return
+            record["acceptedAt"] = timing._format_utc(accepted_at)
+            timing.write_timing(run_dir, record)
+            return
         timing.record_acceptance(
             run_dir,
             verification_ms=max(0, int(verification_ms)),
@@ -2150,11 +2163,11 @@ def _finish_executor_success(
             max(0, (time.monotonic_ns() - verify_start_ns) // 1_000_000) if verify_commands else 0
         )
         if not production or status not in TERMINAL_SUCCESS:
-            if verify_commands:
+            if verify_commands or status in TERMINAL_SUCCESS:
                 _record_timing_acceptance(
                     env,
                     outcome.dispatch_id,
-                    verification_ms=verify_ms,
+                    verification_ms=verify_ms if verify_commands else None,
                     accepted_at=datetime.now(UTC) if status in TERMINAL_SUCCESS else None,
                 )
             return status, path
@@ -2176,13 +2189,12 @@ def _finish_executor_success(
             state["tasks"][task_id]["acceptance"] = after
 
         controller.mutate(accept)
-        if verify_commands:
-            _record_timing_acceptance(
-                env,
-                outcome.dispatch_id,
-                verification_ms=verify_ms,
-                accepted_at=datetime.now(UTC),
-            )
+        _record_timing_acceptance(
+            env,
+            outcome.dispatch_id,
+            verification_ms=verify_ms if verify_commands else None,
+            accepted_at=datetime.now(UTC),
+        )
         return status, path
     except WorkflowRunError, ValueError, KeyError, TypeError, OSError, WorkspaceError:
         return "verification_failed", None

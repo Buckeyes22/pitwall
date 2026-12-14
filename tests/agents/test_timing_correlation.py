@@ -193,6 +193,155 @@ def test_scheduler_sets_queued_at_and_records_verification_pass_and_fail(tmp_pat
     assert "verification" not in bad_rec["unmeasured"]
 
 
+def test_accepted_read_task_without_verify_records_accepted_at(tmp_path: Path) -> None:
+    """An accepted read task with no verify commands still records acceptedAt."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    env = _make_env(tmp_path)
+    registry = make_registry()
+    dispatches: dict[str, str] = {}
+
+    class CapturingRunner:
+        def __call__(
+            self,
+            task_id: str,
+            task: Mapping[str, Any],
+            prompt: bytes,
+            attempt: int,
+            dispatch_id: str,
+            workflow_id: str,
+            workflow_dir: Path,
+            run_env: Mapping[str, str],
+            repo_root: Path,
+        ) -> AttemptOutcome:
+            dispatches[task_id] = dispatch_id
+            _write_dispatch_timing(
+                run_env,
+                dispatch_id,
+                workflow_id=workflow_id,
+                task_id=task_id,
+                attempt=attempt,
+            )
+            return AttemptOutcome(dispatch_id=dispatch_id, status="succeeded", exit_code=0)
+
+        def resume(
+            self,
+            task_id: str,
+            task: Mapping[str, Any],
+            attempt: int,
+            dispatch_id: str,
+            workflow_id: str,
+            workflow_dir: Path,
+            run_env: Mapping[str, str],
+            repo_root: Path,
+        ) -> AttemptOutcome:
+            return AttemptOutcome(dispatch_id=dispatch_id, status="succeeded", exit_code=0)
+
+    workflow_path = tmp_path / "workflow.json"
+    workflow_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "name": "accept-without-verify",
+                "tasks": {
+                    "plain": {
+                        "route": {"provider": "opencode", "model": "test/model-1"},
+                        "mode": "read",
+                        "prompt": {"text": "answer"},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = run_workflow(
+        workflow_path,
+        host="copilot",
+        repo_root=repo,
+        env=env,
+        registry=registry,
+        runner=CapturingRunner(),
+    )
+    assert state["tasks"]["plain"]["state"] == "succeeded"
+    record, reason = timing.read_timing(state_root(env) / "runs" / dispatches["plain"])
+    assert reason is None
+    assert record is not None
+    assert record["acceptedAt"] is not None
+    assert str(record["acceptedAt"]).endswith("Z")
+    assert record["phasesMs"]["verification"] is None
+    assert "verification" in record["unmeasured"]
+    aggregate = timing.aggregate([record], states={dispatches["plain"]: "succeeded"})
+    assert aggregate["timeToAcceptanceMs"] is not None
+
+
+def test_queue_read_task_without_gates_records_accepted_at(tmp_path: Path) -> None:
+    """An accepted queue read task with no gates or merge still records acceptedAt."""
+    repo = tmp_path / "repo"
+    _init_git_repo(repo)
+    env = _make_env(tmp_path)
+    store = QueueStore(env, repo)
+    [task_id] = store.add(
+        [
+            {
+                "title": "read answer",
+                "brief": "answer the question",
+                "route": {"provider": "opencode", "model": "test/model-1"},
+                "mode": "read",
+            }
+        ]
+    )
+    dispatches: dict[str, str] = {}
+
+    class CapturingRunner:
+        def __call__(
+            self,
+            tid: str,
+            task: Mapping[str, Any],
+            prompt: bytes,
+            attempt: int,
+            dispatch_id: str,
+            workflow_id: str,
+            workflow_dir: Path,
+            run_env: Mapping[str, str],
+            repo_root: Path,
+        ) -> AttemptOutcome:
+            dispatches[tid] = dispatch_id
+            _write_dispatch_timing(
+                run_env,
+                dispatch_id,
+                workflow_id=workflow_id,
+                task_id=tid,
+                queue_task_id=run_env.get("PITWALL_AGENTS_QUEUE_TASK_ID"),
+                attempt=attempt,
+            )
+            return AttemptOutcome(dispatch_id=dispatch_id, status="succeeded", exit_code=0)
+
+        def resume(
+            self,
+            tid: str,
+            task: Mapping[str, Any],
+            attempt: int,
+            dispatch_id: str,
+            workflow_id: str,
+            workflow_dir: Path,
+            run_env: Mapping[str, str],
+            repo_root: Path,
+        ) -> AttemptOutcome:
+            return AttemptOutcome(dispatch_id=dispatch_id, status="succeeded", exit_code=0)
+
+    snap = run_queue(env, repo, runner=CapturingRunner())
+    assert snap["tasks"][task_id]["state"] == "succeeded"
+    record, reason = timing.read_timing(state_root(env) / "runs" / dispatches[task_id])
+    assert reason is None
+    assert record is not None
+    assert record["acceptedAt"] is not None
+    assert str(record["acceptedAt"]).endswith("Z")
+    assert record["phasesMs"]["verification"] is None
+    assert "verification" in record["unmeasured"]
+    aggregate = timing.aggregate([record], states={dispatches[task_id]: "succeeded"})
+    assert aggregate["timeToAcceptanceMs"] is not None
+
+
 def test_production_runner_child_env_stamps_queued_at_and_keeps_queue_task_id(
     tmp_path: Path,
 ) -> None:

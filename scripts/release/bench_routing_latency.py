@@ -1,4 +1,10 @@
-"""Paired baseline/candidate latency benchmark for Agent Routing."""
+"""Paired baseline/candidate latency benchmark for Agent Routing.
+
+On a controlled run, a candidate is a regression on a path and condition when it
+has more timeouts or noncompletions than the baseline, when it completed no
+samples, or when its median rises by more than 10% or its p95 by more than 15%.
+An uncontrolled run is diagnostic-only. ``main`` exits 1 when any controlled
+gate is a regression and 0 otherwise."""
 
 from __future__ import annotations
 
@@ -143,10 +149,33 @@ def summarize(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def gate(median_ratio: float | None, p95_ratio: float | None, *, controlled: bool = True) -> str:
-    """Evaluate regression gate: diagnostic-only when uncontrolled, else >1.10 median or >1.15 p95."""
+def gate(
+    median_ratio: float | None,
+    p95_ratio: float | None,
+    *,
+    controlled: bool = True,
+    baseline_timeouts: int = 0,
+    candidate_timeouts: int = 0,
+    baseline_noncompletion: int = 0,
+    candidate_noncompletion: int = 0,
+    candidate_completed: int | None = None,
+) -> str:
+    """Evaluate the regression gate for one path and condition.
+
+    Uncontrolled runs are diagnostic-only. On a controlled run, more candidate
+    timeouts or noncompletions than the baseline, or no completed candidate
+    samples, is a regression. Otherwise a median ratio above 1.10 or a p95
+    ratio above 1.15 is a regression. Missing ratios without those completion
+    signals stay diagnostic-only.
+    """
     if not controlled:
         return "diagnostic-only"
+    if (
+        candidate_timeouts > baseline_timeouts
+        or candidate_noncompletion > baseline_noncompletion
+        or candidate_completed == 0
+    ):
+        return "regression"
     if median_ratio is None or p95_ratio is None:
         return "diagnostic-only"
     if median_ratio > 1.10 or p95_ratio > 1.15:
@@ -201,7 +230,16 @@ def summarize_condition(
         and pair["candidate"].get("status") == "completed"
     ]
     paired_diff_median = median(paired_diffs)
-    verdict = gate(median_ratio, p95_ratio, controlled=controlled)
+    verdict = gate(
+        median_ratio,
+        p95_ratio,
+        controlled=controlled,
+        baseline_timeouts=int(base_summary["timeouts"]),
+        candidate_timeouts=int(cand_summary["timeouts"]),
+        baseline_noncompletion=int(base_summary["noncompletion"]),
+        candidate_noncompletion=int(cand_summary["noncompletion"]),
+        candidate_completed=int(cand_summary["completed"]),
+    )
 
     timings = [
         pair["candidate"]["timing"]
@@ -259,6 +297,9 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- **Load average (1m/5m/15m):** before={env['loadAvgBefore']}, after={env['loadAvgAfter']}",
         f"- **Controlled:** {env['controlled']}"
         + (f" ({env['controlReason']})" if env.get("controlReason") else ""),
+        "- **Gate:** On a controlled run, more candidate timeouts or noncompletions "
+        "than the baseline, no completed candidate samples, a median ratio above 1.10, "
+        "or a p95 ratio above 1.15 is a regression. An uncontrolled run is diagnostic-only.",
         f"- **Toolchain:** Python {env['pythonVersion']}, {env['uvVersion']}",
         f"- **Baseline:** `{Path(base['wheel']).name}` (version `{base['version']}`, "
         f"rev `{base['buildRevision']}`, sha256 `{base['sha256'][:12]}...`)",
@@ -1538,13 +1579,33 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _controlled_regression(report: Mapping[str, Any]) -> bool:
+    """True when a controlled report has any applicable condition gated as regression."""
+    env = report.get("environment")
+    if not isinstance(env, Mapping) or not env.get("controlled"):
+        return False
+    paths = report.get("paths")
+    if not isinstance(paths, list):
+        return False
+    for entry in paths:
+        if not isinstance(entry, Mapping) or not entry.get("applicable", True):
+            continue
+        conditions = entry.get("conditions")
+        if not isinstance(conditions, Mapping):
+            continue
+        for condition in conditions.values():
+            if isinstance(condition, Mapping) and condition.get("gate") == "regression":
+                return True
+    return False
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
         paths = _parse_csv(args.paths, VALID_PATHS, "--paths")
         conditions = _parse_csv(args.conditions, VALID_CONDITIONS, "--conditions")
-        run_benchmark(
+        report = run_benchmark(
             baseline_wheel=args.baseline,
             candidate_wheel=args.candidate,
             out_dir=args.out,
@@ -1556,6 +1617,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SetupError as exc:
         print(f"bench_routing_latency: setup error: {exc}", file=sys.stderr)
         return 2
+    if _controlled_regression(report):
+        print("bench_routing_latency: regression", file=sys.stderr)
+        return 1
     return 0
 
 

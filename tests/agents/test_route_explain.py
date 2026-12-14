@@ -350,11 +350,29 @@ def test_self_heal_and_model_studio_preflight_skip_reasons(
         {"schemaVersion": 1, "spendUsd": {"limit": 1.0, "mode": "advisory"}}
     )
     trace = route_explain.explain("fallback", env=env, config=config, now=NOW, policy=pol_spend)
-    assert trace["chosen"] is None
+    # Group dispatch does not skip a resolved member that needs self-heal.
+    assert trace["chosen"] == {
+        "route": "pitwall-stopped",
+        "harness": "qwen",
+        "model": "qwen3-coder",
+    }
     c0, c1 = trace["candidates"]
-    assert "self-heal-needed" in c0["skipReasons"]
-    assert "policy.self_heal_spend" in c0["skipReasons"]
+    assert c0["eligible"] is True
+    assert "self-heal-needed" not in c0["skipReasons"]
+    assert "policy.self_heal_spend" not in c0["skipReasons"]
+    assert c0["notes"] == ["may need self-heal"]
     assert "model-studio-preflight" in c1["skipReasons"]
+    rendered = route_explain.render_explain_text(trace)
+    assert "note: pitwall-stopped: may need self-heal" in rendered
+
+    # A single named route still self-heals, and spend policy refuses that.
+    single = route_explain.explain(
+        "pitwall-stopped", env=env, config=config, now=NOW, policy=pol_spend
+    )
+    assert single["chosen"] is None
+    assert single["abstained"]["code"] == "policy.self_heal_spend"
+    assert "self-heal-needed" in single["candidates"][0]["skipReasons"]
+    assert "policy.self_heal_spend" in single["candidates"][0]["skipReasons"]
 
 
 def test_frozen_snapshot_parity_with_dispatch_group(
@@ -645,6 +663,121 @@ def test_redaction_of_urls_secrets_and_accounts(
     for haystack in (json_dump, text_dump, snap_dump, cli_text, cli_json):
         for forbidden in (secret_url, secret_host, secret_key, secret_email, secret_acct):
             assert forbidden not in haystack, f"leaked {forbidden!r}"
+
+
+def test_redacts_credential_patterns_without_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bearer and sk- tokens in rest evidence are redacted even when unset in the environment."""
+    _forbid_exec_and_network(monkeypatch)
+    bearer = "Bearer eyJsecretToken999"
+    sk_key = "sk-live-secret-123456"
+    env = _base_env(tmp_path)
+    assert "UNSET_API_KEY" not in env
+    config = {
+        "schemaVersion": 1,
+        "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+        "endpoints": {
+            "local-ep": {
+                "baseUrl": "http://127.0.0.1:8000/v1",
+                "apiKeyEnv": "UNSET_API_KEY",
+            },
+        },
+        "models": {
+            "local-b": {
+                "model": "qwen3-coder",
+                "harness": "qwen",
+                "endpoint": "local-ep",
+            },
+        },
+    }
+    _write_rest(
+        env,
+        "endpoint-local-ep",
+        evidence=f"auth failed {bearer} key {sk_key}",
+        route="local-b",
+    )
+    snap = route_explain.availability_snapshot(env, config, now=NOW)
+    snap_path = tmp_path / "snap.json"
+    route_explain.dump_snapshot(snap, snap_path)
+    trace = route_explain.explain("local-b", env=env, config=config, now=NOW, availability=snap)
+    haystacks = (
+        json.dumps(trace),
+        route_explain.render_explain_text(trace),
+        snap_path.read_text(encoding="utf-8"),
+    )
+    for haystack in haystacks:
+        assert bearer not in haystack
+        assert sk_key not in haystack
+        assert "eyJsecretToken999" not in haystack
+
+
+def test_account_label_redaction_matches_whole_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Account label ``local`` redacts a whole token and leaves ``local-b`` and ``local-only``."""
+    _forbid_exec_and_network(monkeypatch)
+    env = _base_env(tmp_path)
+    config = {
+        "schemaVersion": 1,
+        "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+        "endpoints": {
+            "hosted-ep": {
+                "baseUrl": "https://private-vllm.corp.internal:8443/v1",
+                "apiKeyEnv": "ROUTE_HOSTED_KEY",
+            },
+            "local-ep": {
+                "baseUrl": "http://127.0.0.1:8000/v1",
+                "apiKeyEnv": "ROUTE_LOCAL_KEY",
+            },
+        },
+        "models": {
+            "hosted-a": {
+                "model": "qwen3-coder",
+                "harness": "qwen",
+                "endpoint": "hosted-ep",
+            },
+            "local-b": {
+                "model": "qwen3-coder",
+                "harness": "qwen",
+                "endpoint": "local-ep",
+                "account": "local",
+            },
+            "local-only": {
+                "model": "qwen3-coder",
+                "harness": "qwen",
+                "endpoint": "local-ep",
+            },
+        },
+        "groups": {"work": {"members": ["local-b", "local-only"]}},
+    }
+    _write_rest(
+        env,
+        "endpoint-local-ep",
+        evidence="account local exceeded",
+        route="local-b",
+        until=NOW - timedelta(minutes=1),
+    )
+    snap = route_explain.availability_snapshot(env, config, now=NOW)
+    assert snap.rests["endpoint-local-ep"]["evidence"] == "account [REDACTED_ACCOUNT] exceeded"
+    pol = policy.parse_policy(
+        {"schemaVersion": 1, "locality": "local-only", "routes": ["hosted-a", "local"]}
+    )
+    trace = route_explain.explain(
+        "local-b", env=env, config=config, now=NOW, policy=pol, availability=snap
+    )
+    dumped = json.dumps(trace)
+    assert trace["requested"] == "local-b"
+    assert "[REDACTED_ACCOUNT]-b" not in dumped
+    assert "[REDACTED_ACCOUNT]-only" not in dumped
+    assert "local-only" in dumped
+    assert trace["policy"]["summary"]["routes"] == ["hosted-a", "[REDACTED_ACCOUNT]"]
+    hosted = route_explain.explain("hosted-a", env=env, config=config, now=NOW, policy=pol)
+    assert hosted["abstained"]["code"] == "policy.locality"
+    assert "local-only" in hosted["abstained"]["reason"]
+    assert "[REDACTED_ACCOUNT]-only" not in hosted["abstained"]["reason"]
+    group = route_explain.explain("work", env=env, config=config, now=NOW, availability=snap)
+    assert [cand["route"] for cand in group["candidates"]] == ["local-b", "local-only"]
 
 
 def test_cli_requires_explain_for_policy_or_snapshot(
