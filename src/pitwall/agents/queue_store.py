@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .gate_config import parse_gate_config
+from .policy import PolicyError, parse_policy
 from .run_store import (
     atomic_write_bytes,
     atomic_write_json,
@@ -205,6 +206,11 @@ def _validate_shape(document: Any) -> dict[str, Any]:
             raise QueueCorruptError(f"task {task_id}.mode must be read or write")
         if "maxFixRounds" in task:
             _integer(task["maxFixRounds"], f"task {task_id}.maxFixRounds")
+        if "policy" in task:
+            try:
+                parse_policy(task["policy"])
+            except PolicyError as exc:
+                raise QueueCorruptError(f"task {task_id}.policy: {exc}") from exc
     return document
 
 
@@ -314,6 +320,11 @@ def _normalize_task(item: Mapping[str, Any], task_id: str) -> dict[str, Any]:
     title = record.get("title")
     if title is not None and not isinstance(title, str):
         raise QueueError(f"{task_id}.title must be a string")
+    if "policy" in item:
+        try:
+            record["policy"] = parse_policy(item["policy"]).to_dict()
+        except PolicyError as exc:
+            raise QueueError(f"{task_id}.policy: {exc}") from exc
     return record
 
 
@@ -476,6 +487,19 @@ class QueueStore:
                 raise QueueError(f"{task_id}.mode must be read or write")
             if "maxFixRounds" in fields:
                 fields["maxFixRounds"] = _integer(fields["maxFixRounds"], f"{task_id}.maxFixRounds")
+            if "policy" in fields:
+                if task.get("attempts"):
+                    raise QueueError(
+                        f"cannot change policy for task {task_id} after attempts exist"
+                    )
+                if fields["policy"] is None:
+                    fields.pop("policy")
+                    task.pop("policy", None)
+                else:
+                    try:
+                        fields["policy"] = parse_policy(fields["policy"]).to_dict()
+                    except PolicyError as exc:
+                        raise QueueError(f"{task_id}.policy: {exc}") from exc
             task.update(fields)
             self._commit_queue(document, raw)
 

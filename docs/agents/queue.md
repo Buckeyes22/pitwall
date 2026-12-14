@@ -92,6 +92,7 @@ acyclic.
 | `merge` | Boolean; a write task with `merge` uses the integration branch. |
 | `fixRoute` | Optional stronger route used by `retry_stronger_route`. |
 | `maxFixRounds` | Non-negative red-gate fix rounds. Default `3`. |
+| `policy` | Optional task policy object (`schemaVersion: 1` with `providers`, `routes`, `locality`, `maxAttempts`, `maxElapsedMs`, `maxConcurrency`, `tokens`, `spendUsd`). |
 | `timeoutSeconds` | Per-attempt timeout; default `1140`, the scheduler default. |
 | `state` | One of the queue states below. New tasks default to `pending`. |
 | `attempts` | One record per dispatch attempt, using the workflow attempt shape. |
@@ -105,7 +106,11 @@ acyclic.
 A task has no `title` requirement, but a runnable task needs a non-empty `brief`,
 `prompt` or `title`. The runner snapshots the resolved prompt under the queue
 directory, so editing the source file later does not change a task already being
-prepared.
+prepared. When a task declares `policy`, it is validated and normalized at add
+time; every attempt, fix round, and failover shares the scope
+`queue/<queueId>/<taskId>` via `PITWALL_AGENTS_POLICY_SCOPE` and
+`PITWALL_AGENTS_POLICY_FILE`, and changing the policy after attempts exist is
+refused.
 
 ## Route groups in the queue
 

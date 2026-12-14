@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import replay, rests
+from . import policy, replay, rests
 from .broker import PitwallError
 from .decisions import park, record_inspection_guard
 from .errors import ProfileConfigError, UsageError
@@ -287,6 +287,9 @@ class _QueueController(_StateController):
         with self.lock:
             self.store.edit(_no_document_change)
 
+    def policy_scope_key(self, task_id: str) -> str:
+        return policy.scope_key(queue_id=self.queue_id, queue_task_id=task_id)
+
 
 @dataclass(frozen=True)
 class _RuntimeConfig:
@@ -526,6 +529,8 @@ def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
         definition["askSupport"] = True
     if record.get("maxAsks") is not None:
         definition["maxAsks"] = record["maxAsks"]
+    if record.get("policy") is not None:
+        definition["policy"] = record["policy"]
     return definition
 
 
@@ -1150,6 +1155,8 @@ def _park_reason(
 
     if isinstance(failure, NoGatesConfigured):
         return "gate_command_needed"
+    if isinstance(failure, policy.PolicyError):
+        return None
     merge_state = record.get("mergeState")
     merge_status = merge_state.get("status") if isinstance(merge_state, Mapping) else None
     if task_state == "verification_failed":
