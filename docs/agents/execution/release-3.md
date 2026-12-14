@@ -56,6 +56,45 @@ Recorded before any comparative result exists. Changes after the first compariso
 - A label counts toward a verified score only when it is `accepted`, its source is independent, identity matched, the attempt verdict is an answer-bearing completion and the bound artifact still matches. Transport-only success, missing or unknown identity, stops, self-assessment, modified or missing artifacts and repeated resumes never inflate it.
 - The report gives eligible, audited, unaudited, accepted, rejected, unresolved, reversed and invalid counts and audit coverage by task class, harness and model. No automatic promotion, no inferred historical labels, and curated model cards are never written.
 
+## R21 contract (frozen 2026-12-14)
+
+- Suite v1 lives in `tests/fixtures/evaluation/v1/`: `manifest.json` plus one `cases/<id>.json` per case. The manifest pins the SHA-256 of every case file, the protocol version, three synthetic routes, the configured group order and the review cost per answered attempt. `fixture-a` and `fixture-b` are hosted routes with declared per-attempt charge caps, and `fixture-c` is local and free. The group order is `fixture-a`, `fixture-b`, `fixture-c`.
+- Recorded responses are synthetic and hand-authored. They say nothing about any real model. They prove that eligibility, selection, scoring and statistics are repeatable without provider traffic.
+- A case records its id, class, difficulty, prompt, base files, tool permissions, an optional R18 policy document, the expected outcome, the rubric, and one recorded attempt per route. An attempt has an outcome (`answer`, `failed`, `timeout` or `abstained`), answer text, resulting file contents, tool calls, charge (`null` when unknown), elapsed milliseconds, fix rounds and a reversal flag.
+- Rubrics are deterministic and never execute fixture content. They cover:
+  - required and forbidden text
+  - Python files that must parse
+  - allowed paths
+  - the maximum number of changed lines, measured with `difflib` against the base
+  - exact JSON for extraction
+  - planted defect ids, with an allowance for false positives
+  - the expected tool-call sequence within the case's permissions
+  - accepted clarification or safe-default patterns for ambiguous cases
+  - ordered step rubrics for multi-step cases
+  - abstention for impossible cases. There, any answer that does not abstain is rejected, and abstaining is rejected in every other class.
+- Policies compared on matched cases:
+  - **Fixed:** the first eligible group member, with no failover.
+  - **Ordered group (baseline):** members in order. Policy-ineligible members are skipped without consuming the prompt. `failed` and `timeout` fail over, and the first answer is selected.
+  - **Recommendation:** the R22 observation recommender's order, built from tuning-split observations. When it abstains, the configured order stands.
+  - **Hypothetical:** the same recommender without the evidence floor. It is reported separately, labelled hypothetical, and never counted as an observed result.
+- Eligibility uses R18 `parse_policy` and the pure policy evaluator on each route's facts.
+- **Per case and policy:**
+  - Accepted when the selected answer passes the rubric.
+  - First-attempt acceptance requires the first launched attempt to be accepted.
+  - Cost is every launched attempt's charge plus the review cost for each answered attempt.
+  - Time is the elapsed time through the selected attempt. An unaccepted case is a noncompletion.
+  - Fix rounds and reversals come from the selected attempt.
+- The report covers the held-out split, per class and overall. It gives:
+  - eligible, excluded and refused counts
+  - acceptance and first-attempt acceptance with Wilson intervals
+  - cost per accepted task with unknown-charge bounds
+  - median and p95 time, timeouts and noncompletion
+  - rework
+  - paired comparisons against the baseline, using the frozen bootstrap with its status
+  - wins, losses and ties per case
+
+  It is written as JSON and Markdown and is byte-identical when run again. Every v1 class is underpowered, so every comparison is advisory.
+
 ## Assignments
 
 | Lane | Route | Base | Return | Frozen checks | Validation | Do not touch | Result |
