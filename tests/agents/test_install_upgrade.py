@@ -251,6 +251,50 @@ def test_shared_channels_only_change_owned_field_and_keep_backups(staged) -> Non
     assert all(file.read_bytes() == original for file, original in prior.items())
 
 
+def test_repeat_upgrade_leaves_shared_channel_files_untouched(staged) -> None:
+    sandbox, env, launcher, candidate, loc = staged
+    preview = upgrade.upgrade(env, candidate)
+    assert not preview["blockers"], preview["blockers"]
+    upgrade.upgrade(env, candidate, apply=preview["sha256"])
+    manifest = json.loads(loc.manifest.read_bytes())
+    assert manifest["mcpCommand"] == str(launcher)
+    # A user's own server runs the same launcher, so the channel command occurs twice.
+    command = str(launcher)
+    servers = {
+        "pitwall-channel": upgrade.mcp.render_entry("claude", command),
+        "pitwall_broker": {"type": "stdio", "command": command, "args": ["mcp", "serve", "broker"]},
+    }
+    config = {"user": {"token": "fixture-private"}, "mcpServers": servers}
+    claude = sandbox.home / ".claude.json"
+    claude.write_bytes(json.dumps(config, indent=3).encode() + b"\r\n")
+    manifest["mcpRegistrations"]["claude"] = {
+        "path": str(claude),
+        "created": True,
+        "backup": None,
+        "installedSha256": upgrade._hash(b""),
+    }
+    loc.manifest.write_text(json.dumps(manifest))
+    second = sandbox.root / "newer/bin/pitwall"
+    second.parent.mkdir(parents=True)
+    shutil.copy2(candidate, second)
+    tracked = [claude, loc.manifest, *(Path(p) for p in manifest["files"])]
+
+    def snapshot() -> dict[Path, bytes | None]:
+        return {p: p.read_bytes() if p.is_file() else None for p in tracked}
+
+    prior = snapshot()
+    preview = upgrade.upgrade(env, second)
+    assert not preview["blockers"], preview["blockers"]
+    assert "fixture-private" not in json.dumps(preview)
+    assert str(claude) not in preview["changes"]
+    upgrade.upgrade(env, second, apply=preview["sha256"])
+    assert launcher.resolve() == second
+    assert claude.read_bytes() == prior[claude]
+    upgrade.upgrade(env, second, rollback=preview["sha256"])
+    assert launcher.resolve() == candidate
+    assert snapshot() == prior
+
+
 @pytest.mark.parametrize("host", upgrade.mcp.CHANNEL_HARNESSES)
 def test_retarget_only_one_unchanged_channel(tmp_path: Path, host: str) -> None:
     env = {"HOME": str(tmp_path)}
@@ -285,6 +329,64 @@ def test_retarget_rejects_ambiguous_command_or_unrelated_field(staged) -> None:
             old.decode(),
             str(launcher),
         )
+
+
+def _shared_channel_file(home: Path, host: str, command: str, *, modified: bool = False) -> bytes:
+    """The channel entry for *command*, which an unrelated part of the file repeats.
+
+    JSON hosts carry a second server on the same command, as a user's ``pitwall_broker`` does;
+    TOML and YAML hosts carry a comment naming it.
+    """
+
+    if host == "claude":
+        entry = upgrade.mcp.render_entry(host, command)
+        before = json.dumps({"mcpServers": {upgrade.mcp.CHANNEL_SERVER_NAME: entry}}).encode()
+    else:
+        before = upgrade.mcp.plan_registration(
+            host, {"HOME": str(home)}, home, command=command
+        ).after.encode()
+    if modified:
+        before = before.replace(b'"serve"', b'"modified"')
+    if host in upgrade.mcp._TOML_HARNESSES or host in upgrade.mcp.CHANNEL_YAML_SECTION:
+        return before + b"# started from " + command.encode() + b"\n"
+    data = json.loads(before)
+    upgrade.mcp._get_section(data, host)["pitwall_broker"] = {
+        "command": command,
+        "args": ["mcp", "serve", "broker"],
+    }
+    return (json.dumps(data, indent=2) + "\n").encode()
+
+
+@pytest.mark.parametrize("host", upgrade.mcp.CHANNEL_HARNESSES)
+def test_retarget_same_executable_keeps_file_with_unrelated_occurrences(
+    tmp_path: Path, host: str
+) -> None:
+    command = "/bin/pitwall"
+    before = _shared_channel_file(tmp_path, host, command)
+    assert before.count(command.encode()) == 2
+    assert upgrade._retarget(host, before, command, command) == before
+    changed = _shared_channel_file(tmp_path, host, command, modified=True)
+    with pytest.raises(ValueError, match="modified channel"):
+        upgrade._retarget(host, changed, command, command)
+    if host in upgrade.mcp.CHANNEL_YAML_SECTION:
+        entry = upgrade.mcp.render_entry(host, command)
+        key = next(name for name, value in entry.items() if value == command)
+        duplicate = before.replace(
+            f'"{key}":'.encode(), f'"{key}": "/other/pitwall", "{key}":'.encode()
+        )
+        assert duplicate != before
+        with pytest.raises(ValueError, match="ambiguous"):
+            upgrade._retarget(host, duplicate, command, command)
+
+
+@pytest.mark.parametrize("host", upgrade.mcp.CHANNEL_HARNESSES)
+def test_retarget_changed_executable_rejects_unrelated_occurrences(
+    tmp_path: Path, host: str
+) -> None:
+    old = "/old/bin/pitwall"
+    before = _shared_channel_file(tmp_path, host, old)
+    with pytest.raises(ValueError, match="ambiguous channel executable"):
+        upgrade._retarget(host, before, old, "/new/bin/pitwall")
 
 
 def test_compatible_codex_overrides_and_side_by_side_legacy_cache(staged) -> None:

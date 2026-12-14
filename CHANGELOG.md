@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Explain routing offline with `pitwall agents profiles resolve <spec> --explain`
   and record the same decision trace per dispatch, shown by `runs show` and the
   board.
+- Repeat `pitwall agents install --upgrade` once the channel already runs the
+  launcher: a user's own MCP server on the same launcher no longer blocks the
+  preview, and unchanged channel files are not rewritten.
 
 ## [0.3.0a2] - 2026-12-13
 

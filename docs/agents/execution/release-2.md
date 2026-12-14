@@ -12,11 +12,11 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Branch | `feat/routing-release-2` |
 | Integration worktree | the integrator's Release 2 worktree (local path kept private) |
 | Base | public main `16931f0fcc7358e3dc7416b4bf09b32f1c7a871c` plus the carried Release 1 closeout records |
-| Candidate | `f03d7b35` (code: Merge B2, D16); later commits change only docs |
+| Candidate | `d0851290` merged (PR 43, reviewed head a0233860); D17 follow-up on `fix/r2-d17-repeat-upgrade` |
 | Public target | `Buckeyes22/pitwall` `main` |
-| PR / CI | none yet |
+| PR / CI | [PR 43](https://github.com/Buckeyes22/pitwall/pull/43) squash-merged as d0851290 with the expected head; PR CI 19 passed, 3 skipped by workflow conditions; D17 follow-up PR pending |
 | Owner | integrator |
-| Next action | One public PR, CI on Linux and macOS, merge with expected head, post-merge CI, local main, installation and closure. Final validation: controlled benchmark at be61d711 all ten gates pass (E16); benchmark host at be61d711: CI test job 12,293 passed, coverage 84.17%, property 151, fuzz 149, integration 333, smoke passed; full journey runner at f03d7b35 42 passed, 0 failed (MATRIX 1,463 surfaces, 1,686 bound cases, 0 unbound, 0 failing) after D16; local at f03d7b35: CI lint mirror 21/21, secrets 1,547 reviewed. |
+| Next action | Land the D17 follow-up PR, then install from verified main with rollback rehearsal and offline smoke, fill the closure checks and deliver the cycle report. Disposable-home rehearsals of d0851290 passed for plain and grouped profiles; the real preview blocked on D17. |
 
 ## Packages
 
@@ -117,6 +117,7 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | J1 journey surface coverage (D15) | Grok Build | ea574914 | report + diff | J36: runs timing fixture, 613 surfaces | 2 registration tests, 40 release, 24 docs | src/ | Integrated at 14251dc2; integrator reran 2 passed. |
 | B1 binding refresh (D16) | GLM-5.4 via OpenCode | be61d711 | report + diff | 653 stale journey-rule hashes | 137 acceptance tests; 0 hash mismatches of 1,686 | release_acceptance/ | Integrated at c7c5664b. |
 | B2 hermetic benchmark binding (D16) | Grok Build | a5a182c2 | report + diff | bound node passes in its lane | 40 moved tests, 531 acceptance tests | tests/, release_acceptance/ | First attempt stopped correctly (lane rule); second moved the tests. Integrated at f03d7b35; journeys 42 passed. |
+| D17 repeat upgrade (D17) | GLM-5.4 via OpenCode | d0851290 | report + diff | repeat upgrade with a user server on the same launcher | 29 new cases (15 fail on base), 76 install tests | installation_upgrade `_retarget`, tests, changelog | Integrated; integrator reran 15 failed on base and 76 passed after. |
 
 ## Release 2 closure
 
