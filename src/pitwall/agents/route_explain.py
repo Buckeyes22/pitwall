@@ -258,7 +258,9 @@ def _collect_redaction_context(
     )
 
 
-def _redact_text(text: str, ctx: _RedactionContext) -> str:
+def _redact_text(text: str, ctx: _RedactionContext, *, exact_accounts_only: bool = False) -> str:
+    if exact_accounts_only and text in ctx.accounts:
+        return "[REDACTED_ACCOUNT]"
     redacted = text
     for secret in ctx.secrets:
         redacted = redacted.replace(secret, "[REDACTED]")
@@ -268,11 +270,33 @@ def _redact_text(text: str, ctx: _RedactionContext) -> str:
     redacted = _EMAIL_RE.sub("[REDACTED_EMAIL]", redacted)
     for host in ctx.hosts:
         redacted = redacted.replace(host, "[REDACTED_HOST]")
-    for acct in ctx.accounts:
-        redacted = redacted.replace(acct, "[REDACTED_ACCOUNT]")
+    if not exact_accounts_only:
+        for acct in ctx.accounts:
+            redacted = redacted.replace(acct, "[REDACTED_ACCOUNT]")
     for path_val in ctx.paths:
         redacted = redacted.replace(path_val, "[REDACTED_PATH]")
     return redacted
+
+
+def _redact_route_name(route: str, ctx: _RedactionContext) -> str:
+    return _redact_text(route, ctx, exact_accounts_only=True)
+
+
+def _redact_scope_state(scope_state: Mapping[str, Any], ctx: _RedactionContext) -> dict[str, Any]:
+    """Return a copy of *scope_state* with account-identifier route names redacted."""
+    redacted_reservations: list[dict[str, Any]] = []
+    for entry in scope_state.get("reservations", []):
+        if not isinstance(entry, Mapping):
+            continue
+        copy_entry = dict(entry)
+        route_val = copy_entry.get("route")
+        if isinstance(route_val, str):
+            copy_entry["route"] = _redact_route_name(route_val, ctx)
+        redacted_reservations.append(copy_entry)
+    return {
+        "createdAt": scope_state.get("createdAt"),
+        "reservations": redacted_reservations,
+    }
 
 
 def _read_rest_readonly(path: Path) -> rests.Rest | None:
@@ -313,7 +337,7 @@ def _rest_record_to_dict(rest: rests.Rest, ctx: _RedactionContext) -> dict[str, 
         "rung": rest.rung,
         "failures": rest.failures,
         "harness": rest.harness,
-        "route": rest.route,
+        "route": _redact_route_name(rest.route, ctx) if rest.route is not None else None,
         "evidence": _redact_text(rest.evidence, ctx) if rest.evidence else "",
         "setAt": _iso_utc(rest.set_at),
     }
@@ -577,7 +601,12 @@ def evaluate_policy_pure(
     )
 
 
-def _read_scope_state_readonly(env: Mapping[str, str], loaded_policy: Policy) -> dict[str, Any]:
+def _read_scope_state_readonly(
+    env: Mapping[str, str],
+    loaded_policy: Policy,
+    *,
+    redact_ctx: _RedactionContext | None = None,
+) -> dict[str, Any]:
     """Read an inherited policy scope file without creating directories or lock files."""
     empty_state: dict[str, Any] = {"createdAt": None, "reservations": []}
     env_scope_key = env.get(_policy.POLICY_ENV_VAR) or None
@@ -602,7 +631,19 @@ def _read_scope_state_readonly(env: Mapping[str, str], loaded_policy: Policy) ->
     reservations = doc.get("reservations")
     if not isinstance(reservations, list):
         raise _policy.PolicyError("invalid reservations in policy scope state")
-    return {"createdAt": doc.get("createdAt"), "reservations": reservations}
+    if redact_ctx is None:
+        reg: Mapping[str, Any] = {"harnesses": {}}
+        cfg: Mapping[str, Any] = profiles.empty_profiles()
+        with contextlib.suppress(
+            OSError, ProfileConfigError, profiles.ProfilesError, RegistryError
+        ):
+            reg = load_registry()
+            cfg = profiles.load_profiles(env, registry=reg)
+        redact_ctx = _collect_redaction_context(_normalize_config(cfg, reg), env)
+    return _redact_scope_state(
+        {"createdAt": doc.get("createdAt"), "reservations": reservations},
+        redact_ctx,
+    )
 
 
 def _policy_summary(loaded_policy: Policy, ctx: _RedactionContext) -> dict[str, Any]:
@@ -738,7 +779,7 @@ def _evaluate_candidate(
         return (
             {
                 "position": position,
-                "route": member_spec,
+                "route": _redact_route_name(member_spec, redact_ctx),
                 "harness": None,
                 "model": None,
                 "local": None,
@@ -798,7 +839,7 @@ def _evaluate_candidate(
 
     if self_heal_needed:
         _add_reason(skip_reasons, "self-heal-needed")
-        failure_reasons.append(f"route {route_name!r} needs self-heal")
+        failure_reasons.append(_redact_text(f"route {route_name!r} needs self-heal", redact_ctx))
         if loaded_policy is not None and loaded_policy.spend_usd is not None:
             _add_reason(skip_reasons, profiles_resolve.POLICY_SELF_HEAL_SPEND)
             reason = _redact_text(profiles_resolve._SELF_HEAL_SPEND_REASON, redact_ctx)
@@ -822,7 +863,7 @@ def _evaluate_candidate(
     account_info = _account_from_snapshot(availability, subject, rest_info)
     candidate = {
         "position": position,
-        "route": route_name,
+        "route": _redact_route_name(route_name, redact_ctx),
         "harness": harness,
         "model": model,
         "local": local,
@@ -923,7 +964,7 @@ def explain(
                 "reservations": list(scope_state.get("reservations", [])),
             }
             if scope_state is not None
-            else _read_scope_state_readonly(env, policy)
+            else _read_scope_state_readonly(env, policy, redact_ctx=redact_ctx)
         )
         baseline_decision = evaluate_policy_pure(
             policy,
@@ -979,7 +1020,13 @@ def explain(
         all_failure_reasons.extend(fail_reasons)
 
     first_eligible = next((cand for cand in candidates if cand["eligible"]), None)
+    chosen_raw_route: str | None = None
     if first_eligible is not None:
+        member_spec_chosen = member_specs[int(first_eligible["position"]) - 1]
+        try:
+            chosen_raw_route, _ = profiles_resolve.parse_spec(member_spec_chosen)
+        except UsageError:
+            chosen_raw_route = first_eligible["route"]
         chosen: dict[str, Any] | None = {
             "route": first_eligible["route"],
             "harness": first_eligible["harness"],
@@ -1013,7 +1060,7 @@ def explain(
         abstained = {"code": code, "reason": _redact_text(reason, redact_ctx)}
 
     verification, expected_output = _verification_and_expected(
-        chosen_route=chosen["route"] if chosen is not None else None,
+        chosen_route=chosen_raw_route,
         requested_name=requested_name,
         kind=kind,
         chosen_harness=chosen["harness"] if chosen is not None else None,

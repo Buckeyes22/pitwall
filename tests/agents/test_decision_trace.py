@@ -550,3 +550,105 @@ def test_group_policy_refusal_skip_and_board_strips_cost_fields(sandbox: ShimSan
     rd = payload["tasks"][0]["routingDecision"]
     assert rd["skipped"][0]["policyRefusal"]["code"] == "policy.locality"
     assert "spendUsd" not in rd["policy"]["remaining"]
+
+
+def test_redaction_of_account_named_routes_in_decision_candidates_scope_state_and_rests(
+    sandbox: ShimSandbox,
+) -> None:
+    account_route = "acct-corp-42"
+    secret_email = "bob@corp.example"
+    sandbox.install_harness("qwen")
+    prompt = sandbox.prompt("account route redaction\n")
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "hosted-ep": {
+                    "baseUrl": SECRET_URL,
+                    "apiKeyEnv": "ROUTE_HOSTED_KEY",
+                },
+                "local-ep": {
+                    "baseUrl": "http://127.0.0.1:8000/v1",
+                    "apiKeyEnv": "ROUTE_LOCAL_KEY",
+                },
+            },
+            "models": {
+                account_route: {
+                    "model": "qwen3-coder",
+                    "harness": "qwen",
+                    "endpoint": "local-ep",
+                    "account": account_route,
+                },
+                "hosted-a": {
+                    "model": "qwen3-coder",
+                    "harness": "qwen",
+                    "endpoint": "hosted-ep",
+                    "account": "acct-private",
+                },
+            },
+        }
+    )
+    env = _env(
+        sandbox,
+        PITWALL_AGENTS_WORKFLOW_ID="wf-acct-redact",
+        PITWALL_AGENTS_TASK_ID="t-1",
+    )
+
+    # Record a rest on an unrelated endpoint with route == account_route so snapshot.rests[*].route has it.
+    subj = _subject(env, sandbox, "resting-ep")
+    now = datetime.now(UTC)
+    rests.record_failure(
+        env,
+        subj,
+        Failure("rate", now + timedelta(minutes=20), f"limited {account_route} {secret_email}"),
+        now=now,
+        dispatch_id=str(uuid.uuid4()),
+        harness="qwen",
+        route=account_route,
+    )
+
+    pol_path = sandbox.root / "acct-policy.json"
+    pol_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "maxAttempts": 3,
+                "routes": [account_route, secret_email, SECRET_URL],
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Dispatch 1 succeeds on account_route so scopeState gets a reservation with route=account_route.
+    ok_run = sandbox.run_route(
+        [account_route, str(prompt), f"--routing-policy={pol_path}"],
+        env=env,
+    )
+    assert ok_run.returncode == 0, ok_run.stderr.decode(errors="replace")
+    (first_dir,) = sandbox.run_directories()
+    doc1, err1 = dispatch.read_decision(first_dir)
+    assert err1 is None and doc1 is not None
+    assert doc1["trace"]["candidates"][0]["route"] == "[REDACTED_ACCOUNT]"
+    assert doc1["trace"]["chosen"]["route"] == "[REDACTED_ACCOUNT]"
+    assert doc1["snapshot"]["rests"][subj]["route"] == "[REDACTED_ACCOUNT]"
+
+    # Dispatch 2 runs hosted-a (non-account route name) -> refused, scopeState has first reservation.
+    refused = sandbox.run_route(
+        ["hosted-a", str(prompt), f"--routing-policy={pol_path}"],
+        env=env,
+    )
+    assert refused.returncode == EX_CONFIG
+    second_dir = next(p for p in sandbox.run_directories() if p != first_dir)
+    doc2, err2 = dispatch.read_decision(second_dir)
+    assert err2 is None and doc2 is not None
+    assert doc2["trace"]["candidates"][0]["route"] == "hosted-a"
+    assert doc2["trace"]["abstained"]["code"] == "policy.route_not_allowed"
+    assert doc2["scopeState"]["reservations"][0]["route"] == "[REDACTED_ACCOUNT]"
+
+    for surface_name, blob in (
+        ("trace", json.dumps(doc2["trace"])),
+        ("scopeState", json.dumps(doc2["scopeState"])),
+        ("snapshot.rests", json.dumps(doc2["snapshot"]["rests"])),
+    ):
+        for forbidden in (account_route, secret_email, SECRET_URL, SECRET_KEY):
+            assert forbidden not in blob, f"{forbidden!r} leaked into {surface_name}"

@@ -117,6 +117,7 @@ _DISPATCHER_IDENTITY = (
     "PITWALL_AGENTS_GROUP_ID",
     # Queue timing is dispatcher-side. The child harness must not observe it.
     "PITWALL_AGENTS_QUEUED_AT",
+    "PITWALL_AGENTS_QUEUE_ID",
     "PITWALL_AGENTS_QUEUE_TASK_ID",
     MANAGED_LAUNCH_ENV,
 )
@@ -1142,6 +1143,8 @@ class _LegacyDispatch:
     _decision_now: datetime | None = None
     _decision_policy: policy.Policy | None = None
     _decision_scope_state: dict[str, Any] | None = None
+    _policy_paused_prior: bool = False
+    usage: TokenUsage | None = None
 
     def __init__(
         self,
@@ -1211,6 +1214,7 @@ class _LegacyDispatch:
         self._decision_scope_state = None
         self._child_started = False
         self._policy_finalized = False
+        self._policy_paused_prior = False
 
     def _begin_phase(self, phase: str) -> None:
         self.clock.begin(phase)
@@ -1539,10 +1543,50 @@ class _LegacyDispatch:
         self._write_timing_record()
         return code
 
+    def _redaction_context(self) -> Any:
+        from . import profiles, route_explain
+        from .errors import ProfileConfigError
+        from .registry import RegistryError, load_registry
+
+        reg: dict[str, Any] = {"harnesses": {}}
+        config = profiles.empty_profiles()
+        try:
+            reg = load_registry()
+            config = profiles.load_profiles(self.env, registry=reg)
+        except OSError, ProfileConfigError, profiles.ProfilesError, RegistryError:
+            pass
+        if self.route is not None:
+            entry = self.route.entry
+            if (
+                self.route.name not in config.get("models", {})
+                and isinstance(entry, Mapping)
+                and "model" in entry
+                and (
+                    set(entry) - {"model", "args", "env"}
+                    or entry.get("args")
+                    or entry.get("env")
+                    or profiles._known_registry_model(reg, self.route.name) is None
+                )
+            ):
+                config["models"][self.route.name] = dict(entry)
+        norm_cfg = route_explain._normalize_config(config, reg)
+        return route_explain._collect_redaction_context(norm_cfg, self.env)
+
+    def _redact_policy_reason(self, reason: str) -> str:
+        from . import route_explain
+
+        return route_explain._redact_text(reason, self._redaction_context())
+
+    def _redact_scope_state(self, scope_state: Mapping[str, Any]) -> dict[str, Any]:
+        from . import route_explain
+
+        return route_explain._redact_scope_state(scope_state, self._redaction_context())
+
     def _refuse_policy(self, code: str, reason: str) -> int:
-        self._write_decision_record(refusal=(code, reason))
+        redacted_reason = self._redact_policy_reason(reason)
+        self._write_decision_record(refusal=(code, redacted_reason))
         print(
-            f"{self.harness_id}-shim: policy refused ({code}): {reason}",
+            f"{self.harness_id}-shim: policy refused ({code}): {redacted_reason}",
             file=sys.stderr,
         )
         self._end_active_phase()
@@ -1558,7 +1602,7 @@ class _LegacyDispatch:
                 "baseSha": None,
                 "finalSha": None,
             },
-            failure=_policy_failure(code, reason),
+            failure=_policy_failure(code, redacted_reason),
         )
         self.clock.end("persistence")
         self._write_timing_record()
@@ -1663,21 +1707,26 @@ class _LegacyDispatch:
                     None,
                 )
                 if rec is None:
-                    self._decision_scope_state = {
-                        "createdAt": snapshot.get("createdAt"),
-                        "reservations": list(snapshot.get("reservations", [])),
-                    }
+                    self._decision_scope_state = self._redact_scope_state(
+                        {
+                            "createdAt": snapshot.get("createdAt"),
+                            "reservations": list(snapshot.get("reservations", [])),
+                        }
+                    )
                     raise policy.PolicyError(
                         f"no active reservation found for resumed dispatch {self.dispatch_id!r}"
                     )
-                self._decision_scope_state = {
-                    "createdAt": snapshot.get("createdAt"),
-                    "reservations": [
-                        entry
-                        for entry in snapshot["reservations"]
-                        if entry.get("id") != rec.get("id")
-                    ],
-                }
+                self._policy_paused_prior = rec.get("pausedAt") is not None
+                self._decision_scope_state = self._redact_scope_state(
+                    {
+                        "createdAt": snapshot.get("createdAt"),
+                        "reservations": [
+                            entry
+                            for entry in snapshot["reservations"]
+                            if entry.get("id") != rec.get("id")
+                        ],
+                    }
+                )
                 res_harness = str(rec.get("harness") or self.harness_id)
                 res_route = rec.get("route")
                 res_model = rec.get("model") or self.request.model
@@ -1690,8 +1739,9 @@ class _LegacyDispatch:
                 outcome = scope.resume(str(rec["id"]), facts=facts, pid=os.getpid())
                 if isinstance(outcome, policy.Decision):
                     return self._refuse_policy(outcome.code or "policy.refused", outcome.reason)
-                remaining = scope.remaining_timeout_s(default_s=self.timeout_seconds)
+                remaining = self._remaining_timeout_from_outcome(outcome)
                 if remaining <= 0.0:
+                    self._settle_refused_resume(scope, outcome.id)
                     return self._refuse_policy(
                         "policy.elapsed_exhausted",
                         "elapsed budget exhausted (0 ms remaining)",
@@ -1703,10 +1753,12 @@ class _LegacyDispatch:
             pre_gate = scope.snapshot()
             self._decision_policy = loaded_policy
             self._decision_now = datetime.now(UTC)
-            self._decision_scope_state = {
-                "createdAt": pre_gate.get("createdAt"),
-                "reservations": list(pre_gate.get("reservations", [])),
-            }
+            self._decision_scope_state = self._redact_scope_state(
+                {
+                    "createdAt": pre_gate.get("createdAt"),
+                    "reservations": list(pre_gate.get("reservations", [])),
+                }
+            )
             facts = policy.route_facts(self.route, self.harness_id, self.request.model)
             self.policy_facts = facts
             outcome = scope.reserve(
@@ -1718,7 +1770,7 @@ class _LegacyDispatch:
             if isinstance(outcome, policy.Decision):
                 return self._refuse_policy(outcome.code or "policy.refused", outcome.reason)
             self.policy_reservation_id = outcome.id
-            remaining = scope.remaining_timeout_s(default_s=self.timeout_seconds)
+            remaining = self._remaining_timeout_from_outcome(outcome)
             if remaining <= 0.0:
                 scope.release(self.policy_reservation_id)
                 self.policy_reservation_id = None
@@ -1826,6 +1878,29 @@ class _LegacyDispatch:
         self._write_decision_record()
         return None
 
+    def _remaining_timeout_from_outcome(self, outcome: policy.Reservation) -> float:
+        rem_elapsed_ms = outcome.decision.remaining.get("elapsedMs")
+        if isinstance(rem_elapsed_ms, int) and not isinstance(rem_elapsed_ms, bool):
+            return max(0.0, min(self.timeout_seconds, rem_elapsed_ms / 1000.0))
+        return max(0.0, float(self.timeout_seconds))
+
+    def _resume_pre_spawn_usage(self) -> TokenUsage | None:
+        if not self._policy_paused_prior:
+            return None
+        return TokenUsage(
+            input_tokens=0,
+            output_tokens=0,
+            total_tokens=0,
+            cost_usd=0.0,
+            complete=True,
+        )
+
+    def _settle_refused_resume(self, scope: policy.PolicyScope, reservation_id: str) -> None:
+        self._policy_finalized = True
+        self.policy_reservation_id = None
+        with contextlib.suppress(OSError, policy.PolicyError):
+            scope.settle(reservation_id, usage=self._resume_pre_spawn_usage())
+
     def _release_policy_before_spawn(self) -> None:
         if (
             self._policy_finalized
@@ -1836,9 +1911,24 @@ class _LegacyDispatch:
         self._policy_finalized = True
         try:
             if self.resume_mode:
-                self.policy_scope.settle(self.policy_reservation_id, usage=None)
+                self.policy_scope.settle(
+                    self.policy_reservation_id, usage=self._resume_pre_spawn_usage()
+                )
             else:
                 self.policy_scope.release(self.policy_reservation_id)
+        except (OSError, policy.PolicyError) as exc:
+            print(f"{self.harness_id}-shim: cannot update policy scope: {exc}", file=sys.stderr)
+
+    def _pause_policy(self) -> None:
+        if (
+            self._policy_finalized
+            or self.policy_scope is None
+            or self.policy_reservation_id is None
+        ):
+            return
+        self._policy_finalized = True
+        try:
+            self.policy_scope.pause(self.policy_reservation_id, usage=self.usage)
         except (OSError, policy.PolicyError) as exc:
             print(f"{self.harness_id}-shim: cannot update policy scope: {exc}", file=sys.stderr)
 
@@ -2524,7 +2614,7 @@ class _LegacyDispatch:
                     self.process_result = result = replace(result, exit_code=self.child_exit or 130)
                     state, outcome, terminal_event = "cancelled", "cancelled", "dispatch.cancelled"
         if pause_reason is not None:
-            self._policy_finalized = True
+            self._pause_policy()
             code = _finish_paused(
                 env=env,
                 store=store,
@@ -2992,9 +3082,13 @@ def resume_legacy(
     policy_scope_key = resume_doc.get("policyScope")
     policy_file = resume_doc.get("policyFile")
     if isinstance(policy_scope_key, str) and policy_scope_key:
-        child_env.setdefault(policy.POLICY_ENV_VAR, policy_scope_key)
+        child_env[policy.POLICY_ENV_VAR] = policy_scope_key
+    else:
+        child_env.pop(policy.POLICY_ENV_VAR, None)
     if isinstance(policy_file, str) and policy_file:
-        child_env.setdefault(POLICY_FILE_ENV_VAR, policy_file)
+        child_env[POLICY_FILE_ENV_VAR] = policy_file
+    else:
+        child_env.pop(POLICY_FILE_ENV_VAR, None)
     return dispatch_legacy(
         harness, argv, environ=child_env, clock=phase_clock, wall_started_at=entry_wall
     )

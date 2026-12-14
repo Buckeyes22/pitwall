@@ -890,3 +890,538 @@ def test_failure_before_spawn_releases_reservation(sandbox: ShimSandbox) -> None
         env=env,
     )
     assert succeeded.returncode == 0, succeeded.stderr
+
+
+_QWEN_PAUSE_RESUME_HARNESS = """#!{py}
+import json
+import os
+import sys
+
+sys.path.insert(0, {runtime!r})
+
+mode = os.environ.get("FAKE_RESUME_MODE", "ask")
+if mode == "ask":
+    from pitwall.agents.mailbox import Mailbox
+    from pitwall.agents.run_store import state_root
+
+    env = dict(os.environ)
+    dispatch_id = env.get("PITWALL_AGENTS_CHANNEL_DISPATCH_ID") or env["PITWALL_AGENTS_DISPATCH_ID"]
+    run_dir = state_root(env) / "runs" / dispatch_id
+    Mailbox(run_dir, dispatch_id).write_ask(
+        blocked_on="choice",
+        question="Continue?",
+        options=[{{"id": "a", "text": "Yes"}}, {{"id": "b", "text": "No"}}],
+        default="a",
+        deadline_s=600,
+    )
+    payload = os.environ.get("FAKE_PAUSE_STDOUT")
+    if payload:
+        sys.stdout.write(payload)
+    sys.exit(75)
+
+sys.stdout.write(os.environ.get("FAKE_DONE_STDOUT", ""))
+sys.exit(0)
+"""
+
+
+def _install_qwen_pause_harness(sandbox: ShimSandbox) -> None:
+    import sys
+
+    target = sandbox.bin / "qwen"
+    target.write_text(
+        _QWEN_PAUSE_RESUME_HARNESS.format(
+            py=sys.executable,
+            runtime=str(Path(__file__).resolve().parents[2] / "src"),
+        ),
+        encoding="utf-8",
+    )
+    target.chmod(0o755)
+
+
+def test_pause_preserves_tokens_and_spend_across_resume_and_next_dispatch(
+    sandbox: ShimSandbox,
+) -> None:
+    _install_qwen_pause_harness(sandbox)
+    prompt = sandbox.prompt("pause resume budget\n")
+
+    # 1. Attempt 1 exceeds advisory token + spend limits and pauses -> resume refused with 78.
+    over_policy = _write_policy(
+        sandbox.root / "budget-over.json",
+        {
+            "schemaVersion": 1,
+            "maxAttempts": 3,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        },
+    )
+    did_over = str(uuid.uuid4())
+    over_env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did_over,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        PITWALL_AGENTS_WORKFLOW_ID="wf-pause-over",
+        PITWALL_AGENTS_TASK_ID="t-over",
+        FAKE_RESUME_MODE="ask",
+        FAKE_PAUSE_STDOUT=json.dumps(
+            [
+                {
+                    "type": "result",
+                    "result": "asking",
+                    "usage": {"input_tokens": 1200, "output_tokens": 800},
+                    "total_cost_usd": 2.50,
+                }
+            ]
+        ),
+    )
+    p_over = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "qwen",
+            str(prompt),
+            "--routing-policy",
+            str(over_policy),
+        ],
+        capture_output=True,
+        env=over_env,
+        check=False,
+    )
+    assert p_over.returncode == 75, p_over.stderr
+
+    over_key = scope_key(workflow_id="wf-pause-over", task_id="t-over")
+    over_scope = PolicyScope(over_env, over_key).open(load_policy(over_policy))
+    snap_over = over_scope.snapshot()
+    assert snap_over["totals"]["tokens"] == 2000
+    assert snap_over["totals"]["spendUsd"] == 2.50
+
+    Mailbox(
+        sandbox.state / "pitwall" / "agents" / "runs" / did_over,
+        did_over,
+    ).write_answer("0001", choice="a", answered_by="operator")
+
+    r_over = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did_over],
+        capture_output=True,
+        env={**over_env, "FAKE_RESUME_MODE": "done"},
+        check=False,
+    )
+    assert r_over.returncode == 78, r_over.stderr
+    assert b"policy refused (policy.tokens_exhausted)" in r_over.stderr
+
+    # 2. Attempt 1 spends 600 tokens & $0.60 and pauses -> resume succeeds, attempt 2 spends
+    #    450 tokens & $0.45 -> settled totals = 1050 tokens, $1.05 -> next dispatch refused.
+    acc_policy = _write_policy(
+        sandbox.root / "budget-acc.json",
+        {
+            "schemaVersion": 1,
+            "maxAttempts": 3,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        },
+    )
+    did_acc = str(uuid.uuid4())
+    acc_env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did_acc,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        PITWALL_AGENTS_WORKFLOW_ID="wf-pause-acc",
+        PITWALL_AGENTS_TASK_ID="t-acc",
+        FAKE_RESUME_MODE="ask",
+        FAKE_PAUSE_STDOUT=json.dumps(
+            [
+                {
+                    "type": "result",
+                    "result": "asking",
+                    "usage": {"input_tokens": 400, "output_tokens": 200},
+                    "total_cost_usd": 0.60,
+                }
+            ]
+        ),
+    )
+    p_acc = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "qwen",
+            str(prompt),
+            "--routing-policy",
+            str(acc_policy),
+        ],
+        capture_output=True,
+        env=acc_env,
+        check=False,
+    )
+    assert p_acc.returncode == 75, p_acc.stderr
+    Mailbox(
+        sandbox.state / "pitwall" / "agents" / "runs" / did_acc,
+        did_acc,
+    ).write_answer("0001", choice="a", answered_by="operator")
+
+    done_stdout = json.dumps(
+        [
+            {
+                "type": "result",
+                "result": "done",
+                "usage": {"input_tokens": 300, "output_tokens": 150},
+                "total_cost_usd": 0.45,
+            }
+        ]
+    )
+    r_acc = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did_acc],
+        capture_output=True,
+        env={**acc_env, "FAKE_RESUME_MODE": "done", "FAKE_DONE_STDOUT": done_stdout},
+        check=False,
+    )
+    assert r_acc.returncode == 0, r_acc.stderr
+
+    acc_key = scope_key(workflow_id="wf-pause-acc", task_id="t-acc")
+    acc_scope = PolicyScope(acc_env, acc_key).open(load_policy(acc_policy))
+    snap_acc = acc_scope.snapshot()
+    assert snap_acc["totals"]["settled"] == 1
+    assert snap_acc["totals"]["tokens"] == 1050
+    assert snap_acc["totals"]["spendUsd"] == 1.05
+
+    next_disp = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "qwen",
+            str(prompt),
+            "--routing-policy",
+            str(acc_policy),
+        ],
+        capture_output=True,
+        env=sandbox.environment(
+            PITWALL_AGENTS_WORKFLOW_ID="wf-pause-acc",
+            PITWALL_AGENTS_TASK_ID="t-acc",
+        ),
+        check=False,
+    )
+    assert next_disp.returncode == 78, next_disp.stderr
+    assert b"policy refused (policy.tokens_exhausted)" in next_disp.stderr
+
+    # 3. Attempt 1 pauses with unknown usage -> unknown never becomes zero, resume refused.
+    did_unk = str(uuid.uuid4())
+    unk_env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did_unk,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        PITWALL_AGENTS_WORKFLOW_ID="wf-pause-unk",
+        PITWALL_AGENTS_TASK_ID="t-unk",
+        FAKE_RESUME_MODE="ask",
+    )
+    p_unk = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "qwen",
+            str(prompt),
+            "--routing-policy",
+            str(acc_policy),
+        ],
+        capture_output=True,
+        env=unk_env,
+        check=False,
+    )
+    assert p_unk.returncode == 75, p_unk.stderr
+    Mailbox(
+        sandbox.state / "pitwall" / "agents" / "runs" / did_unk,
+        did_unk,
+    ).write_answer("0001", choice="a", answered_by="operator")
+
+    r_unk = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did_unk],
+        capture_output=True,
+        env={**unk_env, "FAKE_RESUME_MODE": "done", "FAKE_DONE_STDOUT": done_stdout},
+        check=False,
+    )
+    assert r_unk.returncode == 78, r_unk.stderr
+    assert b"policy refused (policy.consumption_unknown)" in r_unk.stderr
+
+
+def test_policy_refusal_redacts_stderr_and_result_failure_evidence(sandbox: ShimSandbox) -> None:
+    sandbox.install_harness("qwen")
+    prompt = sandbox.prompt("redact refusal\n")
+    secret_url = "https://private-vllm.corp.internal:8443/v1"
+    secret_email = "bob@corp.example"
+    account_id = "acct-corp-42"
+
+    sandbox.write_routes(
+        {
+            "schemaVersion": 1,
+            "defaults": {"harness": "opencode", "endpointHarness": "qwen"},
+            "endpoints": {
+                "local": {"baseUrl": "http://127.0.0.1:8000/v1", "apiKeyEnv": "ROUTE_API_KEY"},
+            },
+            "models": {
+                account_id: {
+                    "model": "qwen3-coder",
+                    "harness": "qwen",
+                    "endpoint": "local",
+                    "account": account_id,
+                },
+            },
+        }
+    )
+    policy_path = _write_policy(
+        sandbox.root / "routes-policy.json",
+        {"schemaVersion": 1, "routes": [secret_email, secret_url]},
+    )
+
+    refused = sandbox.run_route(
+        [account_id, str(prompt), "--routing-policy", str(policy_path)],
+        env=sandbox.environment(PITWALL_AGENTS_UNRESTRICTED="1", ROUTE_API_KEY="sk-secret-value"),
+    )
+    assert refused.returncode == 78
+    stderr_text = refused.stderr.decode("utf-8")
+    refusal_lines = [
+        line
+        for line in stderr_text.splitlines()
+        if "policy refused (policy.route_not_allowed):" in line
+    ]
+    assert len(refusal_lines) == 1
+    refusal_line = refusal_lines[0]
+    run_dir = _single_run(sandbox)
+    result = _read_result(run_dir)
+    _validate_schema(result)
+    evidence = result["failure"]["evidence"]
+    assert evidence.startswith("policy.route_not_allowed:")
+
+    for surface in (refusal_line, evidence):
+        assert account_id not in surface
+        assert secret_email not in surface
+        assert secret_url not in surface
+        assert "sk-secret-value" not in surface
+
+
+def test_resume_legacy_overrides_ambient_policy_and_clears_when_unpolicied(
+    sandbox: ShimSandbox,
+) -> None:
+    target = sandbox.bin / "codex"
+    target.write_text(
+        RESUME_FAKE_HARNESS.format(runtime=str(Path(__file__).resolve().parents[2] / "src")),
+        encoding="utf-8",
+    )
+    target.chmod(0o755)
+    prompt = sandbox.prompt("ambient policy resume\n")
+    policy_path = _write_policy(
+        sandbox.root / "orig-policy.json",
+        {"schemaVersion": 1, "maxAttempts": 2, "providers": ["codex"]},
+    )
+
+    # 1. Paused with policy in wf-orig/t-orig, resumed under ambient other scope/file.
+    did_pol = str(uuid.uuid4())
+    orig_env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did_pol,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        PITWALL_AGENTS_WORKFLOW_ID="wf-orig",
+        PITWALL_AGENTS_TASK_ID="t-orig",
+    )
+    p1 = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "codex",
+            str(prompt),
+            "--routing-policy",
+            str(policy_path),
+        ],
+        capture_output=True,
+        env={**orig_env, "FAKE_RESUME_MODE": "ask"},
+        check=False,
+    )
+    assert p1.returncode == 75, p1.stderr
+    Mailbox(sandbox.state / "pitwall" / "agents" / "runs" / did_pol, did_pol).write_answer(
+        "0001", choice="a", answered_by="operator"
+    )
+
+    other_policy = _write_policy(sandbox.root / "other-policy.json", {"schemaVersion": 1})
+    r1 = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did_pol],
+        capture_output=True,
+        env={
+            **sandbox.environment(
+                PITWALL_AGENTS_POLICY_SCOPE="workflow/wf-other/t-other",
+                PITWALL_AGENTS_POLICY_FILE=str(other_policy),
+            ),
+            "FAKE_RESUME_MODE": "done",
+        },
+        check=False,
+    )
+    assert r1.returncode == 0, r1.stderr
+
+    # 2. Paused WITHOUT policy, resumed under ambient policy env vars -> clears inherited policy.
+    did_nopol = str(uuid.uuid4())
+    nopol_env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did_nopol,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+    )
+    p2 = subprocess.run(
+        [str(PITWALL), "agents", "dispatch", "codex", str(prompt)],
+        capture_output=True,
+        env={**nopol_env, "FAKE_RESUME_MODE": "ask"},
+        check=False,
+    )
+    assert p2.returncode == 75, p2.stderr
+    Mailbox(sandbox.state / "pitwall" / "agents" / "runs" / did_nopol, did_nopol).write_answer(
+        "0001", choice="a", answered_by="operator"
+    )
+
+    r2 = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did_nopol],
+        capture_output=True,
+        env={
+            **sandbox.environment(
+                PITWALL_AGENTS_POLICY_SCOPE="workflow/wf-other/t-other",
+                PITWALL_AGENTS_POLICY_FILE=str(other_policy),
+            ),
+            "FAKE_RESUME_MODE": "done",
+        },
+        check=False,
+    )
+    assert r2.returncode == 0, r2.stderr
+
+
+def test_nested_child_strips_queue_id_and_task_id(sandbox: ShimSandbox) -> None:
+    import sys
+
+    nested_policy = _write_policy(
+        sandbox.root / "nested-queue-strip.json",
+        {"schemaVersion": 1, "providers": ["codex"]},
+    )
+    env_capture = sandbox.root / "child-queue-env.json"
+    nested_prompt = sandbox.prompt("nested work\n")
+    harness_script = f"""#!{sys.executable}
+import json
+import os
+import subprocess
+import sys
+
+if os.environ.get("FAKE_PARENT") == "1":
+    with open({str(env_capture)!r}, "w", encoding="utf-8") as handle:
+        json.dump(
+            {{
+                "queue_id": os.environ.get("PITWALL_AGENTS_QUEUE_ID"),
+                "queue_task_id": os.environ.get("PITWALL_AGENTS_QUEUE_TASK_ID"),
+            }},
+            handle,
+        )
+    child_env = dict(os.environ)
+    child_env.pop("FAKE_PARENT", None)
+    completed = subprocess.run(
+        [
+            {str(PITWALL)!r},
+            "agents",
+            "dispatch",
+            "codex",
+            {str(nested_prompt)!r},
+            "--routing-policy",
+            {str(nested_policy)!r},
+        ],
+        env=child_env,
+        capture_output=True,
+        check=False,
+    )
+    sys.stderr.buffer.write(completed.stderr)
+    if completed.returncode == 0:
+        print("parent ok")
+    sys.exit(completed.returncode)
+print("child ok")
+"""
+    target = sandbox.bin / "codex"
+    target.write_text(harness_script, encoding="utf-8")
+    target.chmod(0o755)
+
+    parent_prompt = sandbox.prompt("parent queue work\n")
+    parent_run = sandbox.run(
+        "codex",
+        [str(parent_prompt)],
+        env=sandbox.environment(
+            PITWALL_AGENTS_UNRESTRICTED="1",
+            PITWALL_AGENTS_QUEUE_ID="q-123",
+            PITWALL_AGENTS_QUEUE_TASK_ID="T-001",
+            FAKE_PARENT="1",
+        ),
+    )
+    assert parent_run.returncode == 0, parent_run.stderr
+    captured = json.loads(env_capture.read_text(encoding="utf-8"))
+    assert captured == {"queue_id": None, "queue_task_id": None}
+
+
+def test_resume_elapsed_exhausted_does_not_leave_reservation_reserved(
+    sandbox: ShimSandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = sandbox.bin / "codex"
+    target.write_text(
+        RESUME_FAKE_HARNESS.format(runtime=str(Path(__file__).resolve().parents[2] / "src")),
+        encoding="utf-8",
+    )
+    target.chmod(0o755)
+    prompt = sandbox.prompt("resume elapsed\n")
+    policy_path = _write_policy(
+        sandbox.root / "resume-elapsed.json",
+        {"schemaVersion": 1, "maxElapsedMs": 5000, "providers": ["codex"]},
+    )
+    dispatch_id = str(uuid.uuid4())
+    env_base = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=dispatch_id,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        PITWALL_AGENTS_WORKFLOW_ID="wf-resume-elapsed",
+        PITWALL_AGENTS_TASK_ID="t-elapsed",
+    )
+    paused = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "codex",
+            str(prompt),
+            "--routing-policy",
+            str(policy_path),
+        ],
+        capture_output=True,
+        env={**env_base, "FAKE_RESUME_MODE": "ask"},
+        check=False,
+    )
+    assert paused.returncode == 75, paused.stderr
+    Mailbox(sandbox.state / "pitwall" / "agents" / "runs" / dispatch_id, dispatch_id).write_answer(
+        "0001", choice="a", answered_by="operator"
+    )
+
+    # Simulate the clock expiring right after scope.resume() enters its lock (TOCTOU window).
+    created_at = datetime.fromisoformat(
+        PolicyScope(env_base, scope_key(workflow_id="wf-resume-elapsed", task_id="t-elapsed"))
+        .open(load_policy(policy_path))
+        .snapshot()["createdAt"]
+        .replace("Z", "+00:00")
+    )
+    calls = 0
+
+    def _ticking_now(now: Any = None) -> datetime:
+        nonlocal calls
+        if now is not None:
+            return now if isinstance(now, datetime) else datetime.fromtimestamp(float(now), tz=UTC)
+        calls += 1
+        # Call 1 (inside scope.resume): 2000 ms left; subsequent calls: 0 ms left.
+        return created_at + timedelta(milliseconds=3000 if calls == 1 else 5000)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dispatch.policy, "_coerce_now", _ticking_now)
+        patch.setattr("sys.stdout", _CaptureStdout())
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = dispatch.resume_legacy(
+                dispatch_id, environ={**env_base, "FAKE_RESUME_MODE": "done"}
+            )
+
+    key = scope_key(workflow_id="wf-resume-elapsed", task_id="t-elapsed")
+    scope = PolicyScope(env_base, key).open(load_policy(policy_path))
+    snap = scope.snapshot()
+    # Either refused without leaving it reserved, or completed using the single-lock budget.
+    if code == 78:
+        assert snap["reservations"][0]["state"] != "reserved"
+    else:
+        assert code == 0
+        assert snap["reservations"][0]["state"] == "settled"

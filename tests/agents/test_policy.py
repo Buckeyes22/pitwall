@@ -873,3 +873,169 @@ def test_resume_excludes_self_refreshes_pid_and_enforces_rules(tmp_path: Path) -
         scope_conc.resume(
             "nonexistent", facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=10)
         )
+
+
+def test_pause_records_consumption_resume_enforces_and_settle_accumulates(
+    tmp_path: Path,
+) -> None:
+    env = {"PITWALL_AGENTS_STATE_HOME": str(tmp_path)}
+    t0 = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    facts = RouteFacts(harness="qwen", route="r1", model="m1", local=True)
+
+    # 1. Pause exceeding advisory tokens/spend blocks resume with the exact exhaustion code.
+    pol_small = parse_policy(
+        {
+            "schemaVersion": 1,
+            "maxAttempts": 2,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        }
+    )
+    scope_over = PolicyScope(env, scope_key(dispatch_id="pause-over")).open(pol_small)
+    r_over = scope_over.reserve(facts, dispatch_id="d1", attempt=1, pid=os.getpid(), now=t0)
+    assert isinstance(r_over, Reservation)
+    scope_over.pause(
+        r_over.id,
+        usage=TokenUsage(input_tokens=700, output_tokens=400, total_tokens=1100, cost_usd=0.50),
+        now=t0 + timedelta(seconds=1),
+    )
+    snap_over = scope_over.snapshot()
+    assert snap_over["totals"]["tokens"] == 1100
+    assert snap_over["totals"]["spendUsd"] == 0.5
+    d_tok = scope_over.resume(
+        r_over.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=2)
+    )
+    assert isinstance(d_tok, Decision)
+    assert d_tok.allowed is False
+    assert d_tok.code == "policy.tokens_exhausted"
+
+    # 2. Pause under spend limit -> resume allowed with remaining reduced -> pause again ->
+    #    settle adds all attempts instead of overwriting attempt 1.
+    pol_big = parse_policy(
+        {
+            "schemaVersion": 1,
+            "maxAttempts": 2,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        }
+    )
+    scope_acc = PolicyScope(env, scope_key(dispatch_id="pause-acc")).open(pol_big)
+    r_acc = scope_acc.reserve(facts, dispatch_id="d1", attempt=1, pid=os.getpid(), now=t0)
+    assert isinstance(r_acc, Reservation)
+    scope_acc.pause(
+        r_acc.id,
+        usage=TokenUsage(input_tokens=400, output_tokens=200, total_tokens=600, cost_usd=0.40),
+        now=t0 + timedelta(seconds=1),
+    )
+    resumed = scope_acc.resume(
+        r_acc.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=2)
+    )
+    assert isinstance(resumed, Reservation)
+    assert resumed.decision.remaining["tokens"] == 400
+    assert resumed.decision.remaining["spendUsd"] == 0.6
+
+    # Second pause accumulates attempt 1 + attempt 2.
+    scope_acc.pause(
+        r_acc.id,
+        usage=TokenUsage(input_tokens=150, output_tokens=100, total_tokens=250, cost_usd=0.35),
+        now=t0 + timedelta(seconds=3),
+    )
+    snap_p2 = scope_acc.snapshot()
+    assert snap_p2["totals"]["tokens"] == 850
+    assert snap_p2["totals"]["spendUsd"] == 0.75
+
+    resumed_2 = scope_acc.resume(
+        r_acc.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=4)
+    )
+    assert isinstance(resumed_2, Reservation)
+    assert resumed_2.decision.remaining["tokens"] == 150
+    assert resumed_2.decision.remaining["spendUsd"] == 0.25
+
+    # Terminal settle adds attempt 3 onto attempts 1+2 (850 + 200 = 1050, 0.75 + 0.30 = 1.05).
+    scope_acc.settle(
+        r_acc.id,
+        usage=TokenUsage(input_tokens=100, output_tokens=100, total_tokens=200, cost_usd=0.30),
+        now=t0 + timedelta(seconds=5),
+    )
+    snap_done = scope_acc.snapshot()
+    assert snap_done["totals"]["tokens"] == 1050
+    assert snap_done["totals"]["spendUsd"] == 1.05
+    d_next = scope_acc.reserve(
+        facts, dispatch_id="d2", attempt=2, pid=os.getpid(), now=t0 + timedelta(seconds=6)
+    )
+    assert isinstance(d_next, Decision)
+    assert d_next.allowed is False
+    assert d_next.code == "policy.tokens_exhausted"
+
+    # 3. Unknown consumption on pause stays unknown (never zero) and blocks resume/settle spend.
+    scope_unk = PolicyScope(env, scope_key(dispatch_id="pause-unk")).open(pol_big)
+    r_unk = scope_unk.reserve(facts, dispatch_id="d1", attempt=1, pid=os.getpid(), now=t0)
+    assert isinstance(r_unk, Reservation)
+    scope_unk.pause(
+        r_unk.id,
+        usage=TokenUsage(input_tokens=50, output_tokens=50, total_tokens=100, cost_usd=None),
+        now=t0 + timedelta(seconds=1),
+    )
+    d_unk = scope_unk.resume(r_unk.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=2))
+    assert isinstance(d_unk, Decision)
+    assert d_unk.allowed is False
+    assert d_unk.code == "policy.consumption_unknown"
+    assert d_unk.remaining["spendUsd"] == "unknown"
+    # Even if settled later with known cost, attempt 1's unknown spend never becomes zero.
+    scope_unk.settle(
+        r_unk.id,
+        usage=TokenUsage(input_tokens=10, output_tokens=10, total_tokens=20, cost_usd=0.05),
+        now=t0 + timedelta(seconds=3),
+    )
+    snap_unk = scope_unk.snapshot()
+    assert snap_unk["reservations"][0]["tokens"] == 120
+    assert snap_unk["reservations"][0]["spendUsd"] is None
+    assert snap_unk["totals"]["spendUnknown"] is True
+
+
+def test_check_and_resume_reconcile_dead_sibling_to_uncertain(tmp_path: Path) -> None:
+    env = {"PITWALL_AGENTS_STATE_HOME": str(tmp_path)}
+    t0 = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    facts = RouteFacts(harness="opencode", route="r1", model="m1", local=True)
+    policy = parse_policy(
+        {
+            "schemaVersion": 1,
+            "maxAttempts": 5,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        }
+    )
+    scope = PolicyScope(env, scope_key(dispatch_id="dead-sib")).open(policy)
+
+    dead_a = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_b = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_a_pid = dead_a.pid
+    dead_b_pid = dead_b.pid
+    dead_a.wait(timeout=10)
+    dead_b.wait(timeout=10)
+
+    r_a = scope.reserve(
+        facts, dispatch_id="dA", attempt=1, pid=dead_a_pid, now=t0, alive=lambda _pid: True
+    )
+    r_b = scope.reserve(
+        facts, dispatch_id="dB", attempt=1, pid=dead_b_pid, now=t0, alive=lambda _pid: True
+    )
+    assert isinstance(r_a, Reservation)
+    assert isinstance(r_b, Reservation)
+
+    before_bytes = scope.path.read_bytes()
+    d_check = scope.check(facts, now=t0 + timedelta(seconds=1))
+    assert d_check.allowed is False
+    assert d_check.code == "policy.consumption_unknown"
+    # check() stays read-only on disk.
+    assert scope.path.read_bytes() == before_bytes
+
+    d_resume = scope.resume(r_a.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=2))
+    assert isinstance(d_resume, Decision)
+    assert d_resume.allowed is False
+    assert d_resume.code == "policy.consumption_unknown"
+    # Dead sibling r_b was reconciled to uncertain on disk, while r_a stayed reserved.
+    snap = scope.snapshot()
+    by_id = {entry["id"]: entry for entry in snap["reservations"]}
+    assert by_id[r_b.id]["state"] == "uncertain"
+    assert by_id[r_a.id]["state"] == "reserved"
