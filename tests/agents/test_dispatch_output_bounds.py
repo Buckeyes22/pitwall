@@ -585,3 +585,75 @@ def test_enospc_on_stdout_write_fails_visibly_and_preserves_raw(
     assert evidence_doc["response"] == "unparseable"
     assert verdict(result_doc, evidence_doc) == "failed"
     assert inspect_decision(run_dir) == "failed"
+
+
+def test_agy_error_diagnostic_resolves_large_error_span(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_error = "E" * 5000
+    raw = json.dumps(
+        {
+            "status": "ERROR",
+            "error": long_error,
+            "response": "hidden",
+            "pad": "p" * 70000,
+        }
+    ).encode("utf-8")
+    parsed = get_adapter("agy").parse_output(raw)
+    assert parsed.answer == b""
+    assert parsed.diagnostic is not None
+    assert long_error in parsed.diagnostic
+    assert "__PW" not in parsed.diagnostic
+
+    nested_raw = json.dumps(
+        {
+            "status": "ERROR",
+            "error": {"message": long_error},
+            "pad": "p" * 70000,
+        }
+    ).encode("utf-8")
+    nested_parsed = get_adapter("agy").parse_output(nested_raw)
+    assert nested_parsed.answer == b""
+    assert nested_parsed.diagnostic is not None
+    assert long_error in nested_parsed.diagnostic
+    assert "__PW" not in nested_parsed.diagnostic
+
+    # End-to-end render_output records the resolved diagnostic in stderr.log.
+    payload_path = tmp_path / "agy_error.json"
+    payload_path.write_bytes(raw)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    fake_agy = bin_dir / "agy"
+    fake_agy.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, shutil, sys\n"
+        "with open(os.environ['FAKE_PAYLOAD'], 'rb') as src:\n"
+        "    shutil.copyfileobj(src, sys.stdout.buffer)\n",
+        encoding="utf-8",
+    )
+    fake_agy.chmod(0o755)
+    prompt = tmp_path / "prompt.md"
+    prompt.write_text("agy error prompt\n", encoding="utf-8")
+    (tmp_path / "home").mkdir(parents=True, exist_ok=True)
+    dispatch_id = str(uuid.uuid4())
+    env = {
+        "HOME": str(tmp_path / "home"),
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "XDG_STATE_HOME": str(tmp_path / "state"),
+        "PITWALL_AGENTS_LEDGER": str(tmp_path / "ledger" / "observations.jsonl"),
+        "PITWALL_AGENTS_DISPATCH_ID": dispatch_id,
+        "PITWALL_AGENTS_UNRESTRICTED": "1",
+        "PITWALL_AGENTS_MANAGED_LAUNCH": "1",
+        "FAKE_PAYLOAD": str(payload_path),
+    }
+    monkeypatch.setenv("PATH", env["PATH"])
+    stdout_cap = _CaptureStdout()
+    stderr_cap = io.StringIO()
+    with contextlib.redirect_stdout(stdout_cap), contextlib.redirect_stderr(stderr_cap):
+        exit_code = dispatch.dispatch_legacy("agy", [str(prompt)], environ=env)
+    assert exit_code != 0
+    run_dir = tmp_path / "state" / "pitwall" / "agents" / "runs" / dispatch_id
+    stderr_text = (run_dir / "stderr.log").read_text(encoding="utf-8")
+    assert long_error in stderr_text
+    assert "__PW" not in stderr_text
+    assert "__PW" not in stderr_cap.getvalue()

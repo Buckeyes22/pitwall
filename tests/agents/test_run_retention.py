@@ -881,3 +881,114 @@ def test_cleanup_cli_flags_validation(
         run_store.cleanup_runs(
             os.environ, older_than_seconds=None, remove_all=True, retention_class="bogus"
         )
+
+
+def test_dry_run_and_real_cleanup_parity_for_abandoned_and_terminal_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pitwall.agents import pids, process
+
+    state_root = tmp_path / "state"
+    monkeypatch.setenv("PITWALL_AGENTS_STATE_HOME", str(state_root))
+    age = 10 * 86400
+
+    # 1. Dead supervisor + live matching harness -> both dry-run and real cleanup remove it.
+    live_harness_id = str(uuid.uuid4())
+    live_harness_dir = state_root / "runs" / live_harness_id
+    live_harness_dir.mkdir(parents=True)
+    (live_harness_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "dispatchId": live_harness_id,
+                "state": "running",
+                "supervisor": {"pid": 999991, "pidStartIdentity": "dead-sup"},
+                "harnessProcess": {"pgid": 424242, "pidStartIdentity": "live-harness"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (live_harness_dir / "stdout.log").write_bytes(b"evidence-bytes\n")
+    _age_run(live_harness_dir, age)
+
+    # 2. Dead supervisor + unsignalable harness -> both dry-run and real cleanup keep it.
+    unsignalable_id = str(uuid.uuid4())
+    unsignalable_dir = state_root / "runs" / unsignalable_id
+    unsignalable_dir.mkdir(parents=True)
+    (unsignalable_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "dispatchId": unsignalable_id,
+                "state": "running",
+                "supervisor": {"pid": 999992, "pidStartIdentity": "dead-sup-2"},
+                "harnessProcess": {"pgid": 535353, "pidStartIdentity": "reused-or-gone"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (unsignalable_dir / "stdout.log").write_bytes(b"keep-bytes\n")
+    _age_run(unsignalable_dir, age)
+
+    # 3. Terminal aged run -> both dry-run and real cleanup remove it.
+    terminal_dir = _create_accepted_run(
+        state_root, age_seconds=age, stdout_bytes=b"terminal-bytes\n"
+    )
+
+    terminated_pgids: list[int] = []
+    monkeypatch.setattr(
+        pids,
+        "pid_alive",
+        lambda pid, identity=None: pid == 424242 and identity == "live-harness",
+    )
+    monkeypatch.setattr(
+        pids,
+        "process_identity",
+        lambda pid: "live-harness" if pid == 424242 else None,
+    )
+    monkeypatch.setattr(
+        pids.os,
+        "getpgid",
+        lambda pid: 424242 if pid == 424242 else 1,
+    )
+    monkeypatch.setattr(
+        process,
+        "_terminate_remaining_group",
+        lambda pgid, grace_seconds=2.0: terminated_pgids.append(pgid),
+    )
+
+    before_tree = _snapshot_tree(state_root)
+    dry_report = run_store.plan_cleanup_runs(os.environ, older_than_seconds=None, remove_all=True)
+    assert _snapshot_tree(state_root) == before_tree
+    assert terminated_pgids == []
+
+    dry_remove_by_id = {row["dispatchId"]: row for row in dry_report["remove"]["runs"]}
+    dry_retained_by_id = {row["dispatchId"]: row for row in dry_report["retained"]["runs"]}
+    assert set(dry_remove_by_id) == {live_harness_id, terminal_dir.name}
+    assert set(dry_retained_by_id) == {unsignalable_id}
+    assert dry_retained_by_id[unsignalable_id]["reason"] == "abandoned-retained"
+    live_reason = dry_remove_by_id[live_harness_id].get("reason", "")
+    assert "harness" in live_reason and "terminated" in live_reason
+
+    pre_run_bytes = sum(
+        sum(f.stat().st_size for f in (state_root / "runs" / rid).rglob("*") if f.is_file())
+        for rid in dry_report["remove"]["runIds"]
+    )
+    assert dry_report["remove"]["totalBytes"] == pre_run_bytes
+
+    removed_paths, real_report = run_store.cleanup_runs_report(
+        os.environ, older_than_seconds=None, remove_all=True
+    )
+    assert terminated_pgids == [424242]
+    assert {p.name for p in removed_paths} == set(dry_remove_by_id)
+    assert set(real_report["remove"]["runIds"]) == set(dry_report["remove"]["runIds"])
+    real_remove_by_id = {row["dispatchId"]: row for row in real_report["remove"]["runs"]}
+    assert (
+        real_remove_by_id[terminal_dir.name]["bytes"]
+        == dry_remove_by_id[terminal_dir.name]["bytes"]
+    )
+    assert real_remove_by_id[live_harness_id]["bytes"] >= dry_remove_by_id[live_harness_id]["bytes"]
+    assert set(real_report["retained"]["runIds"]) == set(dry_report["retained"]["runIds"])
+    assert not live_harness_dir.exists()
+    assert not terminal_dir.exists()
+    assert unsignalable_dir.is_dir()

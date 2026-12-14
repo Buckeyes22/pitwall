@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from .harnesses.base import (
@@ -13,6 +14,7 @@ from .harnesses.base import (
     resolve_json_value,
     scan_json_with_spans,
     span_is_nonempty,
+    span_startswith,
     span_stripped_prefix,
     trim_warnings_bounds,
     validate_utf8_chunks,
@@ -76,14 +78,21 @@ def _identity(harness: str, requested: str, observed: str | None) -> str:
     return "match" if requested == observed else "mismatch"
 
 
-def _outcome(data: dict[str, Any]) -> str | None:
+def _outcome(data: dict[str, Any], spans: Mapping[str, JsonByteSpan] | None = None) -> str | None:
+    subtype = data.get("subtype")
+    resolved_subtype = resolve_json_value(subtype, spans) if spans else None
+    subtype_is_error = (
+        span_startswith(resolved_subtype, "error")
+        if resolved_subtype is not None
+        else str(subtype if subtype is not None else "").startswith("error")
+    )
     if (
         data.get("type") in ("error", "turn.failed", "response.failed")
         or data.get("error")
         or data.get("is_error") is True
         or data.get("failed") is True
         or data.get("success") is False
-        or str(data.get("subtype", "")).startswith("error")
+        or subtype_is_error
         or str(data.get("status", "")).lower() in ("error", "failed", "failure")
     ):
         return "provider-error"
@@ -138,7 +147,7 @@ def _stream_inspect(
             return "unparseable", None, []
         kind = event.get("type")
         if not isinstance(kind, str):
-            return _outcome(event) or "unparseable", model, []
+            return _outcome(event, spans) or "unparseable", model, []
         if kind == "warning":
             continue
         if (harness == "codex" and kind == "thread.started") or (
@@ -152,7 +161,7 @@ def _stream_inspect(
             outcome = None
         if kind not in ("agent_settled", "auto_retry_end") and kind != end_kind:
             done = False
-        if error := _outcome(event):
+        if error := _outcome(event, spans):
             outcome = error
         if kind == end_kind:
             model = _observed(event) or model
@@ -177,7 +186,7 @@ def _stream_inspect(
                     text = text or span_is_nonempty(resolved)
             else:
                 model = _observed(part) or model
-                outcome = _outcome(part) or outcome
+                outcome = _outcome(part, spans) or outcome
         elif harness == "pi" and kind in ("message_end", "turn_end", "agent_end"):
             message = event.get("message")
             messages = event.get("messages")
@@ -185,7 +194,7 @@ def _stream_inspect(
                 message = messages[-1]
             if isinstance(message, dict) and message.get("role") == "assistant":
                 model = _observed(message) or model
-                outcome = _outcome(message) or outcome
+                outcome = _outcome(message, spans) or outcome
                 content = message.get("content")
                 if isinstance(content, list):
                     text = any(
@@ -223,7 +232,7 @@ def _stream_inspect(
 def _structured(
     harness: str, value: Any, spans: dict[str, JsonByteSpan]
 ) -> tuple[str, str | None, str | JsonByteSpan | None]:
-    if isinstance(value, dict) and (error := _outcome(value)):
+    if isinstance(value, dict) and (error := _outcome(value, spans)):
         return error, _observed(value), None
     if harness in ("claude", "qwen"):
         if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
@@ -232,7 +241,7 @@ def _structured(
             return "empty", None, None
         record = value[-1]
         field = "result"
-        if record.get("type") != "result" and not _outcome(record):
+        if record.get("type") != "result" and not _outcome(record, spans):
             return "incomplete", None, None
     elif harness in _DOCUMENTS and isinstance(value, dict):
         record = value
@@ -240,7 +249,7 @@ def _structured(
     else:
         return "unparseable", None, None
     model = _observed(record)
-    if problem := _outcome(record):
+    if problem := _outcome(record, spans):
         return problem, model, None
     if "is_error" in record and not isinstance(record["is_error"], bool):
         return "unparseable", model, None
@@ -265,9 +274,14 @@ def _last_line_bounds(raw: bytes, start: int, end: int) -> tuple[int, int]:
     ls = start if nl == -1 else nl + 1
     ls, le = ascii_strip_bounds(raw, ls, end)
     while ls < le and raw[ls] >= 0x80:
+        if (raw[ls] & 0xC0) == 0x80:
+            raise ValueError("invalid UTF-8 sequence")
         char_end = ls + 1
-        while char_end < le and (raw[char_end] & 0xC0) == 0x80:
+        limit = min(le, ls + 4)
+        while char_end < limit and (raw[char_end] & 0xC0) == 0x80:
             char_end += 1
+        if char_end < le and (raw[char_end] & 0xC0) == 0x80:
+            raise ValueError("invalid UTF-8 sequence")
         if raw[ls:char_end].decode("utf-8").isspace():
             ls, le = ascii_strip_bounds(raw, char_end, le)
         else:
@@ -293,11 +307,11 @@ def _inspect(
 ) -> tuple[str, str | None]:
     model = None
     if harness == "hermes" and report:
-        data, _ = _decode(report)
+        data, report_spans = _decode(report)
         if not isinstance(data, dict):
             return "unparseable", None
         model = _observed(data)
-        if failure := _outcome(data):
+        if failure := _outcome(data, report_spans):
             return failure, model
     start, end = trim_warnings_bounds(raw, strip_unicode_ws=True)
     if start >= end:
@@ -313,8 +327,8 @@ def _inspect(
         if _matches_error_line(raw, ls, le) or raw[start : start + 9] == b"Traceback":
             return "provider-error", model
         if raw[ls : ls + 1] in (b"{", b"["):
-            terminal, _ = scan_json_with_spans(raw, ls, le, check_duplicates=True)
-            if isinstance(terminal, dict) and (error := _outcome(terminal)):
+            terminal, terminal_spans = scan_json_with_spans(raw, ls, le, check_duplicates=True)
+            if isinstance(terminal, dict) and (error := _outcome(terminal, terminal_spans)):
                 return error, model
             # Don't let log lines hide an unparsed envelope in raw fallback.
             return "unparseable", model

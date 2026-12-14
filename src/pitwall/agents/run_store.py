@@ -168,13 +168,7 @@ def _prompt_retained(store: RunStore) -> bool | None:
 ABANDONED_HARNESS_GRACE_SECONDS = 2.0
 
 
-def terminate_harness(document: Mapping[str, Any], grace_seconds: float) -> int | None:
-    """End the harness process group recorded in a run document; return its pgid if signalled.
-
-    A supervisor killed outright (SIGKILL, OOM) cannot reap its harness, which runs in its
-    own process group. The group is signalled only when its leader still carries the start
-    identity recorded at launch (``pids.terminate_process_group``).
-    """
+def _harness_process_group(document: Mapping[str, Any]) -> tuple[int, str] | None:
     record = document.get("harnessProcess")
     if not isinstance(record, dict):
         return None
@@ -182,8 +176,33 @@ def terminate_harness(document: Mapping[str, Any], grace_seconds: float) -> int 
     identity = record.get("pidStartIdentity")
     if not isinstance(pgid, int) or isinstance(pgid, bool) or not isinstance(identity, str):
         return None
+    return pgid, identity
+
+
+def _can_terminate_harness(document: Mapping[str, Any]) -> bool:
+    """Read-only predicate matching ``terminate_harness`` without sending signals."""
+    target = _harness_process_group(document)
+    if target is None:
+        return False
+    from .pids import can_terminate_process_group
+
+    pgid, identity = target
+    return can_terminate_process_group(pgid, identity)
+
+
+def terminate_harness(document: Mapping[str, Any], grace_seconds: float) -> int | None:
+    """End the harness process group recorded in a run document; return its pgid if signalled.
+
+    A supervisor killed outright (SIGKILL, OOM) cannot reap its harness, which runs in its
+    own process group. The group is signalled only when its leader still carries the start
+    identity recorded at launch (``pids.terminate_process_group``).
+    """
+    target = _harness_process_group(document)
+    if target is None:
+        return None
     from .pids import terminate_process_group
 
+    pgid, identity = target
     return pgid if terminate_process_group(pgid, identity, grace_seconds) else None
 
 
@@ -1074,27 +1093,30 @@ def _normalize_retention_class(retention_class: str | None) -> str | None:
     raise ValueError(f"unsupported retention class: {retention_class!r}")
 
 
-def _legacy_dry_run_retain_reason(
+def _legacy_dry_run_outcome(
     env: Mapping[str, str], run_dir: Path, *, now: float
-) -> str | None:
+) -> tuple[str | None, bool]:
     if _retain_abandoned_run(run_dir):
-        return "abandoned-retained"
-    if _has_pending_ledger_events(run_dir):
-        return "pending-ledger"
-    if _run_state_is_paused(run_dir):
-        return "paused"
-    if _managed_run_is_live(env, run_dir):
-        return "active"
-    if _standalone_run_may_be_alive(env, run_dir):
-        reason = abandoned_reason(env, run_dir, now=now)
-        if reason is None:
-            return "active"
+        return "abandoned-retained", False
+    would_terminate_harness = False
+    reason = abandoned_reason(env, run_dir, now=now)
+    if reason is not None:
         run_doc = _read_run_document(run_dir)
         if run_doc is not None and "harnessProcess" in run_doc:
-            return "abandoned-retained"
+            if not _can_terminate_harness(run_doc):
+                return "abandoned-retained", False
+            would_terminate_harness = True
+    if _has_pending_ledger_events(run_dir):
+        return "pending-ledger", False
+    if _run_state_is_paused(run_dir):
+        return "paused", False
+    if reason is None and (
+        _managed_run_is_live(env, run_dir) or _standalone_run_may_be_alive(env, run_dir)
+    ):
+        return "active", False
     if _retained_workspace_path(run_dir) is not None:
-        return "retained-workspace"
-    return None
+        return "retained-workspace", False
+    return None, would_terminate_harness
 
 
 def _build_report(
@@ -1232,7 +1254,7 @@ def plan_cleanup_runs(
                 }
             )
             continue
-        retain_reason = _legacy_dry_run_retain_reason(env, path, now=moment)
+        retain_reason, would_terminate_harness = _legacy_dry_run_outcome(env, path, now=moment)
         if retain_reason is not None:
             retained_runs.append(
                 {
@@ -1244,15 +1266,16 @@ def plan_cleanup_runs(
             )
             continue
         bytes_by_class, file_rows = _whole_run_file_breakdown(path, classification.retention_class)
-        remove_runs.append(
-            {
-                "dispatchId": path.name,
-                "retentionClass": classification.retention_class,
-                "bytes": sum(bytes_by_class.values()),
-                "bytesByClass": bytes_by_class,
-                "files": file_rows,
-            }
-        )
+        remove_entry: dict[str, Any] = {
+            "dispatchId": path.name,
+            "retentionClass": classification.retention_class,
+            "bytes": sum(bytes_by_class.values()),
+            "bytesByClass": bytes_by_class,
+            "files": file_rows,
+        }
+        if would_terminate_harness:
+            remove_entry["reason"] = "abandoned: harness would be terminated first"
+        remove_runs.append(remove_entry)
     return _build_report(
         dry_run=True,
         retention_class=normalized_class,
