@@ -25,8 +25,9 @@ pitwall agents runs merge <dispatch-id> [--resume | --abort] [--queue-id ID] [--
 pitwall agents runs land [--queue-id ID] [--json] [--verbose]
 pitwall agents runs evidence <sha>
 pitwall agents runs usage [--session KEY | --current] [--since YYYY-MM-DD] [--json]
+pitwall agents runs timing <dispatch-id> | --workflow ID | --group ID | --queue-task ID [--json]
 pitwall agents runs logs <dispatch-id> [--channel stdout|stderr|both]
-pitwall agents runs cleanup [--older-than DAYS] [--all]
+pitwall agents runs cleanup [--older-than DAYS] [--all] [--dry-run] [--json] [--class raw-diagnostics]
 pitwall agents runs apply [dispatch-id] [--target PATH] [--commits]
 pitwall agents runs discard [dispatch-id] [--yes]
 pitwall agents runs resume <dispatch-id>
@@ -46,6 +47,33 @@ prints one array instead, one object per run with `id`, `provider`, `model`,
 `merged` (whether the current HEAD already contains the run's delivery commit)
 and `corrupt`; an empty state prints `[]`. The tab-separated output is unchanged
 when the flag is absent.
+
+`runs timing` reads `timing.json` for one dispatch id or aggregates timing
+across a workflow (`--workflow ID`), route group (`--group ID`), or queue task
+(`--queue-task ID`). Pass exactly one selector; otherwise it prints an error and
+exits `2`. For a single run, a missing dispatch id exits `1`, while a missing or
+invalid `timing.json` reports that it has no timing record and exits `0` (with
+`--json`, `{"dispatchId": ..., "timing": null, "reason": ..., "message": ...}`).
+For an aggregate, `elapsedMs` is the union of attempt wall intervals,
+`workerMs` is the sum of measured `endToEndMs` values, and `timeToAcceptanceMs`
+runs from the earliest attempt origin (including `queueWait` when measured) to
+the latest `acceptedAt`. Runs without a valid `timing.json` are listed under
+`unfinished` and are never counted as zero. `--json` prints the raw timing
+record for one run or the aggregate summary object.
+
+`runs cleanup` requires `--older-than DAYS` or `--all` (otherwise it exits
+`2`). `--dry-run` previews the cleanup without modifying any state, logs,
+ledger, or run files: it reports what would be removed and byte totals per
+retention class (`recovery`, `accepted`, and `raw-diagnostic`), plus which runs
+would be retained and why. `--json` prints the structured preview or cleanup
+report instead of plain text. `--class raw-diagnostics` prunes only heavy
+diagnostic logs (`harness-output.jsonl`, `stderr.log`, and rotated
+`stdout.attempt<N>.log` / `stderr.attempt<N>.log`) from accepted terminal runs,
+writing `retention.json` (file names, byte sizes, and streamed SHA-256 digests)
+atomically before deleting them. Runs in the `recovery` class (active, paused,
+abandoned with unconfirmed cleanup, pending staged ledger events, retained
+isolated workspace, or non-accepted terminal state) are never touched by
+`--class raw-diagnostics`.
 
 Every command that takes a dispatch id accepts a unique prefix. When a prefix
 matches more than one run, the command stops before touching anything and names
