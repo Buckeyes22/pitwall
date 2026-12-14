@@ -16,7 +16,7 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate R19-A; run R19-B; then full validation, independent review and the controlled benchmark on the final candidate. |
+| Next action | Integrate R17-E and U6; review slices A and C; then full validation, the controlled benchmark on the final candidate, PR and installation. |
 
 ## Packages
 
@@ -96,7 +96,13 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | R18-C spec policy and auto-answers | Gemini via Antigravity | f70f38e6 | report + diff | workflow and queue policy keys; auto-answer refused before any model call | 12 spec tests, 830 related | dispatch, policy | Integrated after one correction narrowing the retry exclusion to policy refusals. |
 | R17-D bounded copies (D08) | Gemini via Antigravity | r2/r17-b | report + diff | 64 MiB peak at most 3x output | memory tests, 970 harness/adapter tests | policy, timing | Integrated. Peak 402,661,319 B to 134,482,074 B (2.004x) at 64 MiB; integrator differential fuzz of the span scanner against json.loads: 1,920 cases, 0 mismatches. |
 | R2-DOCS CLI reference | Gemini via Antigravity | integration | report + diff | docs/parser gate green | docs gate, link check | src/ | Integrated. |
-| R19-A routing explanation | Gemini via Antigravity | f70f38e6 | report + diff | zero side effects; frozen-snapshot parity; redaction | explain tests | dispatch | Running |
+| R19-A routing explanation | Gemini via Antigravity | f70f38e6 | report + diff | zero side effects; frozen-snapshot parity; redaction | 12 explain tests, 408 related | dispatch | Integrated. Integrator smoke: `profiles resolve glm --explain --json` on an empty state root wrote no files and contained no URL or email. |
+| R19-B decision trace | Gemini via Antigravity | b9f0add4 | report + diff | sidecar per dispatch; parity; redaction; board and runs show | 7 trace tests, 765 related | route_explain, policy | Integrated. Integrator check: trace adds about 4 ms per dispatch; group IDs are validated as UUIDs before any path use. |
+| VERSION 0.3.0a3 | Gemini via Antigravity | d387559b | report + diff | lock and SBOM via uv 0.13.15; history untouched | release tests | src/ | Integrated. |
+| Review slice B (R17) | Grok Build | integration | findings file | independent | reproduced findings | all | Done: 4 findings, all confirmed; admitted as D09. |
+| R17-E review fixes (D09) | Gemini via Antigravity | integration | report + diff | 4 reproducers fixed; E17 rerun | regression tests | scripts/release | Running |
+| U6 benchmark resolution (D10) | Grok Build | integration | report + diff | 1 ms external resolution | fixture timing tests | src/ | Running |
+| Review slice A (R16, R18) | GLM-5.4 via OpenCode | integration | findings file | independent | reproduced findings | all | Running |
 
 ## Release 2 closure
 
