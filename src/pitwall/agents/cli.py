@@ -181,6 +181,170 @@ def _runs_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _format_timing_ms(value: int | None) -> str:
+    return f"{value}ms" if value is not None else "-"
+
+
+def _run_timing_state(run_dir: Path) -> str:
+    for filename, key in (("result.json", "status"), ("run.json", "state")):
+        path = run_dir / filename
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if isinstance(doc, dict):
+            value = doc.get(key)
+            if isinstance(value, str) and value:
+                return value
+    return "unknown"
+
+
+def _format_single_timing(record: Mapping[str, Any], phases: tuple[str, ...]) -> str:
+    lines = [
+        f"dispatch: {record['dispatchId']}",
+        f"wall: {record['wallStartedAt']} -> {record['wallFinishedAt']}",
+        "phases:",
+    ]
+    phases_ms = record["phasesMs"]
+    for phase in phases:
+        lines.append(f"  {phase}: {_format_timing_ms(phases_ms[phase])}")
+    lines.append(f"endToEndMs: {_format_timing_ms(record['endToEndMs'])}")
+    lines.append(f"otherMs: {_format_timing_ms(record['otherMs'])}")
+    lines.append(f"acceptedAt: {record['acceptedAt'] or '-'}")
+    resources = record["resources"]
+    lines.append("resources:")
+    for key in (
+        "cpuUserMs",
+        "cpuSystemMs",
+        "childCpuUserMs",
+        "childCpuSystemMs",
+        "peakRssKiB",
+        "childPeakRssKiB",
+        "runDirBytes",
+    ):
+        value = resources.get(key)
+        lines.append(f"  {key}: {value if value is not None else '-'}")
+    artifacts = resources.get("artifactBytes") or {}
+    if artifacts:
+        rendered_artifacts = ", ".join(f"{name}={size}" for name, size in sorted(artifacts.items()))
+        lines.append(f"  artifactBytes: {rendered_artifacts}")
+    else:
+        lines.append("  artifactBytes: -")
+    return "\n".join(lines)
+
+
+def _format_aggregate_timing(
+    selector_label: str, summary: Mapping[str, Any], phases: tuple[str, ...]
+) -> str:
+    unfinished = summary["unfinished"]
+    counts = summary["counts"]
+    counts_text = (
+        " ".join(f"{state}={count}" for state, count in sorted(counts.items())) if counts else "-"
+    )
+    unfinished_text = ", ".join(unfinished) if unfinished else "-"
+    lines = [
+        f"selector: {selector_label}",
+        (
+            f"attempts: {summary['attempts']} "
+            f"(measured: {summary['measured']}, unfinished: {len(unfinished)})"
+        ),
+        f"counts: {counts_text}",
+        f"unfinished: {unfinished_text}",
+        f"elapsedMs: {_format_timing_ms(summary['elapsedMs'])}",
+        f"workerMs: {_format_timing_ms(summary['workerMs'])}",
+        f"timeToAcceptanceMs: {_format_timing_ms(summary['timeToAcceptanceMs'])}",
+        "phases:",
+    ]
+    phases_ms = summary["phasesMs"]
+    phases_unmeasured = summary["phasesUnmeasured"]
+    for phase in phases:
+        lines.append(
+            f"  {phase}: {_format_timing_ms(phases_ms[phase])} "
+            f"(unmeasured: {phases_unmeasured[phase]})"
+        )
+    return "\n".join(lines)
+
+
+def _runs_timing(args: argparse.Namespace) -> int:
+    from . import timing
+    from .paths import state_root
+
+    selectors = [
+        ("dispatch_id", args.dispatch_id),
+        ("--workflow", args.workflow_id),
+        ("--group", args.group),
+        ("--queue-task", args.queue_task_id),
+    ]
+    selected = [(name, value) for name, value in selectors if value is not None]
+    if len(selected) != 1:
+        print(
+            "pitwall agents: runs timing requires exactly one of <dispatch-id>, "
+            "--workflow, --group, or --queue-task",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.dispatch_id is not None:
+        try:
+            path = find_run(os.environ, args.dispatch_id)
+        except FileNotFoundError as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        record, reason = timing.read_timing(path)
+        if record is None:
+            if args.json_output:
+                print(
+                    json.dumps(
+                        {
+                            "dispatchId": path.name,
+                            "timing": None,
+                            "reason": reason,
+                            "message": "no timing record (older build or interrupted)",
+                        },
+                        sort_keys=True,
+                    )
+                )
+            elif reason == "missing":
+                print(f"run {path.name}: no timing record (older build or interrupted)")
+            else:
+                print(f"run {path.name}: no timing record ({reason}; older build or interrupted)")
+            return 0
+        if args.json_output:
+            print(json.dumps(record, sort_keys=True))
+            return 0
+        print(_format_single_timing(record, timing.PHASES))
+        return 0
+
+    root = state_root(os.environ)
+    records: list[dict[str, Any]] = []
+    unfinished: list[str] = []
+    states: dict[str, str] = {}
+    for dispatch_id, record, _reason in timing.scan_timing(
+        root,
+        workflow_id=args.workflow_id,
+        group=args.group,
+        queue_task_id=args.queue_task_id,
+    ):
+        if record is None:
+            unfinished.append(dispatch_id)
+        else:
+            records.append(record)
+            states[dispatch_id] = _run_timing_state(root / "runs" / dispatch_id)
+
+    summary = timing.aggregate(records, unfinished=unfinished, states=states)
+    if args.json_output:
+        print(json.dumps(summary, sort_keys=True))
+        return 0
+    if args.workflow_id is not None:
+        selector_label = f"workflow={args.workflow_id}"
+    elif args.group is not None:
+        selector_label = f"group={args.group}"
+    else:
+        selector_label = f"queue-task={args.queue_task_id}"
+    print(_format_aggregate_timing(selector_label, summary, timing.PHASES))
+    return 0
+
+
 def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     """Resolve an omitted id from the current checkout's ``pitwall-agents/`` branch.
 
@@ -2345,6 +2509,24 @@ def _add_run_commands(subparsers: Any) -> None:
     usage.add_argument(
         "--json", action="store_true", dest="json_output", help="Print the report as JSON."
     )
+    timing_cmd = run_commands.add_parser(
+        "timing",
+        help="Show timing breakdown for one run or an aggregated workflow, group, or queue task.",
+    )
+    timing_cmd.add_argument("dispatch_id", nargs="?", default=None)
+    timing_selector = timing_cmd.add_mutually_exclusive_group()
+    timing_selector.add_argument(
+        "--workflow", dest="workflow_id", help="Aggregate timing for this workflow id."
+    )
+    timing_selector.add_argument(
+        "--group", dest="group", help="Aggregate timing for this route group."
+    )
+    timing_selector.add_argument(
+        "--queue-task", dest="queue_task_id", help="Aggregate timing for this queue task id."
+    )
+    timing_cmd.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the timing report as JSON."
+    )
     repair = run_commands.add_parser(
         "repair-ledger", help="Reconcile deferred reporting rows without dispatch."
     )
@@ -2870,6 +3052,8 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_path(args.dispatch_id, args.cd)
     if args.runs_command == "usage":
         return _runs_usage(args)
+    if args.runs_command == "timing":
+        return _runs_timing(args)
     if args.runs_command == "repair-ledger":
         from .ledger_repair import reconcile
 

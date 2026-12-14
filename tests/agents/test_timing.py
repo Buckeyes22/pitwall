@@ -27,7 +27,9 @@ from pitwall.agents.timing import (
     build_record,
     process_age_ms,
     read_timing,
+    record_acceptance,
     resource_snapshot,
+    scan_timing,
     validate_timing,
     write_timing,
 )
@@ -52,8 +54,10 @@ def _sample_record(
     dispatch_id: str | None = None,
     started: datetime | None = None,
     finished: datetime | None = None,
+    accepted_at: datetime | None = None,
     end_to_end_ms: int = 2500,
     phases: dict[str, int] | None = None,
+    correlation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     fake = FakeClock()
     clock = PhaseClock(clock=fake)
@@ -61,20 +65,23 @@ def _sample_record(
         clock.add(phase, ms)
     t0 = started or datetime(2026, 12, 13, 10, 0, 0, tzinfo=UTC)
     t1 = finished or (t0 + timedelta(milliseconds=end_to_end_ms))
+    corr: dict[str, Any] = {
+        "workflowId": "wf-1",
+        "taskId": "task-1",
+        "group": "grp-a",
+        "attempt": 1,
+        "queueTaskId": None,
+        "parentDispatchId": None,
+    }
+    if correlation is not None:
+        corr.update(correlation)
     return build_record(
         clock=clock,
         dispatch_id=dispatch_id or str(uuid.uuid4()),
         wall_started_at=t0,
         wall_finished_at=t1,
         end_to_end_ms=end_to_end_ms,
-        correlation={
-            "workflowId": "wf-1",
-            "taskId": "task-1",
-            "group": "grp-a",
-            "attempt": 1,
-            "queueTaskId": None,
-            "parentDispatchId": None,
-        },
+        correlation=corr,
         resources={
             "cpuUserMs": 12,
             "cpuSystemMs": 3,
@@ -85,6 +92,7 @@ def _sample_record(
         },
         run_dir_bytes=1024,
         artifact_bytes={"run.json": 512, "stdout.log": 512},
+        accepted_at=accepted_at,
     )
 
 
@@ -254,6 +262,11 @@ def test_build_record_and_validate_round_trip_with_pre_entry_phases() -> None:
         lambda d: d.__setitem__("unmeasured", []),
         lambda d: d.__setitem__("schemaVersion", 2),
         lambda d: d["resources"].__setitem__("cpuUserMs", True),
+        lambda d: d.pop("acceptedAt"),
+        lambda d: d.__setitem__("acceptedAt", "2026-12-13T09:59:59.000Z"),
+        lambda d: d.__setitem__("acceptedAt", "2026-12-13T10:00:05+00:00"),
+        lambda d: d.__setitem__("acceptedAt", "2026-12-13T10:00:05Z"),
+        lambda d: d.__setitem__("acceptedAt", 12345),
     ],
 )
 def test_validate_timing_rejects_invalid_records(mutator: Any) -> None:
@@ -377,6 +390,7 @@ def test_aggregate_empty_and_unfinished_only() -> None:
     assert empty["unfinished"] == []
     assert empty["elapsedMs"] is None
     assert empty["workerMs"] is None
+    assert empty["timeToAcceptanceMs"] is None
     assert empty["counts"] == {}
     assert all(v is None for v in empty["phasesMs"].values())
     assert all(v == 0 for v in empty["phasesUnmeasured"].values())
@@ -387,6 +401,172 @@ def test_aggregate_empty_and_unfinished_only() -> None:
     assert only_unfinished["unfinished"] == ["pending-1"]
     assert only_unfinished["elapsedMs"] is None
     assert only_unfinished["workerMs"] is None
+    assert only_unfinished["timeToAcceptanceMs"] is None
+
+
+def test_record_acceptance_updates_verification_accepted_at_and_unmeasured(tmp_path: Path) -> None:
+    t0 = datetime(2026, 12, 13, 10, 0, 0, tzinfo=UTC)
+    record = _sample_record(started=t0, finished=t0 + timedelta(seconds=2))
+    assert record["acceptedAt"] is None
+    assert record["phasesMs"]["verification"] is None
+    assert "verification" in record["unmeasured"]
+    write_timing(tmp_path, record)
+
+    # First call: failed gate records verification ms without acceptance.
+    assert record_acceptance(tmp_path, verification_ms=350, accepted_at=None) is True
+    updated, reason = read_timing(tmp_path)
+    assert reason is None
+    assert updated is not None
+    assert updated["phasesMs"]["verification"] == 350
+    assert updated["acceptedAt"] is None
+    assert "verification" not in updated["unmeasured"]
+
+    # Second call: accumulates verification ms and records acceptedAt.
+    accepted_time = t0 + timedelta(seconds=5, milliseconds=250)
+    assert record_acceptance(tmp_path, verification_ms=150, accepted_at=accepted_time) is True
+    final_rec, reason = read_timing(tmp_path)
+    assert reason is None
+    assert final_rec is not None
+    assert final_rec["phasesMs"]["verification"] == 500
+    assert final_rec["acceptedAt"] == "2026-12-13T10:00:05.250Z"
+    assert "verification" not in final_rec["unmeasured"]
+
+
+def test_record_acceptance_returns_false_on_missing_invalid_or_bad_inputs(tmp_path: Path) -> None:
+    # Missing file
+    assert record_acceptance(tmp_path, verification_ms=10, accepted_at=None) is False
+
+    # Corrupt JSON
+    (tmp_path / FILE_NAME).write_text("{not json", encoding="utf-8")
+    assert record_acceptance(tmp_path, verification_ms=10, accepted_at=None) is False
+
+    # Invalid timing record
+    bad = copy.deepcopy(_sample_record())
+    bad["endToEndMs"] = -5
+    (tmp_path / FILE_NAME).write_text(json.dumps(bad), encoding="utf-8")
+    assert record_acceptance(tmp_path, verification_ms=10, accepted_at=None) is False
+
+    # Valid file with invalid arguments leaves file unchanged and returns False.
+    t0 = datetime(2026, 12, 13, 10, 0, 0, tzinfo=UTC)
+    valid = _sample_record(started=t0, finished=t0 + timedelta(seconds=2))
+    write_timing(tmp_path, valid)
+    assert record_acceptance(tmp_path, verification_ms=-1, accepted_at=None) is False
+    assert record_acceptance(tmp_path, verification_ms=True, accepted_at=None) is False
+    assert (
+        record_acceptance(
+            tmp_path,
+            verification_ms=10,
+            accepted_at=t0 - timedelta(seconds=1),
+        )
+        is False
+    )
+    after, reason = read_timing(tmp_path)
+    assert reason is None
+    assert after == valid
+
+
+def test_aggregate_time_to_acceptance_across_failed_attempt_and_accepted_retry() -> None:
+    t0 = datetime(2026, 12, 13, 10, 0, 0, tzinfo=UTC)
+    id1 = str(uuid.uuid4())
+    id2 = str(uuid.uuid4())
+
+    # Attempt 1 became ready at t0, waited 3000ms in queue, started at t0+3s, failed without acceptance.
+    r1 = _sample_record(
+        dispatch_id=id1,
+        started=t0 + timedelta(seconds=3),
+        finished=t0 + timedelta(seconds=8),
+        end_to_end_ms=5_000,
+        phases={"queueWait": 3_000, "harnessRuntime": 4_500},
+        accepted_at=None,
+    )
+    # Attempt 2 retried at t0+10s with 500ms queueWait, finished at t0+14s, accepted at t0+16.250s.
+    r2 = _sample_record(
+        dispatch_id=id2,
+        started=t0 + timedelta(seconds=10),
+        finished=t0 + timedelta(seconds=14),
+        end_to_end_ms=4_000,
+        phases={"queueWait": 500, "harnessRuntime": 3_500, "verification": 2_250},
+        accepted_at=t0 + timedelta(seconds=16, milliseconds=250),
+    )
+
+    agg = aggregate([r1, r2], unfinished=["u-1"], states={id1: "failed", id2: "succeeded"})
+    # Latest acceptedAt (t0+16.250s) minus earliest (wallStartedAt - queueWait = t0) = 16250ms.
+    assert agg["timeToAcceptanceMs"] == 16_250
+    assert agg["unfinished"] == ["u-1"]
+    assert agg["attempts"] == 3
+    assert agg["measured"] == 2
+
+
+def test_scan_timing_streams_and_filters_including_unfinished_runs(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    id_wf_ok = str(uuid.uuid4())
+    id_wf_unfinished = str(uuid.uuid4())
+    id_group = str(uuid.uuid4())
+    id_queue = str(uuid.uuid4())
+    id_queue_unfinished = str(uuid.uuid4())
+
+    # 1. Measured workflow run
+    r_wf = _sample_record(
+        dispatch_id=id_wf_ok,
+        correlation={"workflowId": "wf-alpha", "group": None, "queueTaskId": None},
+    )
+    write_timing(runs_dir / id_wf_ok, r_wf)
+
+    # 2. Unfinished workflow run (run.json only, no timing.json)
+    unfinished_dir = runs_dir / id_wf_unfinished
+    unfinished_dir.mkdir(parents=True)
+    (unfinished_dir / "run.json").write_text(
+        json.dumps({"dispatchId": id_wf_unfinished, "workflowId": "wf-alpha", "state": "running"}),
+        encoding="utf-8",
+    )
+
+    # 3. Measured route group run
+    r_grp = _sample_record(
+        dispatch_id=id_group,
+        correlation={"workflowId": None, "group": "grp-fast", "queueTaskId": None},
+    )
+    write_timing(runs_dir / id_group, r_grp)
+
+    # 4. Measured queue task run
+    r_qt = _sample_record(
+        dispatch_id=id_queue,
+        correlation={"workflowId": "q-1", "group": None, "queueTaskId": "T-001"},
+    )
+    write_timing(runs_dir / id_queue, r_qt)
+
+    # 5. Unfinished queue task run referenced via queues/<key>/queue.json
+    qt_unfinished_dir = runs_dir / id_queue_unfinished
+    qt_unfinished_dir.mkdir(parents=True)
+    (qt_unfinished_dir / FILE_NAME).write_text("{corrupt", encoding="utf-8")
+    q_dir = tmp_path / "queues" / "repo-key"
+    q_dir.mkdir(parents=True)
+    (q_dir / "queue.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "tasks": [{"id": "T-001", "attempts": [{"dispatchId": id_queue_unfinished}]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    gen = scan_timing(tmp_path, workflow_id="wf-alpha")
+    assert iter(gen) is gen  # streaming generator
+    wf_rows = {did: (rec, reason) for did, rec, reason in gen}
+    assert set(wf_rows) == {id_wf_ok, id_wf_unfinished}
+    assert wf_rows[id_wf_ok] == (r_wf, None)
+    assert wf_rows[id_wf_unfinished] == (None, "missing")
+
+    grp_rows = {did: (rec, reason) for did, rec, reason in scan_timing(tmp_path, group="grp-fast")}
+    assert set(grp_rows) == {id_group}
+    assert grp_rows[id_group] == (r_grp, None)
+
+    qt_rows = {
+        did: (rec, reason) for did, rec, reason in scan_timing(tmp_path, queue_task_id="T-001")
+    }
+    assert set(qt_rows) == {id_queue, id_queue_unfinished}
+    assert qt_rows[id_queue] == (r_qt, None)
+    assert qt_rows[id_queue_unfinished] == (None, "unreadable")
 
 
 def test_import_weight_stays_stdlib_lightweight() -> None:
