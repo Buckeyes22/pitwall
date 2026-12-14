@@ -12,20 +12,20 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Branch | `feat/routing-release-2` |
 | Integration worktree | the integrator's Release 2 worktree (local path kept private) |
 | Base | public main `16931f0fcc7358e3dc7416b4bf09b32f1c7a871c` plus the carried Release 1 closeout records |
-| Candidate | `14251dc2946383649b9d53237d6fe0dae140273b` (code); later commits change only docs |
+| Candidate | `f03d7b35` (code: Merge B2, D16); later commits change only docs |
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Final validation on the benchmark host at 14251dc2 (controlled benchmark with the stamped wheel, CI test job, integration, full journey runner); then evidence E16–E19, PII scan, one public PR, CI on Linux and macOS, merge with expected head, post-merge CI, installation and closure. Local at 14251dc2: CI lint mirror 21/21, semgrep 0, secrets 1,547 reviewed, smoke passed. |
+| Next action | One public PR, CI on Linux and macOS, merge with expected head, post-merge CI, local main, installation and closure. Final validation: controlled benchmark at be61d711 all ten gates pass (E16); benchmark host at be61d711: CI test job 12,293 passed, coverage 84.17%, property 151, fuzz 149, integration 333, smoke passed; full journey runner at f03d7b35 42 passed, 0 failed (MATRIX 1,463 surfaces, 1,686 bound cases, 0 unbound, 0 failing) after D16; local at f03d7b35: CI lint mirror 21/21, secrets 1,547 reviewed. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R16](scope.md#r16) | R09, R11 (Done, E09, E11) | Review | integrator | `src/pitwall/agents/timing.py` (new), dispatch, scheduler, queue runner and group timing hooks, `runs timing` CLI, benchmark script and tests | E16 | Final candidate validation (D14, D15 integrated) |
-| [R17](scope.md#r17) | R09, R16 | Review | integrator | output tail and hashing paths, `session_usage` streaming, retention classes in existing cleanup helpers | E17 | Final candidate validation (D14, D15 integrated) |
-| [R18](scope.md#r18) | R04, R10, R16 | Review | integrator | optional task policy, reservations, enforcement at every launch path | E18 | Final candidate validation (D14, D15 integrated) |
-| [R19](scope.md#r19) | R02, R10, R18 | Review | integrator | offline preview in profile resolution, decision trace in run inspection and board | E19 | Final candidate validation (D14, D15 integrated) |
+| [R16](scope.md#r16) | R09, R11 (Done, E09, E11) | Review | integrator | `src/pitwall/agents/timing.py` (new), dispatch, scheduler, queue runner and group timing hooks, `runs timing` CLI, benchmark script and tests | E16 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
+| [R17](scope.md#r17) | R09, R16 | Review | integrator | output tail and hashing paths, `session_usage` streaming, retention classes in existing cleanup helpers | E17 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
+| [R18](scope.md#r18) | R04, R10, R16 | Review | integrator | optional task policy, reservations, enforcement at every launch path | E18 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
+| [R19](scope.md#r19) | R02, R10, R18 | Review | integrator | offline preview in profile resolution, decision trace in run inspection and board | E19 | Validated at f03d7b35 (D14, D15, D16 integrated); awaiting PR |
 
 ## R16 measurement contract (frozen 2026-12-13)
 
@@ -115,6 +115,8 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 | E1 policy resume corrections (D14) | Gemini via Antigravity | 97937a6c | report + diff | findings 1, 2, 3 | 135 focused; 3 new tests fail on base, one existing test made deterministic | group redaction | Integrated at 97937a6c..782fc2f4; integrator reran 3 failed on base, 3 passed after. |
 | E2 group redaction (D14) | Grok Build | 97937a6c | report + diff | finding 4 | 43 related; 1 new test fails on base | policy | Integrated at 782fc2f4; integrator reran 1 failed on base, 1 passed after; append conflict kept both tests; 152 related passed, mypy clean. |
 | J1 journey surface coverage (D15) | Grok Build | ea574914 | report + diff | J36: runs timing fixture, 613 surfaces | 2 registration tests, 40 release, 24 docs | src/ | Integrated at 14251dc2; integrator reran 2 passed. |
+| B1 binding refresh (D16) | GLM-5.4 via OpenCode | be61d711 | report + diff | 653 stale journey-rule hashes | 137 acceptance tests; 0 hash mismatches of 1,686 | release_acceptance/ | Integrated at c7c5664b. |
+| B2 hermetic benchmark binding (D16) | Grok Build | a5a182c2 | report + diff | bound node passes in its lane | 40 moved tests, 531 acceptance tests | tests/, release_acceptance/ | First attempt stopped correctly (lane rule); second moved the tests. Integrated at f03d7b35; journeys 42 passed. |
 
 ## Release 2 closure
 
