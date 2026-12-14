@@ -26,6 +26,7 @@ from .gate_config import (
     parse_gate_config,
 )
 from .harnesses import get_adapter
+from .policy import PolicyError, parse_policy
 from .result import POLICY_VERSION
 
 
@@ -440,6 +441,7 @@ def _normalize_task(
             "merge",
             "fixRoute",
             "maxFixRounds",
+            "policy",
         },
     )
 
@@ -466,9 +468,16 @@ def _normalize_task(
         mode == "read" and expected in ("change", "no-change")
     ):
         _fail(f"tasks.{task_name}.expect is incompatible with task mode")
-    for policy in ("strictIdentity", "requireVerification"):
-        if policy in task_def and type(task_def[policy]) is not bool:
-            _fail(f"tasks.{task_name}.{policy} must be boolean")
+    for flag in ("strictIdentity", "requireVerification"):
+        if flag in task_def and type(task_def[flag]) is not bool:
+            _fail(f"tasks.{task_name}.{flag} must be boolean")
+
+    normalized_policy: dict[str, Any] | None = None
+    if "policy" in task_def:
+        try:
+            normalized_policy = parse_policy(task_def["policy"]).to_dict()
+        except PolicyError as exc:
+            _fail(f"tasks.{task_name}.policy: {exc}")
     if (task_def.get("requireVerification") or expected == "no-change") and not (
         task_def.get("verify") or task_def.get("gates") or task_def.get("merge")
     ):
@@ -594,6 +603,8 @@ def _normalize_task(
         normalized_task["askSupport"] = True
     if max_asks is not None:
         normalized_task["maxAsks"] = max_asks
+    if normalized_policy is not None:
+        normalized_task["policy"] = normalized_policy
     return normalized_task
 
 

@@ -123,6 +123,10 @@ While a dispatch has open asks (a tier-4 child pauses on them; a tier-1 child wa
 
 One attempt is the default, so retries are disabled unless configured. Usage/configuration errors are never retried. A write retry receives a fresh dispatch ID and isolated worktree. Verification commands are argument arrays executed directly without a shell inside the task workspace. Provider success with passing checks becomes `verified`; a failed check becomes `verification_failed`.
 
+## Task policy
+
+Each task may declare an optional `policy` object (`schemaVersion: 1`, plus any of `providers`, `routes`, `locality`, `maxAttempts`, `maxElapsedMs`, `maxConcurrency`, `tokens`, `spendUsd`). Invalid policy documents are rejected at load time before any run directory is created. When set, every attempt, retry, fix round, and resume shares the scope `workflow/<workflowId>/<taskId>` across launches via `PITWALL_AGENTS_POLICY_SCOPE` and `PITWALL_AGENTS_POLICY_FILE`, and auto-answers are evaluated read-only against the policy before calling `autoAnswer`.
+
 ## Verified delivery, fix rounds, and merge
 
 A task with `gates` or `merge` takes the delivery path instead of the plain verification path; a task with neither is unchanged. The runtime commits the finished worktree, runs the maintainer's `quick` gates on that exact commit, records commit-bound evidence, repeats with bounded fix rounds when a gate is red, and optionally merges the result onto an integration branch. `runs land` is the only step that moves the base branch. See [verified delivery](delivery.md) for the commit, gate, evidence, fix-round, integration-branch, land, and push-guard contracts and their stated limits.
