@@ -16,7 +16,7 @@ from unittest import mock
 import jsonschema
 import pytest
 
-from pitwall.agents import dispatch
+from pitwall.agents import dispatch, policy
 from pitwall.agents.mailbox import Mailbox
 from pitwall.agents.policy import POLICY_ENV_VAR, PolicyScope, load_policy, parse_policy, scope_key
 from pitwall.agents.resources import read_resource_json
@@ -1409,7 +1409,7 @@ def test_resume_elapsed_exhausted_does_not_leave_reservation_reserved(
         return created_at + timedelta(milliseconds=3000 if calls == 1 else 5000)
 
     with monkeypatch.context() as patch:
-        patch.setattr(dispatch.policy, "_coerce_now", _ticking_now)
+        patch.setattr(policy, "_coerce_now", _ticking_now)
         patch.setattr("sys.stdout", _CaptureStdout())
         with contextlib.redirect_stderr(io.StringIO()):
             code = dispatch.resume_legacy(

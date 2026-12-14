@@ -20,33 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from .timing import PhaseClock
 
-from pitwall.providers.model_studio import catalog as model_studio
-
-from .broker import (
-    PITWALL_SUBSCRIPTION_TOKEN_ENV,
-    PITWALL_TOKEN_ENV,
-    PITWALL_URL_ENV,
-    PitwallError,
-    PitwallSyncError,
-    create_subscription,
-    fetch_capability,
-    parse_interval,
-    proxy_base_url,
-    read_channel_inbox,
-    record_sync,
-    refreshed_entry,
-    resolve_pitwall_api_token,
-    resolve_subscription_token,
-    run_receiver,
-    webhook_secret_export_env,
-)
-from .capability_inventory import write_inventory
-from .channel import ORCHESTRATOR_SESSION_ENV, answer_ask
-from .doctor import run_doctor
-from .endpoints import DiscoveryError, discover_models
 from .errors import EX_CONFIG, ProfileConfigError, ProfileSyncError, UsageError
-from .execution import ExecutionError, child_execution, distribution_version
-from .harnesses.inventory import inspect_harnesses, render_table
 from .installation import python_requirement, supported_python
 from .mailbox import STEER_KINDS, MailboxError
 from .migrate_env import legacy_env_refusal
@@ -65,10 +39,6 @@ from .profiles import (
     resolved_endpoint,
     save_profiles,
 )
-from .profiles_probe import DEFAULT_TIMEOUT, probe_profile
-from .profiles_resolve import describe_profile, dispatch_profile, resolve_profile
-from .profiles_setup import run_profiles_setup
-from .profiles_sync import apply_plan, plan_sync, render_diff
 from .registry import RegistryError, load_registry
 from .resources import ResourceError, read_resource_json
 from .run_store import (
@@ -80,17 +50,6 @@ from .run_store import (
     reconcile_run,
     terminate_harness,
 )
-from .scheduler import (
-    WorkflowRunError,
-    cancel_workflow,
-    list_workflows,
-    resume_workflow,
-    run_workflow,
-    show_workflow,
-)
-from .setup import HarnessSetupError, run_harness_setup, run_pi_setup
-from .workflow import WorkflowError
-from .workspace import WorkspaceError, apply_run, discard_run, inspect_run, load_worktree_metadata
 
 
 def _run_summary(path: Path, *, merged: bool) -> dict[str, Any]:
@@ -137,6 +96,7 @@ def _run_summary(path: Path, *, merged: bool) -> dict[str, Any]:
 def _merged_runs() -> dict[str, bool]:
     """Which runs' recorded delivery commits the current HEAD already contains."""
 
+    from .workspace import WorkspaceError
     from .worktree_report import WorktreeReportError, collect
 
     try:
@@ -361,7 +321,7 @@ def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
 
     if dispatch_id is not None:
         return dispatch_id
-    from .workspace import _run_git
+    from .workspace import WorkspaceError, _run_git
 
     branch = ""
     result: subprocess.CompletedProcess[bytes] | None
@@ -657,6 +617,8 @@ def _runs_diff(dispatch_id: str | None) -> int:
 
 
 def _runs_apply(dispatch_id: str | None, target: Path, commits: bool) -> int:
+    from .workspace import WorkspaceError, apply_run
+
     dispatch_id = _infer_dispatch_id(dispatch_id, "apply")
     if dispatch_id is None:
         return 2
@@ -687,6 +649,8 @@ def _runs_apply(dispatch_id: str | None, target: Path, commits: bool) -> int:
 
 
 def _runs_discard(dispatch_id: str | None, yes: bool) -> int:
+    from .workspace import WorkspaceError, discard_run, inspect_run, load_worktree_metadata
+
     dispatch_id = _infer_dispatch_id(dispatch_id, "discard")
     if dispatch_id is None:
         return 2
@@ -774,6 +738,7 @@ def _runs_deliver(dispatch_id: str) -> int:
     from .delivery import deliver
     from .evidence import EvidenceStore, GateRunLog
     from .gates import NoGatesConfigured, run_gates
+    from .workspace import WorkspaceError, load_worktree_metadata
 
     repo_root = Path.cwd()
     try:
@@ -870,7 +835,7 @@ def _runs_merge(
 ) -> int:
     from .evidence import EvidenceStore, GateRunLog
     from .merge import MergeStateError, merge_task
-    from .workspace import _run_git
+    from .workspace import WorkspaceError, _run_git, load_worktree_metadata
 
     echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
     if verbose:
@@ -935,7 +900,7 @@ def _runs_land(queue_id: str | None, json_output: bool = False, verbose: bool = 
     from .base_pin import pinned_base_branch
     from .evidence import EvidenceStore, GateRunLog
     from .landing import BaseHealthError, land
-    from .workspace import _run_git
+    from .workspace import WorkspaceError, _run_git
 
     echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
     if verbose:
@@ -1023,6 +988,7 @@ def _runs_land(queue_id: str | None, json_output: bool = False, verbose: bool = 
 
 def _runs_evidence(sha: str) -> int:
     from .evidence import EvidenceEntry, EvidenceStore
+    from .workspace import WorkspaceError
 
     repo_root = Path.cwd()
     try:
@@ -1072,6 +1038,9 @@ def _inbox(json_output: bool, watch: bool = False, all_sessions: bool = False) -
 
     Same view the broker's ``GET /inbox`` serves; one schema, one builder.
     """
+    from .broker import read_channel_inbox
+    from .channel import ORCHESTRATOR_SESSION_ENV
+
     if watch:
         from .ask_watch import watch as watch_asks
         from .paths import state_root
@@ -1140,6 +1109,8 @@ def _answer(
     answered_by: str,
     json_output: bool,
 ) -> int:
+    from .channel import answer_ask
+
     try:
         answer = answer_ask(
             os.environ,
@@ -1308,6 +1279,8 @@ def _doctor(
     probe_routes: bool,
     json_output: bool,
 ) -> int:
+    from .doctor import run_doctor
+
     try:
         report = run_doctor(
             None,
@@ -1342,6 +1315,8 @@ def _doctor(
 
 
 def _setup_harnesses(dry_run: bool, no_color: bool) -> int:
+    from .setup import HarnessSetupError, run_harness_setup
+
     try:
         return run_harness_setup(
             os.environ,
@@ -1354,6 +1329,8 @@ def _setup_harnesses(dry_run: bool, no_color: bool) -> int:
 
 
 def _setup_pi(dry_run: bool) -> int:
+    from .setup import HarnessSetupError, run_pi_setup
+
     try:
         return run_pi_setup(os.environ, dry_run=dry_run)
     except HarnessSetupError as exc:
@@ -1362,6 +1339,8 @@ def _setup_pi(dry_run: bool) -> int:
 
 
 def _setup_inventory(json_output: bool) -> int:
+    from .capability_inventory import write_inventory
+
     try:
         inventory, json_path, markdown_path = write_inventory(_workflow_registry(), os.environ)
     except (OSError, RegistryError, ValueError) as exc:
@@ -1391,6 +1370,8 @@ def _workflow_registry() -> dict[str, object]:
 
 
 def _harnesses(json_output: bool, check_updates: bool) -> int:
+    from .harnesses.inventory import inspect_harnesses, render_table
+
     try:
         registry = _workflow_registry()
         installers = read_resource_json("config/harness-installers.json")
@@ -1439,6 +1420,8 @@ def _routes_context() -> tuple[dict[str, Any], dict[str, Any], Path]:
 
 
 def _routes_list(json_output: bool) -> int:
+    from .profiles_resolve import describe_profile
+
     try:
         registry, config, home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1466,6 +1449,8 @@ def _routes_list(json_output: bool) -> int:
 
 
 def _routes_show(name: str) -> int:
+    from .profiles_resolve import describe_profile, resolve_profile
+
     try:
         registry, config, home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1510,6 +1495,8 @@ def _routes_show(name: str) -> int:
 
 
 def _routes_probe(name: str, json_output: bool, timeout: float) -> int:
+    from .profiles_probe import probe_profile
+
     try:
         registry, config, _home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1531,6 +1518,9 @@ def _routes_probe(name: str, json_output: bool, timeout: float) -> int:
 
 
 def _routes_discover(args: argparse.Namespace) -> int:
+    from .broker import resolve_pitwall_api_token
+    from .endpoints import DiscoveryError, discover_models
+
     name = args.name
     if name is not None and args.api_key_env is not None:
         print("pitwall agents: --api-key-env can only be used with --base-url", file=sys.stderr)
@@ -1585,6 +1575,16 @@ def _routes_discover(args: argparse.Namespace) -> int:
 
 
 def _routes_refresh(args: argparse.Namespace) -> int:
+    from .broker import (
+        PITWALL_TOKEN_ENV,
+        PitwallError,
+        fetch_capability,
+        record_sync,
+        refreshed_entry,
+        resolve_pitwall_api_token,
+    )
+    from .profiles_resolve import describe_profile
+
     try:
         registry, config, home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1712,6 +1712,8 @@ def _routes_resolve(
         else:
             sys.stdout.write(route_explain.render_explain_text(trace))
         return 0
+    from .profiles_resolve import resolve_profile
+
     try:
         registry, config, home = _routes_context()
         resolved = resolve_profile(
@@ -1756,6 +1758,17 @@ def _routes_resolve(
 
 
 def _routes_add(args: argparse.Namespace) -> int:
+    from pitwall.providers.model_studio import catalog as model_studio
+
+    from .broker import (
+        PITWALL_TOKEN_ENV,
+        PITWALL_URL_ENV,
+        PitwallError,
+        fetch_capability,
+        proxy_base_url,
+        resolve_pitwall_api_token,
+    )
+
     if args.api_key is not None:
         print(
             "pitwall agents: agent profiles (pitwall.toml [agents.profiles]) never store keys; pass --api-key-env VAR and export VAR instead (apiKeyEnv)",
@@ -1925,6 +1938,8 @@ def _routes_add(args: argparse.Namespace) -> int:
 
 
 def _routes_add_model_studio_endpoint(args: argparse.Namespace) -> int:
+    from pitwall.providers.model_studio import catalog as model_studio
+
     env = os.environ
     plan = args.plan or env.get("MODEL_STUDIO_PLAN")
     raw: dict[str, Any] = {
@@ -1983,6 +1998,8 @@ def _routes_remove(name: str) -> int:
 
 
 def _routes_sync(harness: str | None, dry_run: bool, yes: bool) -> int:
+    from .profiles_sync import apply_plan, plan_sync, render_diff
+
     try:
         registry, config, home = _routes_context()
         plans = plan_sync(config, registry=registry, env=os.environ, home=home, harness=harness)
@@ -2136,6 +2153,10 @@ def setup_mcp(
 
 
 def _workflow_run(path: Path, host: str) -> int:
+    from .execution import ExecutionError
+    from .scheduler import WorkflowRunError, run_workflow
+    from .workflow import WorkflowError
+
     try:
         state = run_workflow(
             path,
@@ -2159,6 +2180,10 @@ def _workflow_run(path: Path, host: str) -> int:
 
 
 def _workflow_resume(workflow_id: str, host: str | None) -> int:
+    from .execution import ExecutionError
+    from .scheduler import WorkflowRunError, resume_workflow
+    from .workflow import WorkflowError
+
     try:
         state = resume_workflow(
             workflow_id,
@@ -2182,6 +2207,8 @@ def _workflow_resume(workflow_id: str, host: str | None) -> int:
 
 
 def _workflow_list(json_output: bool) -> int:
+    from .scheduler import list_workflows
+
     states = list_workflows(os.environ)
     if json_output:
         print(json.dumps(states, indent=2, sort_keys=True))
@@ -2194,6 +2221,8 @@ def _workflow_list(json_output: bool) -> int:
 
 
 def _workflow_show(workflow_id: str) -> int:
+    from .scheduler import WorkflowRunError, show_workflow
+
     try:
         state = show_workflow(os.environ, workflow_id)
     except WorkflowRunError as exc:
@@ -2204,6 +2233,8 @@ def _workflow_show(workflow_id: str) -> int:
 
 
 def _workflow_cancel(workflow_id: str) -> int:
+    from .scheduler import WorkflowRunError, cancel_workflow
+
     try:
         state = cancel_workflow(os.environ, workflow_id)
     except WorkflowRunError as exc:
@@ -2214,6 +2245,8 @@ def _workflow_cancel(workflow_id: str) -> int:
 
 
 def _pitwall_install(host: str, port: int, enable: bool) -> int:
+    from .execution import ExecutionError, child_execution
+
     try:
         descriptor = child_execution(os.environ)
     except ExecutionError as exc:
@@ -2267,6 +2300,8 @@ def _pitwall_install(host: str, port: int, enable: bool) -> int:
 
 
 def _pitwall_receiver(args: argparse.Namespace) -> int:
+    from .broker import PitwallSyncError, run_receiver
+
     if args.host not in {"127.0.0.1", "::1"}:
         print(
             "pitwall agents: receiver host must be loopback (127.0.0.1 or ::1)",
@@ -2310,6 +2345,15 @@ def _write_protected_handoff(*, prefix: str, suffix: str, contents: str) -> Path
 
 
 def _pitwall_subscribe(receiver_url: str) -> int:
+    from .broker import (
+        PITWALL_SUBSCRIPTION_TOKEN_ENV,
+        PITWALL_URL_ENV,
+        PitwallSyncError,
+        create_subscription,
+        resolve_subscription_token,
+        webhook_secret_export_env,
+    )
+
     pitwall_url = os.environ.get(PITWALL_URL_ENV, "").rstrip("/")
     token, _token_env = resolve_subscription_token(os.environ)
     if not pitwall_url or not token:
@@ -2382,6 +2426,8 @@ def _pitwall_watch(interval: float) -> int:
 
 
 def _interval_argument(value: str) -> float:
+    from .broker import parse_interval
+
     try:
         return parse_interval(value)
     except ValueError as exc:
@@ -2396,6 +2442,8 @@ class _VersionAction(argparse.Action):
         values: object,
         option_string: str | None = None,
     ) -> None:
+        from .execution import ExecutionError, distribution_version
+
         del namespace, values, option_string
         try:
             version = distribution_version(os.environ)
@@ -2984,9 +3032,7 @@ def _add_routes_commands(subparsers: Any) -> None:
     routes_probe = routes_commands.add_parser("probe", help="Probe a profile's endpoint.")
     routes_probe.add_argument("name")
     routes_probe.add_argument("--json", action="store_true", dest="json_output")
-    routes_probe.add_argument(
-        "--timeout", type=_positive_float, default=DEFAULT_TIMEOUT, metavar="SECONDS"
-    )
+    routes_probe.add_argument("--timeout", type=_positive_float, default=10.0, metavar="SECONDS")
     routes_discover = routes_commands.add_parser(
         "discover", help="Discover the models an endpoint serves."
     )
@@ -3190,10 +3236,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "project-issuer":
         return _project_issuer(args.identity_fd, os.environ)
     if args.command in {"dispatch", "_shim"}:
+        if args.harness == "route":
+            from .profiles_resolve import dispatch_profile
+
+            return dispatch_profile(args.harness_args, clock=entry_clock)
         from .dispatch import dispatch_legacy
 
-        if args.harness == "route":
-            return dispatch_profile(args.harness_args, clock=entry_clock)
         return dispatch_legacy(args.harness, args.harness_args, clock=entry_clock)
     if args.command == "doctor":
         return _doctor(
@@ -3221,6 +3269,8 @@ def main(argv: list[str] | None = None) -> int:
         return _steer(args)
     if args.command == "setup":
         if args.setup_command == "profiles":
+            from .profiles_setup import run_profiles_setup
+
             return run_profiles_setup(os.environ, no_color=args.no_color)
         if args.setup_command == "pi":
             return _setup_pi(args.dry_run)
