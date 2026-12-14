@@ -499,7 +499,7 @@ benchmark and a regression gate for five dispatch paths.
   the CLI imported command-only modules on the shim path. D12 made them lazy
   and added an import-set guard; median cold cumulative CLI import fell from
   641 ms to 95 ms.
-- **Final controlled run.** mini-g9 (20 logical CPUs, load 0.96 before),
+- **Final controlled run.** The benchmark host (20 logical CPUs, load 0.96 before),
   Python 3.14.10, uv 0.13.15; baseline wheel 0.3.0a2 at 16931f0f, candidate
   wheel 0.3.0a3 stamped be61d711. All ten gates pass, 0 timeouts and 0
   noncompletions on either side.
