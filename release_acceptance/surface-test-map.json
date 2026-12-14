@@ -2,6 +2,54 @@
   "schema_version": "surface-test-map.v1",
   "scope": "Explicit surface-to-test bindings for the families no fixture rule derives (TUI, Node, Agent Routing contracts, operations, service entry points, docs routes). tools/release_acceptance/bind_surfaces.py merges these with its fixture rules into reviewed-bindings.json.",
   "bindings": {
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:cleanup:--class": {
+      "test_node_id": "tests/agents/test_run_retention.py::test_raw_diagnostics_prune_preserves_acceptance_and_records_sha256",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs cleanup --class raw-diagnostics` prunes only raw-diagnostic logs on accepted terminal runs after writing retention.json atomically"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:cleanup:--dry-run": {
+      "test_node_id": "tests/agents/test_run_retention.py::test_dry_run_makes_no_mutations_and_estimates_exact_bytes_for_both_modes",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs cleanup --dry-run` reports removable run IDs, bytes per class, and retained reasons without mutating state"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:cleanup:--json": {
+      "test_node_id": "tests/agents/test_run_retention.py::test_dry_run_makes_no_mutations_and_estimates_exact_bytes_for_both_modes",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs cleanup --dry-run --json` prints the structured JSON retention report with per-class byte estimates"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:timing_cmd:--json": {
+      "test_node_id": "tests/agents/test_runs_timing_cli.py::test_runs_timing_single_run_text_and_json",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs timing <dispatch-id> --json` prints the validated timing record as JSON and exits 0"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:timing_cmd:dispatch_id": {
+      "test_node_id": "tests/agents/test_runs_timing_cli.py::test_runs_timing_single_run_text_and_json",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs timing <dispatch-id>` renders one run's per-phase timing breakdown and exits 0"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:timing_selector:--group": {
+      "test_node_id": "tests/agents/test_runs_timing_cli.py::test_runs_timing_group_and_queue_task_aggregates",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs timing --group <id> --json` aggregates overlapping route-group attempts with elapsedMs < workerMs"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:timing_selector:--queue-task": {
+      "test_node_id": "tests/agents/test_runs_timing_cli.py::test_runs_timing_group_and_queue_task_aggregates",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs timing --queue-task <id> --json` aggregates queue-task attempts including timeToAcceptanceMs"
+    },
+    "cli:argument:src/pitwall/agents/cli.py:_add_run_commands:timing_selector:--workflow": {
+      "test_node_id": "tests/agents/test_runs_timing_cli.py::test_runs_timing_workflow_aggregate_text_and_json",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs timing --workflow <id>` aggregates measured and unfinished workflow attempts in text and JSON"
+    },
     "cli:entrypoint:pitwall-api": {
       "test_node_id": "tests/test_service_entry_points.py::test_help_prints_usage_and_exits_zero_without_starting[api-pitwall-api]",
       "framework": "pytest",
@@ -55,6 +103,12 @@
       "framework": "pytest",
       "proof_lane": "hermetic",
       "reviewed_oracle": "pitwall help prints usage to stdout and exits 0"
+    },
+    "cli:subcommand:src/pitwall/agents/cli.py:_add_run_commands:timing_cmd:timing": {
+      "test_node_id": "tests/agents/test_runs_timing_cli.py::test_runs_timing_single_run_text_and_json",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "`pitwall agents runs timing` reports single-run or aggregated timing records and handles missing or timing-less runs"
     },
     "cli:subcommand:src/pitwall/cli/gateway.py:cmd_gateway:serve:serve": {
       "test_node_id": "tests/cli/test_gateway_cli.py::test_gateway_serve_passes_port_and_bind_to_the_gateway",
@@ -211,6 +265,12 @@
       "framework": "pytest",
       "proof_lane": "release",
       "reviewed_oracle": "backend is internal and egress is not"
+    },
+    "ops:script:scripts/release/bench_routing_latency.py": {
+      "test_node_id": "tests/test_bench_routing_latency.py::test_summarize_condition_computes_ratios_paired_diff_and_candidate_timing",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "paired condition summaries compute median/p95 ratios, paired diff, gate verdict, and candidate timing metrics"
     },
     "ops:script:scripts/release/inspect_artifacts.py": {
       "test_node_id": "tests/release/test_artifact_build_contract.py::test_inspect_sdist_rejects_other_docs_paths",

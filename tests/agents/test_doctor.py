@@ -200,7 +200,7 @@ class DoctorTests(unittest.TestCase):
             "summary": {"pass": 0, "warn": 0, "fail": 0, "skip": 0},
         }
         with (
-            mock.patch.object(cli, "run_doctor", return_value=report) as run,
+            mock.patch.object(doctor, "run_doctor", return_value=report) as run,
             mock.patch("sys.stdout"),
         ):
             self.assertEqual(0, cli.main(["doctor", "--probe-routes", "--json"]))

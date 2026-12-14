@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0a3] - 2026-12-13
+
+### Agent Routing reliability
+
+- Measure dispatch latency by phase (resolution, workspace, harness runtime,
+  post-processing, persistence, queue wait) in a `timing.json` sidecar;
+  `pitwall agents runs timing` reports per run, workflow, group or queue task.
+- Bound memory for large outputs and long ledgers: stream ledger summaries, seek
+  to bounded output tails, parse large JSON answers without extra copies;
+  answer bytes and hashes unchanged. `runs cleanup --class raw-diagnostics --dry-run`
+  lists removable raw diagnostics and keeps recovery evidence.
+- Optional per-task policy (`--routing-policy`, or `policy` in workflow and
+  queue specs): allowed providers and routes, local-only, attempts, elapsed
+  time, concurrency, tokens and spend, enforced before launch and across groups,
+  retries, resume and auto-answers.
+- Explain routing offline with `pitwall agents profiles resolve <spec> --explain`
+  and record the same decision trace per dispatch, shown by `runs show` and the
+  board.
+
 ## [0.3.0a2] - 2026-12-13
 
 ### Agent Routing reliability

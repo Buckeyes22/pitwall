@@ -15,35 +15,12 @@ import tempfile
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from pitwall.providers.model_studio import catalog as model_studio
+if TYPE_CHECKING:
+    from .timing import PhaseClock
 
-from .broker import (
-    PITWALL_SUBSCRIPTION_TOKEN_ENV,
-    PITWALL_TOKEN_ENV,
-    PITWALL_URL_ENV,
-    PitwallError,
-    PitwallSyncError,
-    create_subscription,
-    fetch_capability,
-    parse_interval,
-    proxy_base_url,
-    read_channel_inbox,
-    record_sync,
-    refreshed_entry,
-    resolve_pitwall_api_token,
-    resolve_subscription_token,
-    run_receiver,
-    webhook_secret_export_env,
-)
-from .capability_inventory import write_inventory
-from .channel import ORCHESTRATOR_SESSION_ENV, answer_ask
-from .doctor import run_doctor
-from .endpoints import DiscoveryError, discover_models
 from .errors import EX_CONFIG, ProfileConfigError, ProfileSyncError, UsageError
-from .execution import ExecutionError, child_execution, distribution_version
-from .harnesses.inventory import inspect_harnesses, render_table
 from .installation import python_requirement, supported_python
 from .mailbox import STEER_KINDS, MailboxError
 from .migrate_env import legacy_env_refusal
@@ -62,31 +39,17 @@ from .profiles import (
     resolved_endpoint,
     save_profiles,
 )
-from .profiles_probe import DEFAULT_TIMEOUT, probe_profile
-from .profiles_resolve import describe_profile, dispatch_profile, resolve_profile
-from .profiles_setup import run_profiles_setup
-from .profiles_sync import apply_plan, plan_sync, render_diff
 from .registry import RegistryError, load_registry
 from .resources import ResourceError, read_resource_json
 from .run_store import (
     TERMINAL_STATES,
-    cleanup_runs,
+    cleanup_runs_report,
     find_run,
     list_runs,
+    plan_cleanup_runs,
     reconcile_run,
     terminate_harness,
 )
-from .scheduler import (
-    WorkflowRunError,
-    cancel_workflow,
-    list_workflows,
-    resume_workflow,
-    run_workflow,
-    show_workflow,
-)
-from .setup import HarnessSetupError, run_harness_setup, run_pi_setup
-from .workflow import WorkflowError
-from .workspace import WorkspaceError, apply_run, discard_run, inspect_run, load_worktree_metadata
 
 
 def _run_summary(path: Path, *, merged: bool) -> dict[str, Any]:
@@ -133,6 +96,7 @@ def _run_summary(path: Path, *, merged: bool) -> dict[str, Any]:
 def _merged_runs() -> dict[str, bool]:
     """Which runs' recorded delivery commits the current HEAD already contains."""
 
+    from .workspace import WorkspaceError
     from .worktree_report import WorktreeReportError, collect
 
     try:
@@ -162,18 +126,187 @@ def _runs_list(json_output: bool = False) -> int:
 
 def _runs_usage(args: argparse.Namespace) -> int:
     from .caller import resolve_caller
-    from .session_usage import _public_totals, load_finished, render_text, summarize
+    from .session_usage import _public_totals, iter_finished, render_text, summarize
 
     selected_session = args.session
     if args.current:
         selected_session = resolve_caller(os.environ, start_pid=os.getppid()).session
-    totals = summarize(load_finished(os.environ), session=selected_session, since=args.since)
+    totals = summarize(
+        iter_finished(os.environ, session=selected_session, since=args.since),
+        session=selected_session,
+        since=args.since,
+    )
     if args.json_output:
         print(json.dumps({"sessions": [_public_totals(item) for item in totals]}))
         return 0
     rendered = render_text(totals)
     if rendered:
         print(rendered)
+    return 0
+
+
+def _format_timing_ms(value: int | None) -> str:
+    return f"{value}ms" if value is not None else "-"
+
+
+def _run_timing_state(run_dir: Path) -> str:
+    for filename, key in (("result.json", "status"), ("run.json", "state")):
+        path = run_dir / filename
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if isinstance(doc, dict):
+            value = doc.get(key)
+            if isinstance(value, str) and value:
+                return value
+    return "unknown"
+
+
+def _format_single_timing(record: Mapping[str, Any], phases: tuple[str, ...]) -> str:
+    lines = [
+        f"dispatch: {record['dispatchId']}",
+        f"wall: {record['wallStartedAt']} -> {record['wallFinishedAt']}",
+        "phases:",
+    ]
+    phases_ms = record["phasesMs"]
+    for phase in phases:
+        lines.append(f"  {phase}: {_format_timing_ms(phases_ms[phase])}")
+    lines.append(f"endToEndMs: {_format_timing_ms(record['endToEndMs'])}")
+    lines.append(f"otherMs: {_format_timing_ms(record['otherMs'])}")
+    lines.append(f"acceptedAt: {record['acceptedAt'] or '-'}")
+    resources = record["resources"]
+    lines.append("resources:")
+    for key in (
+        "cpuUserMs",
+        "cpuSystemMs",
+        "childCpuUserMs",
+        "childCpuSystemMs",
+        "peakRssKiB",
+        "childPeakRssKiB",
+        "runDirBytes",
+    ):
+        value = resources.get(key)
+        lines.append(f"  {key}: {value if value is not None else '-'}")
+    artifacts = resources.get("artifactBytes") or {}
+    if artifacts:
+        rendered_artifacts = ", ".join(f"{name}={size}" for name, size in sorted(artifacts.items()))
+        lines.append(f"  artifactBytes: {rendered_artifacts}")
+    else:
+        lines.append("  artifactBytes: -")
+    return "\n".join(lines)
+
+
+def _format_aggregate_timing(
+    selector_label: str, summary: Mapping[str, Any], phases: tuple[str, ...]
+) -> str:
+    unfinished = summary["unfinished"]
+    counts = summary["counts"]
+    counts_text = (
+        " ".join(f"{state}={count}" for state, count in sorted(counts.items())) if counts else "-"
+    )
+    unfinished_text = ", ".join(unfinished) if unfinished else "-"
+    lines = [
+        f"selector: {selector_label}",
+        (
+            f"attempts: {summary['attempts']} "
+            f"(measured: {summary['measured']}, unfinished: {len(unfinished)})"
+        ),
+        f"counts: {counts_text}",
+        f"retried: {summary['retried']}",
+        f"unfinished: {unfinished_text}",
+        f"elapsedMs: {_format_timing_ms(summary['elapsedMs'])}",
+        f"workerMs: {_format_timing_ms(summary['workerMs'])}",
+        f"timeToAcceptanceMs: {_format_timing_ms(summary['timeToAcceptanceMs'])}",
+        "phases:",
+    ]
+    phases_ms = summary["phasesMs"]
+    phases_unmeasured = summary["phasesUnmeasured"]
+    for phase in phases:
+        lines.append(
+            f"  {phase}: {_format_timing_ms(phases_ms[phase])} "
+            f"(unmeasured: {phases_unmeasured[phase]})"
+        )
+    return "\n".join(lines)
+
+
+def _runs_timing(args: argparse.Namespace) -> int:
+    from . import timing
+    from .paths import state_root
+
+    selectors = [
+        ("dispatch_id", args.dispatch_id),
+        ("--workflow", args.workflow_id),
+        ("--group", args.group),
+        ("--queue-task", args.queue_task_id),
+    ]
+    selected = [(name, value) for name, value in selectors if value is not None]
+    if len(selected) != 1:
+        print(
+            "pitwall agents: runs timing requires exactly one of <dispatch-id>, "
+            "--workflow, --group, or --queue-task",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.dispatch_id is not None:
+        try:
+            path = find_run(os.environ, args.dispatch_id)
+        except FileNotFoundError as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        record, reason = timing.read_timing(path)
+        if record is None:
+            if args.json_output:
+                print(
+                    json.dumps(
+                        {
+                            "dispatchId": path.name,
+                            "timing": None,
+                            "reason": reason,
+                            "message": "no timing record (older build or interrupted)",
+                        },
+                        sort_keys=True,
+                    )
+                )
+            elif reason == "missing":
+                print(f"run {path.name}: no timing record (older build or interrupted)")
+            else:
+                print(f"run {path.name}: no timing record ({reason}; older build or interrupted)")
+            return 0
+        if args.json_output:
+            print(json.dumps(record, sort_keys=True))
+            return 0
+        print(_format_single_timing(record, timing.PHASES))
+        return 0
+
+    root = state_root(os.environ)
+    records: list[dict[str, Any]] = []
+    unfinished: list[str] = []
+    states: dict[str, str] = {}
+    for dispatch_id, record, _reason in timing.scan_timing(
+        root,
+        workflow_id=args.workflow_id,
+        group=args.group,
+        queue_task_id=args.queue_task_id,
+    ):
+        if record is None:
+            unfinished.append(dispatch_id)
+        else:
+            records.append(record)
+            states[dispatch_id] = _run_timing_state(root / "runs" / dispatch_id)
+
+    summary = timing.aggregate(records, unfinished=unfinished, states=states)
+    if args.json_output:
+        print(json.dumps(summary, sort_keys=True))
+        return 0
+    if args.workflow_id is not None:
+        selector_label = f"workflow={args.workflow_id}"
+    elif args.group is not None:
+        selector_label = f"group={args.group}"
+    else:
+        selector_label = f"queue-task={args.queue_task_id}"
+    print(_format_aggregate_timing(selector_label, summary, timing.PHASES))
     return 0
 
 
@@ -188,7 +321,7 @@ def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
 
     if dispatch_id is not None:
         return dispatch_id
-    from .workspace import _run_git
+    from .workspace import WorkspaceError, _run_git
 
     branch = ""
     result: subprocess.CompletedProcess[bytes] | None
@@ -216,6 +349,106 @@ def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     return None
 
 
+def _format_routing_decision(doc: Mapping[str, Any], group_doc: Mapping[str, Any] | None) -> str:
+    trace = doc.get("trace") or {}
+    lines = ["Routing decision:"]
+    id_parts = [
+        f"dispatch={doc.get('dispatchId') or '-'}",
+        f"workflow={doc.get('workflowId') or '-'}",
+        f"task={doc.get('taskId') or '-'}",
+        f"queueTask={doc.get('queueTaskId') or '-'}",
+        f"group={doc.get('groupId') or '-'}",
+        f"attempt={doc.get('attempt') if doc.get('attempt') is not None else '-'}",
+    ]
+    if doc.get("parentDispatchId"):
+        id_parts.append(f"parentDispatch={doc['parentDispatchId']}")
+    lines.append("  ids: " + " ".join(id_parts))
+
+    chosen = trace.get("chosen")
+    abstained = trace.get("abstained")
+    if isinstance(chosen, Mapping):
+        lines.append(
+            f"  chosen: {chosen.get('route') or '-'} -> "
+            f"{chosen.get('harness') or '-'} {chosen.get('model') or '-'}"
+        )
+    elif isinstance(abstained, Mapping):
+        lines.append(
+            f"  abstained: {abstained.get('code') or '-'} ({abstained.get('reason') or '-'})"
+        )
+    else:
+        lines.append("  chosen: none")
+
+    skipped_items: list[str] = []
+    seen_skipped: set[str] = set()
+    if isinstance(group_doc, Mapping):
+        for member in group_doc.get("members") or ():
+            if not isinstance(member, Mapping):
+                continue
+            reasons = [str(r) for r in (member.get("skipReasons") or ()) if r]
+            if not reasons:
+                continue
+            route_label = str(member.get("route") or "-")
+            seen_skipped.add(route_label)
+            detail = ",".join(reasons)
+            rest_info = member.get("rest")
+            pol_ref = member.get("policyRefusal")
+            if isinstance(rest_info, Mapping) and rest_info.get("until"):
+                detail += f" until {rest_info['until']}"
+            elif isinstance(pol_ref, Mapping) and pol_ref.get("reason"):
+                detail += f" ({pol_ref['reason']})"
+            skipped_items.append(f"{route_label} [{detail}]")
+    for cand in trace.get("candidates") or ():
+        if not isinstance(cand, Mapping):
+            continue
+        reasons = [str(r) for r in (cand.get("skipReasons") or ()) if r]
+        if not reasons:
+            continue
+        route_label = str(cand.get("route") or "-")
+        if route_label in seen_skipped:
+            continue
+        seen_skipped.add(route_label)
+        detail = ",".join(reasons)
+        rest_info = cand.get("rest")
+        if isinstance(rest_info, Mapping) and rest_info.get("until"):
+            detail += f" until {rest_info['until']}"
+        skipped_items.append(f"{route_label} [{detail}]")
+    lines.append("  skipped: " + ("; ".join(skipped_items) if skipped_items else "none"))
+
+    pol = trace.get("policy")
+    if isinstance(pol, Mapping):
+        rem = pol.get("remaining") or {}
+        rem_parts = [f"{k}={v}" for k, v in rem.items() if v is not None]
+        lines.append(
+            f"  policy: {str(pol.get('digest') or '')[:12]}"
+            + (f" remaining: {', '.join(rem_parts)}" if rem_parts else " remaining: unlimited")
+        )
+    else:
+        lines.append("  policy: none")
+    lines.append(f"  snapshot: {str(doc.get('snapshotDigest') or '')[:12]}")
+    return "\n".join(lines)
+
+
+def _print_routing_decision_note(run_dir: Path) -> None:
+    try:
+        from .dispatch import read_decision
+        from .profiles_resolve import read_group_decision
+
+        doc, reason = read_decision(run_dir)
+        if doc is None:
+            note = "missing decision.json" if reason == "missing" else "unreadable decision.json"
+            print(f"\nRouting decision: unavailable ({note})", file=sys.stderr)
+            return
+        group_id = doc.get("groupId")
+        group_doc = (
+            read_group_decision(run_dir.parent.parent, group_id)
+            if isinstance(group_id, str) and group_id
+            else None
+        )
+        print("\n" + _format_routing_decision(doc, group_doc), file=sys.stderr)
+    except Exception:  # reason: routing decision display must never fail runs show
+        print("\nRouting decision: unavailable (unreadable decision.json)", file=sys.stderr)
+
+
 def _runs_show(dispatch_id: str | None, *, decision: bool = False) -> int:
     dispatch_id = _infer_dispatch_id(dispatch_id, "show")
     if dispatch_id is None:
@@ -237,10 +470,11 @@ def _runs_show(dispatch_id: str | None, *, decision: bool = False) -> int:
         target = path / "run.json"
     try:
         sys.stdout.write(target.read_text(encoding="utf-8"))
-        return 0
     except OSError as exc:
         print(f"pitwall agents: cannot read run: {exc}", file=sys.stderr)
         return 1
+    _print_routing_decision_note(path)
+    return 0
 
 
 def _runs_logs(dispatch_id: str, channel: str) -> int:
@@ -277,18 +511,70 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
-def _runs_cleanup(days: float | None, remove_all: bool) -> int:
+def _print_cleanup_dry_run_text(report: Mapping[str, Any]) -> None:
+    mode = report.get("retentionClass") or "whole-run"
+    remove = report["remove"]
+    retained = report["retained"]
+    by_class = remove["bytesByClass"]
+    print(f"dry-run ({mode}): no files modified or removed")
+    print(
+        f"would remove: {len(remove['runIds'])} run(s), {remove['totalBytes']} bytes "
+        f"(recovery={by_class['recovery']}, accepted={by_class['accepted']}, "
+        f"raw-diagnostic={by_class['raw-diagnostic']})"
+    )
+    for item in remove["runs"]:
+        item_classes = item["bytesByClass"]
+        reason = f" ({item['reason']})" if item.get("reason") else ""
+        print(
+            f"  remove {item['dispatchId']}: {item['bytes']} bytes "
+            f"(recovery={item_classes['recovery']}, accepted={item_classes['accepted']}, "
+            f"raw-diagnostic={item_classes['raw-diagnostic']}){reason}"
+        )
+    print(f"retained: {len(retained['runIds'])} run(s)")
+    for item in retained["runs"]:
+        print(f"  keep {item['dispatchId']}: {item['retentionClass']} ({item['reason']})")
+
+
+def _runs_cleanup(
+    days: float | None,
+    remove_all: bool,
+    *,
+    dry_run: bool = False,
+    json_output: bool = False,
+    retention_class: str | None = None,
+) -> int:
     if not remove_all and days is None:
         print(
             "pitwall agents: runs cleanup requires --older-than DAYS or --all",
             file=sys.stderr,
         )
         return 2
-    removed = cleanup_runs(
-        os.environ,
-        older_than_seconds=None if days is None else days * 86400,
-        remove_all=remove_all,
-    )
+    older_than_seconds = None if days is None else days * 86400
+    if dry_run:
+        report = plan_cleanup_runs(
+            os.environ,
+            older_than_seconds=older_than_seconds,
+            remove_all=remove_all,
+            retention_class=retention_class,
+        )
+        if json_output:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            _print_cleanup_dry_run_text(report)
+        return 0
+    try:
+        removed, report = cleanup_runs_report(
+            os.environ,
+            older_than_seconds=older_than_seconds,
+            remove_all=remove_all,
+            retention_class=retention_class,
+        )
+    except OSError as exc:
+        print(f"pitwall agents: runs cleanup failed: {exc}", file=sys.stderr)
+        return 1
+    if json_output:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
     for path in removed:
         print(path.name)
     return 0
@@ -331,6 +617,8 @@ def _runs_diff(dispatch_id: str | None) -> int:
 
 
 def _runs_apply(dispatch_id: str | None, target: Path, commits: bool) -> int:
+    from .workspace import WorkspaceError, apply_run
+
     dispatch_id = _infer_dispatch_id(dispatch_id, "apply")
     if dispatch_id is None:
         return 2
@@ -361,6 +649,8 @@ def _runs_apply(dispatch_id: str | None, target: Path, commits: bool) -> int:
 
 
 def _runs_discard(dispatch_id: str | None, yes: bool) -> int:
+    from .workspace import WorkspaceError, discard_run, inspect_run, load_worktree_metadata
+
     dispatch_id = _infer_dispatch_id(dispatch_id, "discard")
     if dispatch_id is None:
         return 2
@@ -448,6 +738,7 @@ def _runs_deliver(dispatch_id: str) -> int:
     from .delivery import deliver
     from .evidence import EvidenceStore, GateRunLog
     from .gates import NoGatesConfigured, run_gates
+    from .workspace import WorkspaceError, load_worktree_metadata
 
     repo_root = Path.cwd()
     try:
@@ -544,7 +835,7 @@ def _runs_merge(
 ) -> int:
     from .evidence import EvidenceStore, GateRunLog
     from .merge import MergeStateError, merge_task
-    from .workspace import _run_git
+    from .workspace import WorkspaceError, _run_git, load_worktree_metadata
 
     echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
     if verbose:
@@ -609,7 +900,7 @@ def _runs_land(queue_id: str | None, json_output: bool = False, verbose: bool = 
     from .base_pin import pinned_base_branch
     from .evidence import EvidenceStore, GateRunLog
     from .landing import BaseHealthError, land
-    from .workspace import _run_git
+    from .workspace import WorkspaceError, _run_git
 
     echo_previous = os.environ.get("PITWALL_AGENTS_GIT_ECHO")
     if verbose:
@@ -697,6 +988,7 @@ def _runs_land(queue_id: str | None, json_output: bool = False, verbose: bool = 
 
 def _runs_evidence(sha: str) -> int:
     from .evidence import EvidenceEntry, EvidenceStore
+    from .workspace import WorkspaceError
 
     repo_root = Path.cwd()
     try:
@@ -746,6 +1038,9 @@ def _inbox(json_output: bool, watch: bool = False, all_sessions: bool = False) -
 
     Same view the broker's ``GET /inbox`` serves; one schema, one builder.
     """
+    from .broker import read_channel_inbox
+    from .channel import ORCHESTRATOR_SESSION_ENV
+
     if watch:
         from .ask_watch import watch as watch_asks
         from .paths import state_root
@@ -814,6 +1109,8 @@ def _answer(
     answered_by: str,
     json_output: bool,
 ) -> int:
+    from .channel import answer_ask
+
     try:
         answer = answer_ask(
             os.environ,
@@ -982,6 +1279,8 @@ def _doctor(
     probe_routes: bool,
     json_output: bool,
 ) -> int:
+    from .doctor import run_doctor
+
     try:
         report = run_doctor(
             None,
@@ -1016,6 +1315,8 @@ def _doctor(
 
 
 def _setup_harnesses(dry_run: bool, no_color: bool) -> int:
+    from .setup import HarnessSetupError, run_harness_setup
+
     try:
         return run_harness_setup(
             os.environ,
@@ -1028,6 +1329,8 @@ def _setup_harnesses(dry_run: bool, no_color: bool) -> int:
 
 
 def _setup_pi(dry_run: bool) -> int:
+    from .setup import HarnessSetupError, run_pi_setup
+
     try:
         return run_pi_setup(os.environ, dry_run=dry_run)
     except HarnessSetupError as exc:
@@ -1036,6 +1339,8 @@ def _setup_pi(dry_run: bool) -> int:
 
 
 def _setup_inventory(json_output: bool) -> int:
+    from .capability_inventory import write_inventory
+
     try:
         inventory, json_path, markdown_path = write_inventory(_workflow_registry(), os.environ)
     except (OSError, RegistryError, ValueError) as exc:
@@ -1065,6 +1370,8 @@ def _workflow_registry() -> dict[str, object]:
 
 
 def _harnesses(json_output: bool, check_updates: bool) -> int:
+    from .harnesses.inventory import inspect_harnesses, render_table
+
     try:
         registry = _workflow_registry()
         installers = read_resource_json("config/harness-installers.json")
@@ -1113,6 +1420,8 @@ def _routes_context() -> tuple[dict[str, Any], dict[str, Any], Path]:
 
 
 def _routes_list(json_output: bool) -> int:
+    from .profiles_resolve import describe_profile
+
     try:
         registry, config, home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1140,6 +1449,8 @@ def _routes_list(json_output: bool) -> int:
 
 
 def _routes_show(name: str) -> int:
+    from .profiles_resolve import describe_profile, resolve_profile
+
     try:
         registry, config, home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1184,6 +1495,8 @@ def _routes_show(name: str) -> int:
 
 
 def _routes_probe(name: str, json_output: bool, timeout: float) -> int:
+    from .profiles_probe import probe_profile
+
     try:
         registry, config, _home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1205,6 +1518,9 @@ def _routes_probe(name: str, json_output: bool, timeout: float) -> int:
 
 
 def _routes_discover(args: argparse.Namespace) -> int:
+    from .broker import resolve_pitwall_api_token
+    from .endpoints import DiscoveryError, discover_models
+
     name = args.name
     if name is not None and args.api_key_env is not None:
         print("pitwall agents: --api-key-env can only be used with --base-url", file=sys.stderr)
@@ -1259,6 +1575,16 @@ def _routes_discover(args: argparse.Namespace) -> int:
 
 
 def _routes_refresh(args: argparse.Namespace) -> int:
+    from .broker import (
+        PITWALL_TOKEN_ENV,
+        PitwallError,
+        fetch_capability,
+        record_sync,
+        refreshed_entry,
+        resolve_pitwall_api_token,
+    )
+    from .profiles_resolve import describe_profile
+
     try:
         registry, config, home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
@@ -1339,7 +1665,55 @@ def _routes_refresh(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _routes_resolve(spec: str, json_output: bool, env_values: bool = False) -> int:
+def _routes_resolve(
+    spec: str,
+    json_output: bool,
+    env_values: bool = False,
+    *,
+    explain_output: bool = False,
+    policy_file: str | None = None,
+    snapshot_file: str | None = None,
+) -> int:
+    if (policy_file is not None or snapshot_file is not None) and not explain_output:
+        print(
+            "pitwall agents profiles resolve: --policy and --snapshot require --explain",
+            file=sys.stderr,
+        )
+        return 64
+    if explain_output:
+        from . import policy as _policy
+        from . import route_explain
+
+        try:
+            registry, config, home = _routes_context()
+            policy_doc = _policy.load_policy(policy_file) if policy_file is not None else None
+            snapshot = (
+                route_explain.load_snapshot(snapshot_file)
+                if snapshot_file is not None
+                else route_explain.availability_snapshot(
+                    os.environ, config, registry=registry, home=home
+                )
+            )
+            trace = route_explain.explain(
+                spec,
+                env=os.environ,
+                config=config,
+                now=snapshot.now,
+                policy=policy_doc,
+                availability=snapshot,
+                registry=registry,
+                home=home,
+            )
+        except (_policy.PolicyError, ProfilesError, RegistryError, OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return EX_CONFIG
+        if json_output:
+            print(json.dumps(trace, indent=2, sort_keys=True))
+        else:
+            sys.stdout.write(route_explain.render_explain_text(trace))
+        return 0
+    from .profiles_resolve import resolve_profile
+
     try:
         registry, config, home = _routes_context()
         resolved = resolve_profile(
@@ -1384,6 +1758,17 @@ def _routes_resolve(spec: str, json_output: bool, env_values: bool = False) -> i
 
 
 def _routes_add(args: argparse.Namespace) -> int:
+    from pitwall.providers.model_studio import catalog as model_studio
+
+    from .broker import (
+        PITWALL_TOKEN_ENV,
+        PITWALL_URL_ENV,
+        PitwallError,
+        fetch_capability,
+        proxy_base_url,
+        resolve_pitwall_api_token,
+    )
+
     if args.api_key is not None:
         print(
             "pitwall agents: agent profiles (pitwall.toml [agents.profiles]) never store keys; pass --api-key-env VAR and export VAR instead (apiKeyEnv)",
@@ -1553,6 +1938,8 @@ def _routes_add(args: argparse.Namespace) -> int:
 
 
 def _routes_add_model_studio_endpoint(args: argparse.Namespace) -> int:
+    from pitwall.providers.model_studio import catalog as model_studio
+
     env = os.environ
     plan = args.plan or env.get("MODEL_STUDIO_PLAN")
     raw: dict[str, Any] = {
@@ -1611,6 +1998,8 @@ def _routes_remove(name: str) -> int:
 
 
 def _routes_sync(harness: str | None, dry_run: bool, yes: bool) -> int:
+    from .profiles_sync import apply_plan, plan_sync, render_diff
+
     try:
         registry, config, home = _routes_context()
         plans = plan_sync(config, registry=registry, env=os.environ, home=home, harness=harness)
@@ -1764,6 +2153,10 @@ def setup_mcp(
 
 
 def _workflow_run(path: Path, host: str) -> int:
+    from .execution import ExecutionError
+    from .scheduler import WorkflowRunError, run_workflow
+    from .workflow import WorkflowError
+
     try:
         state = run_workflow(
             path,
@@ -1787,6 +2180,10 @@ def _workflow_run(path: Path, host: str) -> int:
 
 
 def _workflow_resume(workflow_id: str, host: str | None) -> int:
+    from .execution import ExecutionError
+    from .scheduler import WorkflowRunError, resume_workflow
+    from .workflow import WorkflowError
+
     try:
         state = resume_workflow(
             workflow_id,
@@ -1810,6 +2207,8 @@ def _workflow_resume(workflow_id: str, host: str | None) -> int:
 
 
 def _workflow_list(json_output: bool) -> int:
+    from .scheduler import list_workflows
+
     states = list_workflows(os.environ)
     if json_output:
         print(json.dumps(states, indent=2, sort_keys=True))
@@ -1822,6 +2221,8 @@ def _workflow_list(json_output: bool) -> int:
 
 
 def _workflow_show(workflow_id: str) -> int:
+    from .scheduler import WorkflowRunError, show_workflow
+
     try:
         state = show_workflow(os.environ, workflow_id)
     except WorkflowRunError as exc:
@@ -1832,6 +2233,8 @@ def _workflow_show(workflow_id: str) -> int:
 
 
 def _workflow_cancel(workflow_id: str) -> int:
+    from .scheduler import WorkflowRunError, cancel_workflow
+
     try:
         state = cancel_workflow(os.environ, workflow_id)
     except WorkflowRunError as exc:
@@ -1842,6 +2245,8 @@ def _workflow_cancel(workflow_id: str) -> int:
 
 
 def _pitwall_install(host: str, port: int, enable: bool) -> int:
+    from .execution import ExecutionError, child_execution
+
     try:
         descriptor = child_execution(os.environ)
     except ExecutionError as exc:
@@ -1895,6 +2300,8 @@ def _pitwall_install(host: str, port: int, enable: bool) -> int:
 
 
 def _pitwall_receiver(args: argparse.Namespace) -> int:
+    from .broker import PitwallSyncError, run_receiver
+
     if args.host not in {"127.0.0.1", "::1"}:
         print(
             "pitwall agents: receiver host must be loopback (127.0.0.1 or ::1)",
@@ -1938,6 +2345,15 @@ def _write_protected_handoff(*, prefix: str, suffix: str, contents: str) -> Path
 
 
 def _pitwall_subscribe(receiver_url: str) -> int:
+    from .broker import (
+        PITWALL_SUBSCRIPTION_TOKEN_ENV,
+        PITWALL_URL_ENV,
+        PitwallSyncError,
+        create_subscription,
+        resolve_subscription_token,
+        webhook_secret_export_env,
+    )
+
     pitwall_url = os.environ.get(PITWALL_URL_ENV, "").rstrip("/")
     token, _token_env = resolve_subscription_token(os.environ)
     if not pitwall_url or not token:
@@ -2010,6 +2426,8 @@ def _pitwall_watch(interval: float) -> int:
 
 
 def _interval_argument(value: str) -> float:
+    from .broker import parse_interval
+
     try:
         return parse_interval(value)
     except ValueError as exc:
@@ -2024,6 +2442,8 @@ class _VersionAction(argparse.Action):
         values: object,
         option_string: str | None = None,
     ) -> None:
+        from .execution import ExecutionError, distribution_version
+
         del namespace, values, option_string
         try:
             version = distribution_version(os.environ)
@@ -2341,6 +2761,24 @@ def _add_run_commands(subparsers: Any) -> None:
     usage.add_argument(
         "--json", action="store_true", dest="json_output", help="Print the report as JSON."
     )
+    timing_cmd = run_commands.add_parser(
+        "timing",
+        help="Show timing breakdown for one run or an aggregated workflow, group, or queue task.",
+    )
+    timing_cmd.add_argument("dispatch_id", nargs="?", default=None)
+    timing_selector = timing_cmd.add_mutually_exclusive_group()
+    timing_selector.add_argument(
+        "--workflow", dest="workflow_id", help="Aggregate timing for this workflow id."
+    )
+    timing_selector.add_argument(
+        "--group", dest="group", help="Aggregate timing for this route group."
+    )
+    timing_selector.add_argument(
+        "--queue-task", dest="queue_task_id", help="Aggregate timing for this queue task id."
+    )
+    timing_cmd.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the timing report as JSON."
+    )
     repair = run_commands.add_parser(
         "repair-ledger", help="Reconcile deferred reporting rows without dispatch."
     )
@@ -2376,6 +2814,23 @@ def _add_run_commands(subparsers: Any) -> None:
     )
     cleanup.add_argument("--older-than", type=_parse_age, metavar="DAYS")
     cleanup.add_argument("--all", action="store_true")
+    cleanup.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report what would be removed without modifying or deleting files.",
+    )
+    cleanup.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Print the cleanup report as JSON.",
+    )
+    cleanup.add_argument(
+        "--class",
+        dest="retention_class",
+        choices=("raw-diagnostics",),
+        help="Prune only files in this retention class (for example, raw-diagnostics).",
+    )
     diff = run_commands.add_parser("diff", help="Show the changes a worktree run made.")
     diff.add_argument("dispatch_id", nargs="?", default=None)
     deliver = run_commands.add_parser(
@@ -2557,12 +3012,27 @@ def _add_routes_commands(subparsers: Any) -> None:
         action="store_true",
         help="Include environment values in --json output. These may include credentials.",
     )
+    routes_resolve.add_argument(
+        "--explain",
+        action="store_true",
+        help="Show an offline routing explanation trace without launching providers or writing state.",
+    )
+    routes_resolve.add_argument(
+        "--policy",
+        dest="policy_file",
+        metavar="FILE",
+        help="Evaluate a task policy JSON file with --explain.",
+    )
+    routes_resolve.add_argument(
+        "--snapshot",
+        dest="snapshot_file",
+        metavar="FILE",
+        help="Evaluate a frozen availability snapshot JSON file with --explain.",
+    )
     routes_probe = routes_commands.add_parser("probe", help="Probe a profile's endpoint.")
     routes_probe.add_argument("name")
     routes_probe.add_argument("--json", action="store_true", dest="json_output")
-    routes_probe.add_argument(
-        "--timeout", type=_positive_float, default=DEFAULT_TIMEOUT, metavar="SECONDS"
-    )
+    routes_probe.add_argument("--timeout", type=_positive_float, default=10.0, metavar="SECONDS")
     routes_discover = routes_commands.add_parser(
         "discover", help="Discover the models an endpoint serves."
     )
@@ -2718,6 +3188,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pitwall agents requires Python {python_requirement()}", file=sys.stderr)
         return 127
     requested = sys.argv[1:] if argv is None else argv
+    entry_clock: PhaseClock | None = None
+    if requested[:1] in (["_shim"], ["dispatch"]) or requested[:2] == ["runs", "resume"]:
+        from . import timing
+
+        entry_clock = timing.PhaseClock()
+        startup_ms = timing.process_age_ms()
+        if startup_ms is not None:
+            entry_clock.add("cliStartup", startup_ms)
     if requested[:1] == ["migrate"] and not {"-h", "--help"} & set(requested):
         # migrate exists to report the legacy variables, so it must run when they are set.
         from . import migrate
@@ -2758,11 +3236,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "project-issuer":
         return _project_issuer(args.identity_fd, os.environ)
     if args.command in {"dispatch", "_shim"}:
+        if args.harness == "route":
+            from .profiles_resolve import dispatch_profile
+
+            return dispatch_profile(args.harness_args, clock=entry_clock)
         from .dispatch import dispatch_legacy
 
-        if args.harness == "route":
-            return dispatch_profile(args.harness_args)
-        return dispatch_legacy(args.harness, args.harness_args)
+        return dispatch_legacy(args.harness, args.harness_args, clock=entry_clock)
     if args.command == "doctor":
         return _doctor(
             args.harness,
@@ -2789,6 +3269,8 @@ def main(argv: list[str] | None = None) -> int:
         return _steer(args)
     if args.command == "setup":
         if args.setup_command == "profiles":
+            from .profiles_setup import run_profiles_setup
+
             return run_profiles_setup(os.environ, no_color=args.no_color)
         if args.setup_command == "pi":
             return _setup_pi(args.dry_run)
@@ -2809,7 +3291,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.routes_command == "show":
             return _routes_show(args.name)
         if args.routes_command == "resolve":
-            return _routes_resolve(args.spec, args.json_output, args.env_values)
+            return _routes_resolve(
+                args.spec,
+                args.json_output,
+                args.env_values,
+                explain_output=args.explain,
+                policy_file=args.policy_file,
+                snapshot_file=args.snapshot_file,
+            )
         if args.routes_command == "probe":
             return _routes_probe(args.name, args.json_output, args.timeout)
         if args.routes_command == "discover":
@@ -2866,6 +3355,8 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_path(args.dispatch_id, args.cd)
     if args.runs_command == "usage":
         return _runs_usage(args)
+    if args.runs_command == "timing":
+        return _runs_timing(args)
     if args.runs_command == "repair-ledger":
         from .ledger_repair import reconcile
 
@@ -2890,7 +3381,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.runs_command == "resume":
         from .dispatch import resume_legacy
 
-        return resume_legacy(args.dispatch_id, environ=os.environ)
+        return resume_legacy(args.dispatch_id, environ=os.environ, clock=entry_clock)
     if args.runs_command == "stop":
         return _runs_stop(args.dispatch_id, args.message, args.grace)
     if args.runs_command == "deliver":
@@ -2908,7 +3399,13 @@ def main(argv: list[str] | None = None) -> int:
         return _runs_land(args.queue_id, args.json_output, args.verbose)
     if args.runs_command == "evidence":
         return _runs_evidence(args.sha)
-    return _runs_cleanup(args.older_than, args.all)
+    return _runs_cleanup(
+        args.older_than,
+        args.all,
+        dry_run=args.dry_run,
+        json_output=args.json_output,
+        retention_class=args.retention_class,
+    )
 
 
 if __name__ == "__main__":

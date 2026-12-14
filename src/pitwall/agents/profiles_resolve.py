@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -13,12 +14,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from pitwall.providers.model_studio import catalog as model_studio
 
-from . import endpoints, replay, rests
+from . import endpoints, replay, rests, timing
 from .broker import (
     PITWALL_TOKEN_ENV,
     PitwallError,
@@ -32,9 +33,14 @@ from .broker import (
     wait_until_served,
 )
 from .dispatch import (  # shared sentinel writer; kept private to the package
+    POLICY_ENV_VAR,
+    POLICY_FILE_ENV_VAR,
     _emit_sentinel,
     dispatch_legacy,
 )
+
+if TYPE_CHECKING:
+    from . import policy
 from .errors import EX_CONFIG, ProfileConfigError, UsageError
 from .group_result import GroupResult, group_path
 from .harnesses import get_adapter
@@ -58,11 +64,14 @@ from .profiles import (
 )
 from .registry import RegistryError, load_registry
 from .run_store import (
+    atomic_write_json,
     ensure_private_directory,
     state_root,
 )
 
 HARNESS_ID = re.compile(r"[a-z0-9-]+")
+POLICY_SELF_HEAL_SPEND = "policy.self_heal_spend"
+_SELF_HEAL_SPEND_REASON = "route self-heal spends per hour and cannot be bounded per task"
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,6 +413,179 @@ def _unavailable_message(name: str, entry: Mapping[str, Any], refusal: str | Non
     return message
 
 
+def _extract_policy_flag(caller_args: tuple[str, ...] | list[str]) -> str | None:
+    """Extract ``--routing-policy`` from caller arguments without mutating them."""
+    policy_file: str | None = None
+    index = 0
+    while index < len(caller_args):
+        argument = caller_args[index]
+        if argument == "--routing-policy":
+            if index + 1 >= len(caller_args):
+                raise UsageError("route-shim: --routing-policy requires a value")
+            value = caller_args[index + 1]
+            if not value:
+                raise UsageError("route-shim: --routing-policy expects FILE")
+            policy_file = value
+            index += 2
+            continue
+        if argument.startswith("--routing-policy="):
+            value = argument.split("=", 1)[1]
+            if not value:
+                raise UsageError("route-shim: --routing-policy expects FILE")
+            policy_file = value
+            index += 1
+            continue
+        index += 1
+    return policy_file
+
+
+def _load_policy_from_scope(env: Mapping[str, str], key: str) -> tuple[policy.Policy, str | None]:
+    """Load the normalized policy document stored for an inherited policy scope."""
+    from . import policy
+
+    probe = policy.PolicyScope(env, key)
+    copy_path = probe.directory / f"{probe.key_hash}.policy.json"
+    if copy_path.is_file():
+        return policy.load_policy(copy_path), str(copy_path)
+    if probe.path.is_file():
+        try:
+            raw_state = json.loads(probe.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise policy.PolicyError(f"cannot read policy scope state for {key!r}: {exc}") from exc
+        if not isinstance(raw_state, Mapping) or "policy" not in raw_state:
+            raise policy.PolicyError(f"inherited policy scope {key!r} has no policy")
+        return policy.parse_policy(raw_state["policy"]), None
+    raise policy.PolicyError(f"inherited policy scope {key!r} has no policy file")
+
+
+def _resolve_policy_context(
+    env: Mapping[str, str],
+    caller_args: tuple[str, ...] | list[str],
+    *,
+    group_id: str | None = None,
+    cli_policy_file: str | None = None,
+    cli_policy_doc: policy.Policy | None = None,
+) -> tuple[str | None, policy.Policy, str | None] | None:
+    """Resolve ``(scope_key, policy, policy_file_path)`` if any policy applies, else ``None``."""
+    if cli_policy_file is None and cli_policy_doc is None:
+        cli_policy_file = _extract_policy_flag(caller_args)
+    env_scope_key = env.get(POLICY_ENV_VAR) or None
+    env_policy_file = env.get(POLICY_FILE_ENV_VAR) or None
+    if (
+        cli_policy_file is None
+        and cli_policy_doc is None
+        and env_scope_key is None
+        and env_policy_file is None
+    ):
+        return None
+    from . import policy
+
+    if cli_policy_doc is None and cli_policy_file is not None:
+        try:
+            cli_policy_doc = policy.load_policy(cli_policy_file)
+        except policy.PolicyError as exc:
+            raise UsageError(f"route-shim: {exc}") from exc
+
+    key: str | None = env_scope_key
+    if key is None:
+        workflow_id = env.get("PITWALL_AGENTS_WORKFLOW_ID") or None
+        task_id = env.get("PITWALL_AGENTS_TASK_ID") or None
+        queue_id = env.get("PITWALL_AGENTS_QUEUE_ID") or None
+        queue_task_id = (
+            (env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None) if queue_id is not None else None
+        )
+        dispatch_id = env.get("PITWALL_AGENTS_DISPATCH_ID") or None
+        if any(
+            value is not None for value in (workflow_id, task_id, queue_id, group_id, dispatch_id)
+        ):
+            key = policy.scope_key(
+                workflow_id=workflow_id,
+                task_id=task_id,
+                queue_id=queue_id,
+                queue_task_id=queue_task_id,
+                group_id=group_id,
+                dispatch_id=dispatch_id,
+            )
+
+    if cli_policy_doc is not None:
+        assert cli_policy_file is not None
+        return key, cli_policy_doc, str(Path(cli_policy_file).resolve())
+    if env_policy_file is not None:
+        return key, policy.load_policy(env_policy_file), env_policy_file
+    assert key is not None
+    loaded_policy, resolved_file = _load_policy_from_scope(env, key)
+    return key, loaded_policy, resolved_file
+
+
+def _evaluate_member_policy(
+    env: Mapping[str, str],
+    scope_key: str,
+    loaded_policy: policy.Policy,
+    resolved: ResolvedProfile,
+) -> policy.Decision:
+    """Evaluate a group member's route facts read-only against the task policy scope."""
+    from . import policy
+
+    facts = policy.route_facts(resolved, resolved.harness, resolved.model)
+    return policy.evaluate_scope_readonly(env, scope_key, loaded_policy, facts)
+
+
+def _redact_with_config(
+    text: str,
+    *,
+    config: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+) -> str:
+    from . import route_explain
+
+    norm_cfg = route_explain._normalize_config(config, registry)
+    redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+    return str(route_explain._redact_text(text, redact_ctx))
+
+
+def _check_self_heal_policy(
+    name: str,
+    entry: Mapping[str, Any],
+    *,
+    override: str | None,
+    config: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    scope_key: str | None,
+    active_policy: policy.Policy,
+) -> None:
+    if active_policy.spend_usd is not None:
+        raise ProfileConfigError(
+            f"policy refused ({POLICY_SELF_HEAL_SPEND}): {_SELF_HEAL_SPEND_REASON}"
+        )
+    from . import policy
+
+    harness = (
+        override
+        if override is not None
+        else effective_harness(entry, routes=config, registry=registry)
+    )
+    endpoint = resolved_endpoint(entry)
+    endpoint_host = (
+        urlsplit(str(endpoint["baseUrl"])).netloc or None
+        if isinstance(endpoint, Mapping) and endpoint.get("baseUrl")
+        else None
+    )
+    facts = policy.entry_route_facts(name, entry, harness=harness, endpoint_host=endpoint_host)
+    try:
+        decision = policy.evaluate_scope_readonly(env, scope_key, active_policy, facts)
+    except policy.PolicyError as exc:
+        redacted_exc = _redact_with_config(str(exc), config=config, registry=registry, env=env)
+        raise ProfileConfigError(f"policy refused (policy.scope_error): {redacted_exc}") from exc
+    if not decision.allowed:
+        code = decision.code or "policy.refused"
+        redacted_reason = _redact_with_config(
+            decision.reason, config=config, registry=registry, env=env
+        )
+        raise ProfileConfigError(f"policy refused ({code}): {redacted_reason}")
+
+
 def _self_heal(
     name: str,
     entry: Mapping[str, Any],
@@ -411,11 +593,40 @@ def _self_heal(
     registry: Mapping[str, Any],
     env: Mapping[str, str],
     home: Path,
+    *,
+    policy_doc: policy.Policy | None = None,
+    scope_key: str | None = None,
+    override: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Refresh and, when explicitly enabled, revive one Pitwall route."""
     del home  # reserved for harness-specific self-heal materialization
     if not _needs_self_heal(entry):
         return config, False
+    active_policy = policy_doc
+    active_scope_key = scope_key
+    if active_policy is None and (env.get(POLICY_ENV_VAR) or env.get(POLICY_FILE_ENV_VAR)):
+        from . import policy
+
+        try:
+            resolved_policy = _resolve_policy_context(env, ())
+        except policy.PolicyError as exc:
+            redacted_exc = _redact_with_config(str(exc), config=config, registry=registry, env=env)
+            raise ProfileConfigError(
+                f"policy refused (policy.scope_error): {redacted_exc}"
+            ) from exc
+        if resolved_policy is not None:
+            active_scope_key, active_policy, _ = resolved_policy
+    if active_policy is not None:
+        _check_self_heal_policy(
+            name,
+            entry,
+            override=override,
+            config=config,
+            registry=registry,
+            env=env,
+            scope_key=active_scope_key,
+            active_policy=active_policy,
+        )
     with _profile_lock(name, env):
         current_config = load_profiles(env, registry=registry)
         current_entry = current_config.get("models", {}).get(name)
@@ -524,9 +735,15 @@ def _model_studio_preflight(
     return name, endpoint
 
 
-def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = None) -> int:
+def dispatch_profile(
+    argv: list[str],
+    *,
+    environ: Mapping[str, str] | None = None,
+    clock: timing.PhaseClock | None = None,
+) -> int:
     """Resolve a route spec and hand off to the harness dispatch path. Returns the exit code."""
     env = dict(os.environ if environ is None else environ)
+    entry_clock = timing.adopt_entry_clock(clock)
     model_studio_target: tuple[str, Mapping[str, Any]] | None = None
     try:
         if len(argv) < 2:
@@ -534,7 +751,7 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         spec, prompt_source, caller = argv[0], argv[1], tuple(argv[2:])
         registry = load_registry()
         config = load_profiles(env, registry=registry)
-        name, _override = parse_spec(spec)
+        name, override = parse_spec(spec)
         home = Path(env.get("HOME", "~")).expanduser()
         if name in (config.get("groups") or {}):
             return _dispatch_group(
@@ -546,11 +763,47 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
                 home=home,
                 prompt_source=prompt_source,
                 caller_args=caller,
+                clock=entry_clock,
             )
-        entry = config["models"].get(name)
+        # Self-heal, route resolution, and the slot wait in _dispatch_resolved
+        # are resolution. cliStartup stays the stamp adopt_entry_clock already took.
+        entry_clock.begin("resolution")
+        model_entry = config["models"].get(name)
         revived = False
-        if isinstance(entry, Mapping) and _needs_self_heal(entry):
-            config, revived = _self_heal(name, entry, config, registry, env, home)
+        if isinstance(model_entry, Mapping) and _needs_self_heal(model_entry):
+            if override is not None and override not in registry["harnesses"]:
+                raise UsageError(f"route-shim: unknown harness {override!r}")
+            cli_policy_file = _extract_policy_flag(caller)
+            policy_ctx: tuple[str | None, policy.Policy, str | None] | None = None
+            if (
+                cli_policy_file is not None
+                or env.get(POLICY_ENV_VAR)
+                or env.get(POLICY_FILE_ENV_VAR)
+            ):
+                from . import policy
+
+                try:
+                    policy_ctx = _resolve_policy_context(
+                        env, caller, cli_policy_file=cli_policy_file
+                    )
+                except policy.PolicyError as exc:
+                    redacted_exc = _redact_with_config(
+                        str(exc), config=config, registry=registry, env=env
+                    )
+                    raise ProfileConfigError(
+                        f"policy refused (policy.scope_error): {redacted_exc}"
+                    ) from exc
+            config, revived = _self_heal(
+                name,
+                model_entry,
+                config,
+                registry,
+                env,
+                home,
+                policy_doc=policy_ctx[1] if policy_ctx is not None else None,
+                scope_key=policy_ctx[0] if policy_ctx is not None else None,
+                override=override,
+            )
         resolved = resolve_profile(
             spec,
             registry=registry,
@@ -570,10 +823,12 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
             resolved = replace(resolved, revived=True)
         model_studio_target = _model_studio_preflight(resolved, env)
     except UsageError as exc:
+        entry_clock.end_if_active("resolution")
         print(str(exc), file=sys.stderr)
         _emit_sentinel(64, leading_newline=False)
         return 64
     except (PitwallError, ProfileConfigError, ProfilesError, RegistryError) as exc:
+        entry_clock.end_if_active("resolution")
         print(
             f"route-shim: {exc}" if not str(exc).startswith("route-shim:") else str(exc),
             file=sys.stderr,
@@ -589,7 +844,13 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         print(notice, file=sys.stderr)
     child_env = dict(env)
     child_env.update(resolved.env_updates)
-    return _dispatch_resolved(resolved, model_studio_target, env, child_env)
+    return _dispatch_resolved(resolved, model_studio_target, env, child_env, clock=entry_clock)
+
+
+def _close_resolution(clock: timing.PhaseClock | None) -> None:
+    """End resolution before dispatch_legacy begins that phase on the same clock."""
+    if clock is not None:
+        clock.end_if_active("resolution")
 
 
 def _dispatch_resolved(
@@ -597,15 +858,23 @@ def _dispatch_resolved(
     model_studio_target: tuple[str, Mapping[str, Any]] | None,
     env: Mapping[str, str],
     child_env: dict[str, str],
+    *,
+    clock: timing.PhaseClock | None = None,
 ) -> int:
     """Hand one resolved route to its harness and return the attempt's exit code.
 
     The caller has already printed the header and built the child environment,
     so this is the single-route and group-member share of ``dispatch_profile``.
+    Slot wait stays inside the caller's open resolution phase.
     """
     if model_studio_target is None:
+        _close_resolution(clock)
         return dispatch_legacy(
-            resolved.harness, list(resolved.argv), environ=child_env, route=resolved
+            resolved.harness,
+            list(resolved.argv),
+            environ=child_env,
+            route=resolved,
+            clock=clock,
         )
     endpoint_name, ms_endpoint = model_studio_target
     child_env.setdefault("PITWALL_AGENTS_DISPATCH_ID", str(uuid.uuid4()))
@@ -616,10 +885,16 @@ def _dispatch_resolved(
         wait_seconds = 1140.0
     try:
         with endpoints.acquire_slot(env, endpoint_name, capacity, wait_seconds=wait_seconds):
+            _close_resolution(clock)
             code = dispatch_legacy(
-                resolved.harness, list(resolved.argv), environ=child_env, route=resolved
+                resolved.harness,
+                list(resolved.argv),
+                environ=child_env,
+                route=resolved,
+                clock=clock,
             )
     except endpoints.EndpointBusy as exc:
+        _close_resolution(clock)
         print(f"route-shim: {exc}", file=sys.stderr)
         _emit_sentinel(endpoints.EX_TEMPFAIL, leading_newline=False)
         return endpoints.EX_TEMPFAIL
@@ -651,6 +926,30 @@ def group_member_context(
     return child_env, subject
 
 
+def group_decision_path(env: Mapping[str, str], group_id: str) -> Path:
+    return state_root(env) / "groups" / f"{uuid.UUID(group_id)}.decision.json"
+
+
+def read_group_decision(root: Path, group_id: str) -> dict[str, Any] | None:
+    """Read a group-level decision trace from ``<state_root>/groups/<groupId>.decision.json``."""
+    try:
+        canonical = str(uuid.UUID(group_id))
+    except ValueError, TypeError, AttributeError:
+        return None
+    path = root / "groups" / f"{canonical}.decision.json"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not isinstance(doc, dict) or doc.get("schemaVersion") != 1:
+        return None
+    if doc.get("groupId") != canonical:
+        return None
+    return doc
+
+
 def _dispatch_group(
     name: str,
     members: list[str],
@@ -661,6 +960,7 @@ def _dispatch_group(
     home: Path,
     prompt_source: str,
     caller_args: tuple[str, ...] | list[str],
+    clock: timing.PhaseClock | None = None,
 ) -> int:
     """Run a route group: the first member that can take the task, in listed order.
 
@@ -668,6 +968,17 @@ def _dispatch_group(
     attempt hands over only when its failure is failoverSafe: a second model must
     not start from a half-edited worktree it did not write.
     """
+    active = clock if clock is not None else timing.adopt_entry_clock(None)
+    cli_policy_file = _extract_policy_flag(caller_args)
+    cli_policy_doc: policy.Policy | None = None
+    if cli_policy_file is not None:
+        from . import policy
+
+        try:
+            cli_policy_doc = policy.load_policy(cli_policy_file)
+        except policy.PolicyError as exc:
+            raise UsageError(f"route-shim: {exc}") from exc
+
     try:
         path = group_path(env, env.get("PITWALL_AGENTS_DISPATCH_ID") or str(uuid.uuid4()))
         summary = GroupResult(path, name)
@@ -676,7 +987,100 @@ def _dispatch_group(
         _emit_sentinel(74, leading_newline=False)
         return 74
 
+    group_members: list[dict[str, Any]] = []
+    chosen_member: dict[str, Any] | None = None
+    group_abstained: dict[str, Any] | None = None
+    gate_now = datetime.now(UTC)
+    initial_trace: dict[str, Any] | None = None
+    initial_snap: Any = None
+    initial_scope_state: dict[str, Any] | None = None
+    redact_ctx: Any = None
+
+    def _redaction_context() -> Any:
+        nonlocal redact_ctx
+        from . import route_explain
+
+        if redact_ctx is None:
+            norm_cfg = route_explain._normalize_config(config, registry)
+            redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+        return redact_ctx
+
+    def _redact(text: str) -> str:
+        from . import route_explain
+
+        return str(route_explain._redact_text(text, _redaction_context()))
+
+    def _redact_route(route: str) -> str:
+        from . import route_explain
+
+        return route_explain._redact_route_name(route, _redaction_context())
+
+    def _capture_group_snapshot(
+        active_policy: policy.Policy | None, scope_state: dict[str, Any] | None
+    ) -> None:
+        nonlocal initial_trace, initial_snap, initial_scope_state, redact_ctx
+        with contextlib.suppress(Exception):
+            from . import route_explain
+
+            norm_cfg = route_explain._normalize_config(config, registry)
+            redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+            initial_snap = route_explain.availability_snapshot(
+                env, config, now=gate_now, registry=registry, home=home
+            )
+            initial_scope_state = (
+                route_explain._redact_scope_state(scope_state, redact_ctx)
+                if isinstance(scope_state, Mapping)
+                else None
+            )
+            initial_trace = route_explain.explain(
+                name,
+                env=env,
+                config=config,
+                now=gate_now,
+                policy=active_policy,
+                scope_state=scope_state,
+                availability=initial_snap,
+                registry=registry,
+                home=home,
+            )
+
+    def _parse_attempt(raw: str | None) -> int:
+        if raw:
+            with contextlib.suppress(ValueError):
+                parsed = int(raw)
+                if parsed >= 1:
+                    return parsed
+        return 1
+
     def finish(code: int, reason: str) -> int:
+        active.end_if_active("resolution")
+        with contextlib.suppress(Exception):
+            group_doc: dict[str, Any] = {
+                "schemaVersion": 1,
+                "groupId": path.stem,
+                "group": name,
+                "workflowId": env.get("PITWALL_AGENTS_WORKFLOW_ID") or None,
+                "taskId": env.get("PITWALL_AGENTS_TASK_ID") or None,
+                "queueTaskId": env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None,
+                "attempt": _parse_attempt(env.get("PITWALL_AGENTS_ATTEMPT")),
+                "members": group_members,
+                "chosen": chosen_member,
+                "abstained": group_abstained,
+                "trace": initial_trace,
+                "snapshotDigest": initial_snap.digest if initial_snap is not None else None,
+            }
+            if initial_snap is not None:
+                snap_doc = initial_snap.to_dict()
+                self_heal = snap_doc.get("selfHeal")
+                if isinstance(self_heal, Mapping):
+                    snap_doc["selfHeal"] = {
+                        _redact_route(str(route_name)): needed
+                        for route_name, needed in self_heal.items()
+                    }
+                group_doc["snapshot"] = snap_doc
+            if initial_scope_state is not None:
+                group_doc["scopeState"] = initial_scope_state
+            atomic_write_json(group_decision_path(env, path.stem), group_doc)
         try:
             final = summary.finish(code, reason)
         except OSError:
@@ -689,16 +1093,74 @@ def _dispatch_group(
         return final
 
     if prompt_source == "-":
+        group_abstained = {
+            "code": "stdin-not-replayable",
+            "reason": "stdin prompts cannot be replayed",
+        }
         print(
             f"route-shim: group {name}: stdin prompts cannot be replayed; pass a prompt file",
             file=sys.stderr,
         )
         _emit_sentinel(64, leading_newline=False)
         return finish(64, "stdin-not-replayable")
+    policy_scope_key: str | None = None
+    loaded_policy: policy.Policy | None = None
+    policy_file_for_child: str | None = None
+    if (
+        cli_policy_file is not None
+        or cli_policy_doc is not None
+        or env.get(POLICY_ENV_VAR)
+        or env.get(POLICY_FILE_ENV_VAR)
+    ):
+        from . import policy
+
+        try:
+            resolved_policy = _resolve_policy_context(
+                env,
+                caller_args,
+                group_id=path.stem,
+                cli_policy_file=cli_policy_file,
+                cli_policy_doc=cli_policy_doc,
+            )
+            scope_state_for_trace: dict[str, Any] | None = None
+            if resolved_policy is not None:
+                policy_scope_key, loaded_policy, policy_file_for_child = resolved_policy
+                scope_state_for_trace = {"createdAt": None, "reservations": []}
+                if policy_scope_key is not None:
+                    existing_scope = policy.PolicyScope(env, policy_scope_key)
+                    if existing_scope.path.exists():
+                        existing_scope.open(loaded_policy)
+                        snap_state = existing_scope.snapshot()
+                        scope_state_for_trace = {
+                            "createdAt": snap_state.get("createdAt"),
+                            "reservations": list(snap_state.get("reservations", [])),
+                        }
+            _capture_group_snapshot(loaded_policy, scope_state_for_trace)
+        except policy.PolicyError as exc:
+            _capture_group_snapshot(None, None)
+            redacted_exc = _redact(str(exc))
+            group_abstained = {"code": "policy.scope_error", "reason": redacted_exc}
+            print(
+                f"route-shim: policy refused (policy.scope_error): {redacted_exc}", file=sys.stderr
+            )
+            _emit_sentinel(EX_CONFIG, leading_newline=False)
+            return finish(EX_CONFIG, "policy-refused")
+    else:
+        _capture_group_snapshot(None, None)
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
+    policy_refusals: list[tuple[str, str]] = []
     code = rests.REST_EXIT
+    active.begin("resolution")
+    clock_used = False
     for position, member in enumerate(members, 1):
+        if clock_used:
+            # The previous member already wrote its timing record. This attempt
+            # gets a new entry and a rusage baseline taken after that member.
+            active.end_if_active("resolution")
+            active = active.spawn_attempt()
+            active.begin("resolution")
+            clock_used = False
         try:
             resolved = resolve_profile(
                 member,
@@ -713,8 +1175,72 @@ def _dispatch_group(
         except (UsageError, PitwallError, ProfileConfigError, ProfilesError, RegistryError) as exc:
             skipped.append({"route": member, "reason": "unavailable", "kind": None, "until": None})
             summary.skipped.append({"position": position, **skipped[-1]})
+            group_members.append(
+                {
+                    "position": position,
+                    "route": _redact_route(member),
+                    "harness": None,
+                    "model": None,
+                    "eligible": False,
+                    "skipReasons": ["unavailable"],
+                    "rest": None,
+                    "policyRefusal": None,
+                    "dispatchId": None,
+                    "outcome": "skipped",
+                }
+            )
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
             continue
+        if policy_scope_key is not None and loaded_policy is not None:
+            from . import policy
+
+            try:
+                decision = _evaluate_member_policy(env, policy_scope_key, loaded_policy, resolved)
+            except policy.PolicyError as exc:
+                redacted_exc = _redact(str(exc))
+                group_abstained = {"code": "policy.scope_error", "reason": redacted_exc}
+                print(
+                    f"route-shim: policy refused (policy.scope_error): {redacted_exc}",
+                    file=sys.stderr,
+                )
+                _emit_sentinel(EX_CONFIG, leading_newline=bool(attempts))
+                return finish(EX_CONFIG, "policy-refused")
+            if not decision.allowed:
+                refusal_code = decision.code or "policy.refused"
+                redacted_reason = _redact(decision.reason)
+                skipped.append(
+                    {
+                        "route": member,
+                        "reason": "unavailable",
+                        "kind": refusal_code,
+                        "until": None,
+                    }
+                )
+                summary.skipped.append({"position": position, **skipped[-1]})
+                policy_refusals.append((refusal_code, redacted_reason))
+                group_members.append(
+                    {
+                        "position": position,
+                        "route": _redact_route(resolved.name),
+                        "harness": resolved.harness,
+                        "model": resolved.model,
+                        "eligible": False,
+                        "skipReasons": [refusal_code],
+                        "rest": None,
+                        "policyRefusal": {
+                            "code": refusal_code,
+                            "reason": redacted_reason,
+                        },
+                        "dispatchId": None,
+                        "outcome": "skipped",
+                    }
+                )
+                print(
+                    f"route-shim: group {name}: skip {_redact_route(member)} "
+                    f"(policy refused ({refusal_code}): {redacted_reason})",
+                    file=sys.stderr,
+                )
+                continue
         child_env, subject = group_member_context(resolved, env, home)
         rest = rests.active_rest(child_env, subject, now=datetime.now(UTC))
         if rest is not None:
@@ -727,6 +1253,31 @@ def _dispatch_group(
                 }
             )
             summary.skipped.append({"position": position, **skipped[-1]})
+            rest_reason = (
+                f"{rest.kind}: {_redact(rest.evidence)}"
+                if rest.evidence
+                else f"{rest.kind} ({rest.until_source})"
+            )
+            group_members.append(
+                {
+                    "position": position,
+                    "route": _redact_route(resolved.name),
+                    "harness": resolved.harness,
+                    "model": resolved.model,
+                    "eligible": False,
+                    "skipReasons": ["rest"],
+                    "rest": {
+                        "until": rest.until.astimezone(UTC)
+                        .isoformat(timespec="milliseconds")
+                        .replace("+00:00", "Z"),
+                        "kind": rest.kind,
+                        "reason": rest_reason,
+                    },
+                    "policyRefusal": None,
+                    "dispatchId": None,
+                    "outcome": "skipped",
+                }
+            )
             print(
                 f"route-shim: group {name}: skip {member} (resting until {rest.until.isoformat()})",
                 file=sys.stderr,
@@ -734,6 +1285,11 @@ def _dispatch_group(
             continue
         dispatch_id = str(uuid.uuid4())
         child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
+        child_env["PITWALL_AGENTS_GROUP_ID"] = path.stem
+        if policy_scope_key is not None:
+            child_env[POLICY_ENV_VAR] = policy_scope_key
+            if policy_file_for_child is not None:
+                child_env[POLICY_FILE_ENV_VAR] = policy_file_for_child
         child_env["PITWALL_AGENTS_GROUP_CONTEXT"] = json.dumps(
             {
                 "name": name,
@@ -749,17 +1305,64 @@ def _dispatch_group(
         )
         run = state_root(child_env) / "runs" / dispatch_id
         try:
-            code = _dispatch_resolved(resolved, model_studio_target, env, child_env)
+            code = _dispatch_resolved(resolved, model_studio_target, env, child_env, clock=active)
+            clock_used = True
         except KeyboardInterrupt:
             summary.attempt(run, member, position, 130, None)
+            group_members.append(
+                {
+                    "position": position,
+                    "route": _redact_route(resolved.name),
+                    "harness": resolved.harness,
+                    "model": resolved.model,
+                    "eligible": True,
+                    "skipReasons": [],
+                    "rest": None,
+                    "policyRefusal": None,
+                    "dispatchId": dispatch_id,
+                    "exitCode": 130,
+                    "failureKind": None,
+                    "outcome": "cancelled",
+                }
+            )
+            group_abstained = {"code": "cancelled", "reason": "cancelled"}
             _emit_sentinel(130, leading_newline=True)
             return finish(130, "cancelled")
         result = _attempt_result(child_env, dispatch_id)
         reason = summary.attempt(run, member, position, code, result)
-        if result is None or reason not in ("failed", "preflight-failed"):
-            return finish(code, reason)
-        failure = result.get("failure")
+        failure = result.get("failure") if result is not None else None
         failure_kind = failure.get("kind") if isinstance(failure, Mapping) else None
+        group_members.append(
+            {
+                "position": position,
+                "route": _redact_route(resolved.name),
+                "harness": resolved.harness,
+                "model": resolved.model,
+                "eligible": True,
+                "skipReasons": [],
+                "rest": None,
+                "policyRefusal": None,
+                "dispatchId": dispatch_id,
+                "exitCode": code,
+                "failureKind": failure_kind,
+                "outcome": reason,
+            }
+        )
+        if result is None or reason not in ("failed", "preflight-failed"):
+            if code == 0:
+                chosen_member = {
+                    "route": _redact_route(resolved.name),
+                    "harness": resolved.harness,
+                    "model": resolved.model,
+                    "position": position,
+                    "dispatchId": dispatch_id,
+                }
+            else:
+                group_abstained = {
+                    "code": reason,
+                    "reason": f"member {resolved.name} ended: {reason}",
+                }
+            return finish(code, reason)
         attempts.append(
             {
                 "route": member,
@@ -781,9 +1384,26 @@ def _dispatch_group(
                 file=sys.stderr,
             )
             continue
+        group_abstained = {
+            "code": str(failure_kind or reason),
+            "reason": f"member {resolved.name} ended: {reason}",
+        }
         return finish(code, reason)
     if attempts:
+        group_abstained = {"code": "exhausted", "reason": "all eligible group members failed"}
         return finish(code, "exhausted")
+    if policy_refusals:
+        refusal_code, refusal_reason = policy_refusals[-1]
+        redacted_reason = _redact(refusal_reason)
+        group_abstained = {"code": refusal_code, "reason": redacted_reason}
+        print(
+            f"route-shim: policy refused ({refusal_code}): "
+            f"no allowed member in group {name!r} ({redacted_reason})",
+            file=sys.stderr,
+        )
+        _emit_sentinel(EX_CONFIG, leading_newline=False)
+        return finish(EX_CONFIG, "policy-refused")
+    group_abstained = {"code": "all-skipped", "reason": "every member is resting or unavailable"}
     print(f"route-shim: group {name}: every member is resting or unavailable", file=sys.stderr)
     _emit_sentinel(rests.REST_EXIT, leading_newline=False)
     return finish(rests.REST_EXIT, "all-skipped")

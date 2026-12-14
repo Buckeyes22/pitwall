@@ -8,9 +8,18 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from pitwall.agents.errors import UsageError
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_document
+from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand, parse_duration_seconds
+from .base import (
+    HarnessAdapter,
+    ParsedRequest,
+    PreparedCommand,
+    encode_answer_parts,
+    parse_duration_seconds,
+    parse_json_document_with_spans,
+    resolve_json_object,
+    resolve_json_value,
+)
 
 _RESERVED_FLAGS = (
     "-p",
@@ -48,15 +57,17 @@ class AgyAdapter(HarnessAdapter):
     endpoint_delivery = "none"
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
-        document = json_document(raw)
+        document, spans = parse_json_document_with_spans(raw)
         if not isinstance(document, dict):
             return ParsedOutput(b"", None)
         diagnostic = None
-        text = document.get("response")
-        answer = (text + "\n").encode() if isinstance(text, str) and text else b""
         if document.get("status") == "ERROR":
             answer = b""
-            diagnostic = f"agy reported ERROR: {document.get('error')}"
+            error_detail = resolve_json_object(document.get("error"), spans)
+            diagnostic = f"agy reported ERROR: {error_detail}"
+        else:
+            resolved = resolve_json_value(document.get("response"), spans)
+            answer = encode_answer_parts([resolved]) if resolved is not None else b""
         data = document.get("usage")
         if not isinstance(data, dict):
             return ParsedOutput(answer, None, diagnostic)

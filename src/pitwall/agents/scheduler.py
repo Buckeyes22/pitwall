@@ -17,10 +17,11 @@ import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import replay
+from . import policy, replay, timing
 from .delivery import deliver
 from .errors import ProfileConfigError, UsageError
 from .evidence import EvidenceStore, GateRunLog
@@ -60,6 +61,7 @@ TERMINAL_FAILURE = {"failed", "timed_out", "cancelled", "verification_failed", "
 TERMINAL_STATES = TERMINAL_SUCCESS | TERMINAL_FAILURE
 TERMINAL_WORKFLOW_STATES = {"succeeded", "failed", "cancelled"}
 MAX_CONTEXT_BYTES = 1024 * 1024
+POLICY_FILE_ENV_VAR = "PITWALL_AGENTS_POLICY_FILE"
 
 
 class WorkflowRunError(RuntimeError):
@@ -322,6 +324,35 @@ class _StateController:
             callback(self.state)
             self.write()
 
+    def policy_scope_key(self, task_id: str) -> str:
+        return policy.scope_key(workflow_id=str(self.state["workflowId"]), task_id=task_id)
+
+
+def _controller_policy_scope_key(controller: Any, task_id: str) -> str:
+    getter = getattr(controller, "policy_scope_key", None)
+    if callable(getter):
+        return str(getter(task_id))
+    return policy.scope_key(workflow_id=str(controller.state["workflowId"]), task_id=task_id)
+
+
+def _prepare_task_policy_env(
+    env: Mapping[str, str],
+    raw_policy: Any,
+    *,
+    scope_key_str: str,
+) -> dict[str, str]:
+    """Open the task policy scope, persist its normalized policy file, and update *env*."""
+    loaded_policy = (
+        raw_policy if isinstance(raw_policy, policy.Policy) else policy.parse_policy(raw_policy)
+    )
+    scope = policy.PolicyScope(env, scope_key_str).open(loaded_policy)
+    policy_file = scope.directory / f"{scope.key_hash}.policy.json"
+    atomic_write_json(policy_file, loaded_policy.to_dict())
+    updated = dict(env)
+    updated[policy.POLICY_ENV_VAR] = scope.key
+    updated[POLICY_FILE_ENV_VAR] = str(policy_file)
+    return updated
+
 
 class _ProductionRunner:
     def __init__(self, registry: Mapping[str, Any], env: Mapping[str, str]) -> None:
@@ -458,10 +489,23 @@ class _ProductionRunner:
                 "PITWALL_AGENTS_TIMEOUT_SECS": str(task["timeoutSeconds"]),
             }
         )
+        if not child_env.get("PITWALL_AGENTS_QUEUED_AT"):
+            child_env["PITWALL_AGENTS_QUEUED_AT"] = utc_now()
         if task["route"].get("effort") is not None:
             child_env["PITWALL_AGENTS_EFFORT"] = str(task["route"]["effort"])
         if _task_uses_delivery(task) and task["mode"] == "write":
             child_env.update(push_block_env(env, state_dir=queue_directory(env, repo_root)))
+        if task.get("policy") is not None and policy.POLICY_ENV_VAR not in child_env:
+            queue_id = child_env.get("PITWALL_AGENTS_QUEUE_ID") or None
+            queue_task_id = child_env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None
+            scope_key_str = (
+                policy.scope_key(queue_id=queue_id, queue_task_id=queue_task_id)
+                if queue_id is not None and queue_task_id is not None
+                else policy.scope_key(workflow_id=workflow_id, task_id=task_id)
+            )
+            child_env = _prepare_task_policy_env(
+                child_env, task["policy"], scope_key_str=scope_key_str
+            )
         return child_env
 
     def _launch(
@@ -668,6 +712,38 @@ def _compose_prompt(
     return b"".join(sections)
 
 
+def _record_timing_acceptance(
+    env: Mapping[str, str],
+    dispatch_id: str,
+    *,
+    verification_ms: int | None,
+    accepted_at: datetime | None,
+) -> None:
+    """Record acceptance time, and verification duration when verification ran.
+
+    ``verification_ms is None`` means verification was not measured. Only
+    ``acceptedAt`` is written, so a null verification phase stays null.
+    """
+    try:
+        run_dir = state_root(env) / "runs" / dispatch_id
+        if verification_ms is None:
+            if accepted_at is None:
+                return
+            record, _reason = timing.read_timing(run_dir)
+            if record is None:
+                return
+            record["acceptedAt"] = timing._format_utc(accepted_at)
+            timing.write_timing(run_dir, record)
+            return
+        timing.record_acceptance(
+            run_dir,
+            verification_ms=max(0, int(verification_ms)),
+            accepted_at=accepted_at,
+        )
+    except Exception:  # reason: timing failures must never alter scheduler or queue outcomes
+        return
+
+
 def _run_verification(
     task_id: str,
     task: Mapping[str, Any],
@@ -727,6 +803,8 @@ def _should_retry(task: Mapping[str, Any], outcome: AttemptOutcome, attempt_in_r
     retry = task["retry"]
     if attempt_in_run >= retry["maxAttempts"] or outcome.exit_code in {64, 66}:
         return False
+    if _policy_refusal_evidence(outcome) is not None:
+        return False
     if not replay.can_retry(
         outcome.result_path, outcome.dispatch_id, not_started=outcome.not_started
     ):
@@ -770,6 +848,7 @@ def _wait_for_answers(
     auto: _AutoAnswer,
     *,
     poll_seconds: float = 1.0,
+    task_policy: Mapping[str, Any] | None = None,
 ) -> str:
     from .channel import expire_overdue
     from .events import EventEmitter
@@ -801,10 +880,44 @@ def _wait_for_answers(
             mark("running", [])
             return "answered"
         _answer_or_escalate(
-            pending, tried, task_id, dispatch_id, controller, env, auto, store, emitter
+            pending,
+            tried,
+            task_id,
+            dispatch_id,
+            controller,
+            env,
+            auto,
+            store,
+            emitter,
+            task_policy=task_policy,
         )
         if cancel_event.wait(poll_seconds):
             return "cancelled"
+
+
+def _resolve_task_policy_for_answer(
+    controller: _StateController,
+    task_id: str,
+    task_policy: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    if isinstance(task_policy, Mapping):
+        return task_policy
+    state_task = controller.state.get("tasks", {}).get(task_id)
+    if isinstance(state_task, Mapping):
+        raw_state_policy = state_task.get("policy")
+        if isinstance(raw_state_policy, Mapping):
+            return raw_state_policy
+    workflow_path = controller.directory / "workflow.json"
+    if workflow_path.is_file():
+        with contextlib.suppress(OSError, json.JSONDecodeError):
+            wf = json.loads(workflow_path.read_text(encoding="utf-8"))
+            if isinstance(wf, Mapping):
+                wf_task = wf.get("tasks", {}).get(task_id)
+                if isinstance(wf_task, Mapping):
+                    raw_wf_policy = wf_task.get("policy")
+                    if isinstance(raw_wf_policy, Mapping):
+                        return raw_wf_policy
+    return None
 
 
 def _answer_or_escalate(
@@ -817,10 +930,12 @@ def _answer_or_escalate(
     auto: _AutoAnswer,
     store: Any,
     emitter: Any,
+    *,
+    task_policy: Mapping[str, Any] | None = None,
 ) -> None:
     """Give each new pending ask to the policy answerer, or escalate it to the operator."""
     from .channel import answer_ask, load_channel_config
-    from .channel_policy import escalation_reason, request_choice
+    from .channel_policy import check_auto_answer_policy, escalation_reason, request_choice
     from .mailbox import MailboxError
 
     for ask in pending:
@@ -829,6 +944,12 @@ def _answer_or_escalate(
             continue
         tried.add(ask_id)
         reason = auto.missing_reason or escalation_reason(ask)
+        if reason is None and auto.entry is not None and auto.route_name is not None:
+            effective_policy = _resolve_task_policy_for_answer(controller, task_id, task_policy)
+            if effective_policy is not None:
+                reason = check_auto_answer_policy(
+                    effective_policy, route_name=auto.route_name, entry=auto.entry
+                )
         if reason is None and auto.entry is not None and auto.route_name is not None:
             decision = request_choice(
                 ask, route_name=auto.route_name, entry=auto.entry, env=env, timeout=auto.timeout
@@ -880,6 +1001,7 @@ def _answer_while_running(
     auto: _AutoAnswer,
     *,
     poll_seconds: float = 0.5,
+    task_policy: Mapping[str, Any] | None = None,
 ) -> None:
     """Answer asks a running attempt blocks on (tier 1) until the attempt ends.
 
@@ -923,7 +1045,16 @@ def _answer_while_running(
             controller.mutate(update)
         if pending:
             _answer_or_escalate(
-                pending, tried, task_id, dispatch_id, controller, env, auto, store, emitter
+                pending,
+                tried,
+                task_id,
+                dispatch_id,
+                controller,
+                env,
+                auto,
+                store,
+                emitter,
+                task_policy=task_policy,
             )
 
 
@@ -940,9 +1071,12 @@ def _run_answering(
     if not task.get("askSupport"):
         return launch()
     stop = threading.Event()
+    raw_policy = task.get("policy")
+    task_policy = raw_policy if isinstance(raw_policy, Mapping) else None
     watcher = threading.Thread(
         target=_answer_while_running,
         args=(task_id, dispatch_id, controller, env, stop, auto),
+        kwargs={"task_policy": task_policy},
         daemon=True,
     )
     watcher.start()
@@ -953,9 +1087,42 @@ def _run_answering(
         watcher.join()
 
 
+def _policy_refusal_evidence(outcome: AttemptOutcome) -> str | None:
+    if outcome.exit_code != 78 or not outcome.result_path:
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        doc = json.loads(Path(outcome.result_path).read_text(encoding="utf-8"))
+        if isinstance(doc, Mapping):
+            failure = doc.get("failure")
+            if isinstance(failure, Mapping) and failure.get("kind") == "restricted":
+                evidence = failure.get("evidence")
+                if isinstance(evidence, str) and evidence.startswith("policy."):
+                    return evidence
+    return None
+
+
+def _policy_failure_message(outcome: AttemptOutcome) -> str | None:
+    if outcome.exit_code != 78:
+        return None
+    evidence = _policy_refusal_evidence(outcome)
+    if evidence is not None:
+        code, sep, reason = evidence.partition(": ")
+        return f"policy refused ({code}): {reason}" if sep else evidence
+    if outcome.stderr_path:
+        with contextlib.suppress(OSError):
+            for line in (
+                Path(outcome.stderr_path).read_text(encoding="utf-8", errors="replace").splitlines()
+            ):
+                if "policy refused (" in line:
+                    return line.strip()
+    return None
+
+
 def _record_attempt_outcome(
     controller: _StateController, task_id: str, outcome: AttemptOutcome
 ) -> None:
+    policy_error = _policy_failure_message(outcome)
+
     def finished(state: dict[str, Any]) -> None:
         record = state["tasks"][task_id]["attempts"][-1]
         record.update(
@@ -970,6 +1137,8 @@ def _record_attempt_outcome(
                 "finishedAt": utc_now(),
             }
         )
+        if policy_error is not None:
+            state["tasks"][task_id]["error"] = policy_error
 
     controller.mutate(finished)
 
@@ -1135,6 +1304,13 @@ def _dispatch_fix(
     if task.get("fixRoute") is not None:
         fix_task["route"] = task["fixRoute"]
     started_at = utc_now()
+    fix_env = {**env, "PITWALL_AGENTS_QUEUED_AT": started_at}
+    if fix_task.get("policy") is not None and not cancel_event.is_set():
+        fix_env = _prepare_task_policy_env(
+            fix_env,
+            fix_task["policy"],
+            scope_key_str=_controller_policy_scope_key(controller, task_id),
+        )
 
     def started(state: dict[str, Any]) -> None:
         state["tasks"][task_id]["state"] = "running"
@@ -1169,7 +1345,7 @@ def _dispatch_fix(
                 dispatch_id,
                 controller.state["workflowId"],
                 controller.directory,
-                env,
+                fix_env,
                 repo_root,
             ),
         )
@@ -1368,6 +1544,7 @@ def _deliver_and_gate(
             merge = False
         assert delivery.sha is not None
         worktree = Path(load_worktree_metadata(env, dispatch_id).path)
+        gate_start_ns = time.monotonic_ns()
         result = run_gates(
             env,
             worktree=worktree,
@@ -1380,6 +1557,7 @@ def _deliver_and_gate(
             round=round_number,
             slot_dir=slot_dir,
         )
+        gate_ms = max(0, (time.monotonic_ns() - gate_start_ns) // 1_000_000)
         if (
             cancel_event.is_set()
             or not result.entry.clean
@@ -1391,6 +1569,7 @@ def _deliver_and_gate(
             )
             != proof
         ):
+            _record_timing_acceptance(env, dispatch_id, verification_ms=gate_ms, accepted_at=None)
             return "verification_failed", evidence_path
         _append_gate_round(
             controller,
@@ -1404,6 +1583,7 @@ def _deliver_and_gate(
             },
         )
         if not result.green:
+            _record_timing_acceptance(env, dispatch_id, verification_ms=gate_ms, accepted_at=None)
             if round_number >= max_fix_rounds:
                 return "verification_failed", evidence_path
             round_number += 1
@@ -1432,11 +1612,18 @@ def _deliver_and_gate(
                 **proof["executor"],
                 "decision": "verified",
             }:
+                _record_timing_acceptance(
+                    env, dispatch_id, verification_ms=gate_ms, accepted_at=None
+                )
                 return "verification_failed", evidence_path
             _update_task(controller, task_id, {"acceptance": accepted})
         if not merge:
+            _record_timing_acceptance(
+                env, dispatch_id, verification_ms=gate_ms, accepted_at=datetime.now(UTC)
+            )
             return "verified", evidence_path
 
+        _record_timing_acceptance(env, dispatch_id, verification_ms=gate_ms, accepted_at=None)
         delivery_sha = delivery.sha
         # Persist the merge phase before calling it: a crash between the gate
         # and the merge must resume without a second merge commit.
@@ -1452,6 +1639,7 @@ def _deliver_and_gate(
             },
         )
         resume = _merge_state_in_progress(env, repo_root, task_id)
+        merge_start_ns = time.monotonic_ns()
         merge_outcome = merge_task(
             env,
             repo_root,
@@ -1465,6 +1653,7 @@ def _deliver_and_gate(
             dispatch_id=dispatch_id,
             resume=resume,
         )
+        merge_ms = max(0, (time.monotonic_ns() - merge_start_ns) // 1_000_000)
         if merge_outcome.status == "merged":
             _update_task(
                 controller,
@@ -1488,7 +1677,11 @@ def _deliver_and_gate(
                 repo_root,
                 production=production,
             )
+            _record_timing_acceptance(
+                env, dispatch_id, verification_ms=merge_ms, accepted_at=datetime.now(UTC)
+            )
             return "merged", evidence_path
+        _record_timing_acceptance(env, dispatch_id, verification_ms=merge_ms, accepted_at=None)
         if merge_outcome.status in {"conflict", "red"}:
             if round_number >= max_fix_rounds:
                 _update_task(
@@ -1659,7 +1852,10 @@ def _resume_interrupted_fix_round(
 
     # The interrupted fix delivered nothing, so its round has no work to gate.
     # Re-run the failing gate for real output, then replace the dead fix round.
+    probe_start_ns = time.monotonic_ns()
     result = _probe_gate(task_id, task, normalized, env, repo_root, dispatch_id, round_number)
+    probe_ms = max(0, (time.monotonic_ns() - probe_start_ns) // 1_000_000)
+    _record_timing_acceptance(env, dispatch_id, verification_ms=probe_ms, accepted_at=None)
     if result.green:
         return _deliver_and_gate(
             task_id,
@@ -1960,8 +2156,20 @@ def _finish_executor_success(
                 prompt,
                 outcome.dispatch_id,
             )
+        verify_commands = bool(task["verify"])
+        verify_start_ns = time.monotonic_ns() if verify_commands else 0
         status, path = _run_verification(task_id, task, outcome, controller.directory, env)
+        verify_ms = (
+            max(0, (time.monotonic_ns() - verify_start_ns) // 1_000_000) if verify_commands else 0
+        )
         if not production or status not in TERMINAL_SUCCESS:
+            if verify_commands or status in TERMINAL_SUCCESS:
+                _record_timing_acceptance(
+                    env,
+                    outcome.dispatch_id,
+                    verification_ms=verify_ms if verify_commands else None,
+                    accepted_at=datetime.now(UTC) if status in TERMINAL_SUCCESS else None,
+                )
             return status, path
         after = evidence(status == "verified")
         if {**before, "decision": after["decision"]} != after or after["decision"] not in {
@@ -1969,6 +2177,10 @@ def _finish_executor_success(
             "verified",
             "recorded",
         }:
+            if verify_commands:
+                _record_timing_acceptance(
+                    env, outcome.dispatch_id, verification_ms=verify_ms, accepted_at=None
+                )
             return "verification_failed", path
         if path:
             after["verificationDigest"] = _artifact_hash(Path(path))
@@ -1977,6 +2189,12 @@ def _finish_executor_success(
             state["tasks"][task_id]["acceptance"] = after
 
         controller.mutate(accept)
+        _record_timing_acceptance(
+            env,
+            outcome.dispatch_id,
+            verification_ms=verify_ms if verify_commands else None,
+            accepted_at=datetime.now(UTC),
+        )
         return status, path
     except WorkflowRunError, ValueError, KeyError, TypeError, OSError, WorkspaceError:
         return "verification_failed", None
@@ -2054,6 +2272,17 @@ def _execute_task(
                 if base_sha:
                     launch_task = dict(task)
                     launch_task["base"] = base_sha
+            existing_queued_at = env.get("PITWALL_AGENTS_QUEUED_AT")
+            queued_at = (
+                existing_queued_at if attempt_in_run == 1 and existing_queued_at else started_at
+            )
+            attempt_env = {**env, "PITWALL_AGENTS_QUEUED_AT": queued_at}
+            if task.get("policy") is not None and not cancel_event.is_set():
+                attempt_env = _prepare_task_policy_env(
+                    attempt_env,
+                    task["policy"],
+                    scope_key_str=_controller_policy_scope_key(controller, task_id),
+                )
 
             def started(
                 state: dict[str, Any],
@@ -2092,7 +2321,7 @@ def _execute_task(
                         dispatch_id,
                         controller.state["workflowId"],
                         controller.directory,
-                        env,
+                        attempt_env,
                         repo_root,
                     ),
                 )
@@ -2147,7 +2376,15 @@ def _execute_task(
                 controller.mutate(resume_bound_error)
                 return "failed", None
             if (
-                _wait_for_answers(task_id, dispatch_id, controller, env, cancel_event, auto)
+                _wait_for_answers(
+                    task_id,
+                    dispatch_id,
+                    controller,
+                    env,
+                    cancel_event,
+                    auto,
+                    task_policy=task.get("policy"),
+                )
                 == "cancelled"
             ):
                 return "cancelled", None
@@ -2155,6 +2392,13 @@ def _execute_task(
             attempt_in_run += 1
             attempt = first_attempt + attempt_in_run - 1
             started_at = utc_now()
+            resume_env = {**env, "PITWALL_AGENTS_QUEUED_AT": started_at}
+            if task.get("policy") is not None and not cancel_event.is_set():
+                resume_env = _prepare_task_policy_env(
+                    resume_env,
+                    task["policy"],
+                    scope_key_str=_controller_policy_scope_key(controller, task_id),
+                )
 
             def resumed_started(
                 state: dict[str, Any],
@@ -2190,7 +2434,7 @@ def _execute_task(
                     dispatch_id,
                     controller.state["workflowId"],
                     controller.directory,
-                    env,
+                    resume_env,
                     repo_root,
                 ),
             )
@@ -2319,6 +2563,7 @@ def _run_state_machine(
         raise
     futures: dict[Future[tuple[str, str | None]], tuple[str, str]] = {}
     harness_active: dict[str, int] = {}
+    ready_at: dict[str, str] = {}
     failure_triggered = False
     maximum = normalized["defaults"]["maxConcurrency"]
     try:
@@ -2337,6 +2582,8 @@ def _run_state_machine(
                         if record["state"] == "ready" and task_id not in running_ids
                     ]
                 for task_id in ready:
+                    ready_at.setdefault(task_id, utc_now())
+                for task_id in ready:
                     if cancel_event.is_set() or len(futures) >= maximum:
                         break
                     harness = normalized["tasks"][task_id]["route"]["provider"]
@@ -2345,12 +2592,13 @@ def _run_state_machine(
                     )
                     if harness_active.get(harness, 0) >= harness_limit:
                         continue
+                    task_env = {**env, "PITWALL_AGENTS_QUEUED_AT": ready_at.pop(task_id, utc_now())}
                     future = executor.submit(
                         _execute_task,
                         task_id,
                         normalized,
                         controller,
-                        env,
+                        task_env,
                         repo_root,
                         runner,
                         cancel_event,

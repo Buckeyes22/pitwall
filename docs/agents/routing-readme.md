@@ -34,7 +34,7 @@ It's built for **Claude Code, Codex, and GitHub Copilot CLI users** who want to 
 Install Pitwall once, then let it wire the hosts:
 
 ```bash
-uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a2/pitwall-0.3.0a2-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a3/pitwall-0.3.0a3-py3-none-any.whl
 pitwall agents install
 ```
 
@@ -470,6 +470,10 @@ Channel flags are additive the same way:
 
 - `--routing-ask-support` (or `PITWALL_AGENTS_ASK_SUPPORT=1`) — let the dispatch ask blocking questions mid-run
 - `--routing-max-asks N` — cap asks per run (`1`–`50`, default `5`)
+
+Policy flag:
+
+- `--routing-policy <file>` — attach an optional JSON policy document to a shim or route dispatch (for a route group, the group is the scope). A policy has `schemaVersion: 1` and any of: `providers` (allowed harness IDs), `routes` (allowed route or account labels), `locality` (`local-only` or `any`), `maxAttempts`, `maxElapsedMs`, `maxConcurrency`, `tokens`, and `spendUsd`. `tokens` and `spendUsd` take `{"limit": n, "mode": "hard" | "advisory"}`. Unknown keys and malformed values are refused before launch. When a rule refuses a launch, the dispatcher exits `78` with `policy refused (<code>): <reason>` on stderr (reasons are redacted). No current harness guarantees a per-attempt token or spend ceiling, so `hard` limits on `tokens` or `spendUsd` are refused with `policy.unsupported_hard_cap`. `advisory` limits sum known consumption across the scope and block further launches once reached or if consumption is unknown.
 
 Isolated branches and worktrees remain available for review until `runs discard`. `runs cleanup` deliberately skips active worktrees. See [Doctor](doctor.md), [isolated worktree dispatch](worktree-dispatch.md), and [host-neutral workflows](workflows.md).
 

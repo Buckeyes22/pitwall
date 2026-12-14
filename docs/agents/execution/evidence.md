@@ -421,3 +421,173 @@ November independently rechecked the reproductions, positive recovery and
 Checks one and two use E01–E14, the upgrade rehearsals here and the R24
 adapter and host results in E06 and E11. The final release remains open
 until CI, merge, installation and smoke evidence are recorded.
+
+### E15 final disposition · 2026-12-13
+
+Release 1 passed. The final candidate 8ac9df5ff9e92da9a1e39a70b73857e1fbce84e2
+contains the independently approved 18660a1e plus the review ledger.
+[PR 40](https://github.com/Buckeyes22/pitwall/pull/40) passed
+[candidate CI](https://github.com/Buckeyes22/pitwall/actions/runs/49163203891)
+after a failed-job retry on the same revision. The package mirror returned
+HTTP 403 and the offline schema process timed out on the initial attempt.
+No gate or timeout changed. Both disposable home rehearsals and six installed
+wheel scenarios passed. The older PR runs for superseded heads do not
+establish final acceptance.
+
+Closure checks 3–5. Review passed with all four original and both subsequent
+guard counterexamples resolved. F01 and F02 are the only deferred rows.
+Squash merge [16931f0fcc7358e3dc7416b4bf09b32f1c7a871c](https://github.com/Buckeyes22/pitwall/commit/16931f0fcc7358e3dc7416b4bf09b32f1c7a871c)
+used the reviewed head without override. Git tree comparison returned no
+differences. Local main fast-forwarded to public main.
+[Integrated CI](https://github.com/Buckeyes22/pitwall/actions/runs/49167600294)
+passed all required jobs. Both runs reported 19 green jobs, zero failed and
+three skipped by workflow conditions. The dependency compatibility, mutation
+and combined coverage lanes did not run. Counts below are per integrated
+lane. Suites overlap and should not be summed.
+
+| Lane | Passed | Failed | Skipped | Detail |
+|---|---:|---:|---:|---|
+| Fast Linux | 12008 | 0 | 493 | 84.11% coverage, four warnings |
+| Integration | 333 | 0 | 2 | Postgres and Redis, one warning |
+| macOS | 1060 | 0 | 4 | 986 additional subtests |
+| Benchmarks | 4 | 0 | 2 | Serial run |
+| Property | 151 | 0 | 2 | One warning |
+
+Closure checks 6–8. Both CI platforms installed the wheel and source
+archive in clean environments. Doctor identified the exact merged revision.
+A separate clean merged checkout built wheel SHA256
+2945b4093a6558955b77c106ff3ecd2872f467ddc6f856c64ffe3647948dce4b.
+October and December disposable upgrades restored the old targets, plain
+profiles, shims and plugin copies. The retained reader could inspect all
+four new results. The active installation switched once after green CI.
+A fresh process identified version 0.3.0a2, Python 3.14.10 and the merged
+revision. All 119 distributions were compatible. Verification checked every
+snapshot entry against its prior and installed digests, the old executable
+and its permissions, profile preservation, four retained overrides,
+14 registrations and 16 installed shim sentinels. All three managed plugins
+match. Claude and Codex managed caches match. Copilot has no cache here.
+The backup and rollback pin are private to the installation.
+
+Plain and grouped answers returned usable, a provider error returned 77,
+a failed verifier blocked downstream launch and cooperative stop returned
+130. Two repairs after ledger failure yielded exactly two events from one
+launch. All six offline scenarios passed against the active PATH executable.
+Installation doctor reported five passes, one warning, four skips and no
+failures. A separately installed legacy Codex plugin remains untouched.
+The mcode client was identified manually as 0.6.12 with zero configured
+profiles. No live host restarts, live model calls, purchase, production
+change, external release or adaptive promotion occurred.
+
+Closure check 9. The completion report identifies the accepted scope,
+integrated revision, installation, rollback, measured outcomes and limits.
+The post-merge record stays local on docs/routing-release-1-closeout.
+No second deployment or subsequent release is part of this cycle.
+
+## E16 · R16
+
+Start 16931f0f. Timing sidecars, a paired baseline/candidate latency
+benchmark and a regression gate for five dispatch paths.
+
+- **Contract.** At least 30 alternating baseline/candidate pairs per path
+  (direct, group, managed, workflow, queue) in warm and cold conditions on
+  an idle controlled runner. A controlled run fails on a median ratio above
+  1.10, a p95 ratio above 1.15, more candidate timeouts or noncompletions
+  than the baseline, or no completed candidate sample. Load above 25% of the
+  CPUs makes a run diagnostic only.
+- **Pre-D12 regression found.** The controlled run before D12 failed the
+  cold gate: direct 1.100, group 1.104 and queue 1.102 median ratio. Cause:
+  the CLI imported command-only modules on the shim path. D12 made them lazy
+  and added an import-set guard; median cold cumulative CLI import fell from
+  641 ms to 95 ms.
+- **Final controlled run.** The benchmark host (20 logical CPUs, load 0.96 before),
+  Python 3.14.10, uv 0.13.15; baseline wheel 0.3.0a2 at 16931f0f, candidate
+  wheel 0.3.0a3 stamped be61d711. All ten gates pass, 0 timeouts and 0
+  noncompletions on either side.
+
+  | Condition | Path | Median ratio | p95 ratio |
+  |---|---|---:|---:|
+  | warm | direct | 1.003 | 1.008 |
+  | warm | group | 0.976 | 0.982 |
+  | warm | managed | 0.972 | 0.960 |
+  | warm | workflow | 0.993 | 1.003 |
+  | warm | queue | 1.006 | 0.977 |
+  | cold | direct | 0.921 | 0.953 |
+  | cold | group | 0.942 | 0.970 |
+  | cold | managed | 0.962 | 0.961 |
+  | cold | workflow | 1.020 | 0.993 |
+  | cold | queue | 1.062 | 1.001 |
+
+- **Exit-wait test root cause (U7).** A child-exit test failed once at load
+  23 because its bound included the child's exec and scheduling time. The
+  tests now stamp the exit inside the child with `perf_counter_ns` before
+  `os._exit` and bound only the lag (<25 ms) across a phase sweep, for the
+  pidfd and blocking paths, with a negative control showing the polling
+  wait fails.
+
+## E17 · R17
+
+Start 16931f0f. Bounded reads, streaming hashes, a streaming ledger and
+explicit retention classes. Measured on the integration worktree with
+traced allocation; candidate code at 14251dc2.
+
+- **Ten-row ledger query.** Incremental traced peak at 1k / 25k / 250k
+  ledger rows fell from 1,188,594 / 30,015,508 / 300,909,058 B to
+  136,768 / 136,786 / 136,796 B. Growth from 25k to 250k is 1.0001x
+  (target below 2x); the peak is far under the 5 MiB target. Totals hash
+  identical to the old algorithm (R17-A).
+- **Output sizes.** 128 B, 8 MiB and 64 MiB outputs keep identical hashes,
+  valid Unicode boundaries and visible truncation. Reads after child exit at
+  64 MiB fell from 402,653,911 B to 134,349,357 B (R17-B); peak copies at
+  64 MiB fell from 402,661,319 B to 134,482,074 B, 2.004x the output
+  (R17-D); 8 MiB peak 17,041,562 B. Constrained disk (ENOSPC) is covered by
+  tests.
+- **Correctness.** The span scanner matched `json.loads` on 1,920 generated
+  cases and, after the slice B corrections (D09), on a further 960: 0
+  mismatches. The hang and placeholder reproducers from review slice B pass.
+- **Retention.** Retention classes apply to raw diagnostics, accepted
+  artifacts and recovery data; a dry run mutates nothing, active, paused,
+  disputed and unconfirmed runs are untouched, and `retention.json` is
+  written before any deletion (R17-C).
+
+## E18 · R18
+
+Start 16931f0f. Optional per-task policy (providers, routes, locality,
+attempts, elapsed time, concurrency, tokens, spend) with atomic
+reservations, enforced at direct, group, managed, workflow, queue,
+self-heal and auto-answer launch paths.
+
+- A local-only task and a local-only group never fall back to a hosted
+  route; self-heal evaluates the full policy read-only before any broker
+  call (R18-B2, D13).
+- A first attempt that consumes the budget refuses the next with exit 78
+  and a redacted reason. Eight processes racing for the last allowance
+  produce one reservation (R18-A).
+- Unknown price or usage stays unknown and blocks token and spend limits,
+  including a resumed attempt that dies before pausing or settling (D14).
+- Resume preserves consumed allowances: paused usage accumulates, a dead
+  sibling is reconciled without counting the resumed attempt against
+  itself, and a resume refused by policy settles its reservation (D11, D14).
+- Queue route groups choose and fail over only among members the task
+  policy allows; a task with no allowed member fails with the policy
+  refusal (D13).
+- Reasons, scope state and decision records redact credentials, private
+  URLs and account identifiers, including group decision records and group
+  skip lines (D11, D13, D14).
+
+## E19 · R19
+
+Start 16931f0f. Offline explanation in profile resolution and a decision
+trace per dispatch in run inspection and the board.
+
+- `profiles resolve <route> --explain` launches no provider and writes no
+  state: on an empty state root it wrote no files and printed no URL or
+  email (R19-A).
+- A frozen-snapshot parity suite shows the explanation agrees with
+  dispatch, including group members that need self-heal and a route both
+  resting and refused (D13).
+- Every dispatch writes a decision sidecar shown by `runs show --decision`
+  and the board, adding about 4 ms per dispatch. A resumed refusal records
+  remaining limits that include earlier consumption and marks the candidate
+  ineligible with the refusal code (D14).
+- Credential patterns and whole account tokens are redacted in every trace
+  (D13).

@@ -8,9 +8,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from pitwall.agents.errors import UsageError
-from pitwall.agents.token_usage import ParsedOutput, TokenUsage, as_int, json_document
+from pitwall.agents.token_usage import ParsedOutput
 
-from .base import HarnessAdapter, ParsedRequest, PreparedCommand
+from .base import HarnessAdapter, ParsedRequest, PreparedCommand, parse_result_array_output
 
 _PROMPT_MODE_RESERVED_FLAGS = ("-p", "--prompt", "--output-format")
 _PROMPT_MODE_INCOMPATIBLE_FLAGS = ("-y", "--yolo", "--approval-mode")
@@ -25,43 +25,7 @@ class QwenAdapter(HarnessAdapter):
     endpoint_delivery = "env"
 
     def parse_output(self, raw: bytes) -> ParsedOutput:
-        data = json_document(raw)
-        if not isinstance(data, list):
-            return ParsedOutput(b"", None)
-        result = next(
-            (
-                item
-                for item in reversed(data)
-                if isinstance(item, dict) and item.get("type") == "result"
-            ),
-            None,
-        )
-        if result is None:
-            return ParsedOutput(b"", None)
-        text = result.get("result")
-        answer = (text + "\n").encode() if isinstance(text, str) and text else b""
-        data = result.get("usage")
-        if not isinstance(data, dict):
-            return ParsedOutput(answer, None)
-        inp, out = as_int(data.get("input_tokens")), as_int(data.get("output_tokens"))
-        if inp is None or out is None:
-            return ParsedOutput(answer, None)
-        cache_read = as_int(data.get("cache_read_input_tokens"))
-        cache_write = as_int(data.get("cache_creation_input_tokens"))
-        cost = result.get("total_cost_usd")
-        return ParsedOutput(
-            answer,
-            TokenUsage(
-                inp,
-                out,
-                cache_read_tokens=cache_read,
-                cache_write_tokens=cache_write,
-                total_tokens=inp + out + (cache_read or 0) + (cache_write or 0),
-                cost_usd=cost
-                if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0
-                else None,
-            ),
-        )
+        return parse_result_array_output(raw)
 
     def workflow_args(self, model: str, effort: str | None, prompt_path: Path) -> list[str]:
         del effort  # no effort control; workflow validation rejects one

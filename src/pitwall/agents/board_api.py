@@ -97,6 +97,83 @@ def _tasks(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [task for task in document.get("tasks") or [] if isinstance(task, Mapping)]
 
 
+def _decision_summary(root: Path, dispatch_id: str) -> dict[str, Any] | None:
+    from .dispatch import read_decision
+    from .profiles_resolve import read_group_decision
+
+    doc, _reason = read_decision(root / "runs" / dispatch_id)
+    if doc is None:
+        return None
+    trace = doc.get("trace")
+    if not isinstance(trace, Mapping):
+        return None
+    group_id = doc.get("groupId")
+    group_doc = (
+        read_group_decision(root, group_id) if isinstance(group_id, str) and group_id else None
+    )
+    skipped: list[dict[str, Any]] = []
+    seen_routes: set[str] = set()
+    if isinstance(group_doc, Mapping):
+        for member in group_doc.get("members") or ():
+            if not isinstance(member, Mapping):
+                continue
+            reasons = [str(r) for r in (member.get("skipReasons") or ()) if r]
+            if not reasons:
+                continue
+            route_name = str(member.get("route") or "")
+            seen_routes.add(route_name)
+            skipped.append(
+                {
+                    "route": member.get("route"),
+                    "skipReasons": reasons,
+                    "rest": member.get("rest"),
+                    "policyRefusal": member.get("policyRefusal"),
+                }
+            )
+    for cand in trace.get("candidates") or ():
+        if not isinstance(cand, Mapping):
+            continue
+        reasons = [str(r) for r in (cand.get("skipReasons") or ()) if r]
+        if not reasons:
+            continue
+        route_name = str(cand.get("route") or "")
+        if route_name in seen_routes:
+            continue
+        seen_routes.add(route_name)
+        skipped.append(
+            {
+                "route": cand.get("route"),
+                "skipReasons": reasons,
+                "rest": cand.get("rest"),
+            }
+        )
+    pol = trace.get("policy")
+    pol_summary: dict[str, Any] | None = None
+    if isinstance(pol, Mapping):
+        rem = {
+            str(k): v
+            for k, v in (pol.get("remaining") or {}).items()
+            if not any(word in str(k).lower() for word in _COST_WORDS)
+        }
+        pol_summary = {"digest": pol.get("digest"), "remaining": rem}
+    return {
+        "dispatchId": doc.get("dispatchId"),
+        "workflowId": doc.get("workflowId"),
+        "taskId": doc.get("taskId"),
+        "queueTaskId": doc.get("queueTaskId"),
+        "groupId": group_id,
+        "attempt": doc.get("attempt"),
+        "parentDispatchId": doc.get("parentDispatchId"),
+        "snapshotDigest": doc.get("snapshotDigest"),
+        "requested": trace.get("requested"),
+        "kind": trace.get("kind"),
+        "chosen": trace.get("chosen"),
+        "abstained": trace.get("abstained"),
+        "skipped": skipped,
+        "policy": pol_summary,
+    }
+
+
 def _queue(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
     document = _queue_document(env, repo_root)
     tasks: list[dict[str, Any]] = []
@@ -123,9 +200,11 @@ def _queue(env: Mapping[str, str], repo_root: Path) -> dict[str, Any]:
                 and Path(dispatch_id).name == dispatch_id
                 and dispatch_id not in {"", ".", ".."}
             ):
-                item["decision"] = inspect_decision(
-                    state_root(env) / "runs" / dispatch_id, task=task
-                )
+                root = state_root(env)
+                item["decision"] = inspect_decision(root / "runs" / dispatch_id, task=task)
+                summary = _decision_summary(root, dispatch_id)
+                if summary is not None:
+                    item["routingDecision"] = summary
         tasks.append(item)
     return {"tasks": tasks, "queueId": document.get("queueId"), "base": document.get("base")}
 

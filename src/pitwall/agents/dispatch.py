@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,9 +17,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from . import ledger_repair, replay
+from . import ledger_repair, replay, timing
 
 if TYPE_CHECKING:
+    from . import policy
     from .profiles_resolve import ResolvedProfile
 
 
@@ -42,7 +44,7 @@ from .channel import (
     parse_max_asks,
     write_channel_config,
 )
-from .errors import EX_NOPERM, UsageError
+from .errors import EX_CONFIG, EX_NOPERM, UsageError
 from .events import EventEmitter
 from .failure import classify_run
 from .harnesses import get_adapter
@@ -67,6 +69,7 @@ from .run_store import (
     OWNED_CLEANUP_ENV,
     TERMINAL_STATES,
     RunStore,
+    atomic_write_json,
     find_run,
     ledger_path,
     locked,
@@ -101,6 +104,8 @@ TRANSITIONS = {
 #: wrote to the run mailbox (tier-4 ask contract). 124 (timeout) and 130
 #: (cancellation) are already reserved; 75 (EX_TEMPFAIL) was free.
 PAUSED_EXIT_CODE = 75
+POLICY_ENV_VAR = "PITWALL_AGENTS_POLICY_SCOPE"
+POLICY_FILE_ENV_VAR = "PITWALL_AGENTS_POLICY_FILE"
 
 #: Dispatcher-identity variables that must never reach a harness environment:
 #: a harness that dispatches again would read them as its own identity and
@@ -111,8 +116,66 @@ _DISPATCHER_IDENTITY = (
     "PITWALL_AGENTS_WORKFLOW_ID",
     "PITWALL_AGENTS_TASK_ID",
     "PITWALL_AGENTS_GROUP_CONTEXT",
+    "PITWALL_AGENTS_GROUP_ID",
+    # Queue timing is dispatcher-side. The child harness must not observe it.
+    "PITWALL_AGENTS_QUEUED_AT",
+    "PITWALL_AGENTS_QUEUE_ID",
+    "PITWALL_AGENTS_QUEUE_TASK_ID",
     MANAGED_LAUNCH_ENV,
 )
+
+
+def _wall_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _parse_iso_utc(raw: str | None) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def _elapsed_wall_ms(earlier: datetime, later: datetime) -> int:
+    delta = later - earlier
+    if delta <= timedelta(0):
+        return 0
+    return int(delta // timedelta(milliseconds=1))
+
+
+def _sum_optional_int(left: Any, right: Any) -> int | None:
+    left_ok = type(left) is int and left >= 0
+    right_ok = type(right) is int and right >= 0
+    if not left_ok and not right_ok:
+        return None
+    return (int(left) if left_ok else 0) + (int(right) if right_ok else 0)
+
+
+def _max_optional_int(left: Any, right: Any) -> int | None:
+    left_ok = type(left) is int and left >= 0
+    right_ok = type(right) is int and right >= 0
+    if left_ok and right_ok:
+        return max(int(left), int(right))
+    if left_ok:
+        return int(left)
+    if right_ok:
+        return int(right)
+    return None
+
+
+def _ensure_clock(clock: timing.PhaseClock | None) -> timing.PhaseClock:
+    if clock is None:
+        clock = timing.PhaseClock()
+    if clock.ms("cliStartup") is None:
+        startup_ms = timing.process_age_ms()
+        if startup_ms is not None:
+            clock.add("cliStartup", startup_ms)
+    return clock
 
 
 def _group_context(raw: str | None, harness_id: str) -> dict[str, Any] | None:
@@ -139,6 +202,62 @@ def _legacy_timestamp() -> str:
 
 _ledger_path = ledger_path
 
+DECISION_FILE = "decision.json"
+DECISION_SCHEMA_VERSION = 1
+
+
+def write_decision(run_dir: Path, record: Mapping[str, Any]) -> None:
+    """Atomically write ``decision.json`` inside ``run_dir``."""
+    atomic_write_json(run_dir / DECISION_FILE, record)
+
+
+def _validate_decision(doc: Any) -> None:
+    if not isinstance(doc, dict):
+        raise ValueError("decision record must be an object")
+    if type(doc.get("schemaVersion")) is not int or doc["schemaVersion"] != DECISION_SCHEMA_VERSION:
+        raise ValueError("unsupported decision schemaVersion")
+    dispatch_id = doc.get("dispatchId")
+    if not isinstance(dispatch_id, str):
+        raise ValueError("dispatchId must be a UUID string")
+    try:
+        uuid.UUID(dispatch_id)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("dispatchId must be a valid UUID") from exc
+    for field in ("workflowId", "taskId", "queueTaskId", "groupId", "parentDispatchId"):
+        val = doc.get(field)
+        if val is not None and not isinstance(val, str):
+            raise ValueError(f"{field} must be a string or null")
+    attempt = doc.get("attempt")
+    if attempt is not None and (type(attempt) is not int or attempt < 1):
+        raise ValueError("attempt must be a positive integer or null")
+    if not isinstance(doc.get("snapshotDigest"), str):
+        raise ValueError("snapshotDigest must be a string")
+    trace = doc.get("trace")
+    if not isinstance(trace, dict) or trace.get("schemaVersion") != 1:
+        raise ValueError("trace must be a schemaVersion 1 trace object")
+
+
+def read_decision(run_dir: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read and validate ``decision.json`` from ``run_dir`` without raising."""
+    path = run_dir / DECISION_FILE
+    try:
+        if path.is_symlink():
+            return None, "unreadable"
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError, ValueError:
+        return None, "unreadable"
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return None, "unreadable"
+    try:
+        _validate_decision(doc)
+    except ValueError as exc:
+        return None, f"invalid: {exc}"
+    return doc, None
+
 
 def _ledger_record(
     env: Mapping[str, str],
@@ -150,6 +269,7 @@ def _ledger_record(
     hold: bool = False,
     exit_code: int | None = None,
     wall_seconds: int | None = None,
+    wall_ms: int | None = None,
     outcome: str | None = None,
     supervisor_timeout: bool | None = None,
     workspace: str = "shared",
@@ -199,6 +319,8 @@ def _ledger_record(
         record["exit"] = exit_code
     if wall_seconds is not None:
         record["wall_s"] = wall_seconds
+    if wall_ms is not None:
+        record["wall_ms"] = wall_ms
     if outcome is not None:
         record["outcome"] = outcome
     if supervisor_timeout is not None:
@@ -254,6 +376,7 @@ class RoutingOptions:
     max_asks: int | None = None
     expected: str | None = None
     strict_identity: bool = False
+    policy_file: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -319,6 +442,7 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
             ("--routing-base", "base", None),
             ("--routing-adopt", "adopt", None),
             ("--routing-max-asks", "max_asks", None),
+            ("--routing-policy", "policy_file", None),
         ):
             if argument == flag:
                 if index + 1 >= len(argv):
@@ -340,7 +464,12 @@ def _strip_routing_args(argv: list[str]) -> tuple[list[str], RoutingOptions]:
                     f"--routing-base must be a commit or ref, not an option (got {value!r})"
                 )
             if not value or (choices is not None and value not in choices):
-                expected = "|".join(sorted(choices)) if choices else "COMMIT"
+                if choices is not None:
+                    expected = "|".join(sorted(choices))
+                elif field == "policy_file":
+                    expected = "FILE"
+                else:
+                    expected = "COMMIT"
                 raise UsageError(f"{flag} expects {expected}")
             setattr(options, field, value)
             break
@@ -665,6 +794,18 @@ def _rest_failure(rest: rests.Rest) -> dict[str, Any]:
     }
 
 
+def _policy_failure(code: str, reason: str) -> dict[str, Any]:
+    """The ``failure`` member for a dispatch refused by the task policy gate."""
+    return {
+        "kind": "restricted",
+        "source": "output",
+        "resetsAt": None,
+        "evidence": f"{code}: {reason}" if reason else code,
+        "failoverSafe": False,
+        "rest": None,
+    }
+
+
 def _finish_paused(
     *,
     env: dict[str, str],
@@ -868,8 +1009,12 @@ def dispatch_legacy(
     *,
     environ: Mapping[str, str] | None = None,
     route: ResolvedProfile | None = None,
+    clock: timing.PhaseClock | None = None,
+    wall_started_at: datetime | None = None,
 ) -> int:
     """Supervisor entry point: SIGTERM/SIGHUP request a graceful abort instead of killing the supervisor."""
+    phase_clock = _ensure_clock(clock)
+    entry_wall = wall_started_at if wall_started_at is not None else _wall_now()
     abort = threading.Event()
     abort_reasons: list[str] = []
 
@@ -890,6 +1035,8 @@ def dispatch_legacy(
             route=route,
             abort=abort,
             abort_reasons=abort_reasons,
+            clock=phase_clock,
+            wall_started_at=entry_wall,
         )
     finally:
         for signum, handler in previous.items():
@@ -897,6 +1044,19 @@ def dispatch_legacy(
 
 
 _OUTPUT_TAIL_BYTES = 65536
+
+
+def _read_tail(path: Path, limit: int) -> bytes:
+    """Return at most the last *limit* bytes of *path*, or b'' when *path* is missing."""
+    if limit <= 0:
+        return b""
+    try:
+        with path.open("rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - limit), os.SEEK_SET)
+            return handle.read(limit)
+    except FileNotFoundError:
+        return b""
 
 
 def _stdout_is_blank(stdout_bytes: int, stdout_tail: bytes) -> bool:
@@ -922,25 +1082,52 @@ def _dispatch_legacy(
     route: ResolvedProfile | None = None,
     abort: Any,
     abort_reasons: list[str],
+    clock: timing.PhaseClock | None = None,
+    wall_started_at: datetime | None = None,
 ) -> int:
-    run = _LegacyDispatch(harness_id, argv, environ, route, abort, abort_reasons)
-    for step in (
-        run.parse_request,
-        run.open_run,
-        run.check_rest,
-        run.check_binary,
-        run.load_prompt,
-        run.deliver_prompt,
-        run.prepare_workspace,
-    ):
-        exit_code = step()
+    phase_clock = _ensure_clock(clock)
+    entry_wall = wall_started_at if wall_started_at is not None else _wall_now()
+    run = _LegacyDispatch(
+        harness_id,
+        argv,
+        environ,
+        route,
+        abort,
+        abort_reasons,
+        clock=phase_clock,
+        wall_started_at=entry_wall,
+    )
+    try:
+        run._begin_phase("resolution")
+        for step in (
+            run.parse_request,
+            run.open_run,
+            run.check_rest,
+            run.check_policy,
+            run.record_decision,
+            run.check_binary,
+            run.load_prompt,
+            run.deliver_prompt,
+        ):
+            exit_code = step()
+            if exit_code is not None:
+                run._end_active_phase()
+                return exit_code
+        run._end_phase("resolution")
+        run._begin_phase("workspace")
+        exit_code = run.prepare_workspace()
+        run._end_active_phase()
         if exit_code is not None:
             return exit_code
-    run.launch_child()
-    run.render_output()
-    run.apply_soft_denial()
-    run.check_response()
-    return run.finish()
+        run.launch_child()
+        with run.clock.measure("postprocess"):
+            run.render_output()
+            run.apply_soft_denial()
+            run.check_response()
+        return run.finish()
+    finally:
+        if not run._policy_finalized and not run._child_started and not run.resume_mode:
+            run._release_policy_before_spawn()
 
 
 class _LegacyDispatch:
@@ -950,6 +1137,17 @@ class _LegacyDispatch:
     ``None`` when the next step should run.
     """
 
+    # Class-level defaults keep _LegacyDispatch.__new__ test stubs valid.
+    _rendered_raw: bytes | None = None
+    _rendered_answer: bytes | None = None
+    _output_write_error: str | None = None
+    group_id: str | None = None
+    _decision_now: datetime | None = None
+    _decision_policy: policy.Policy | None = None
+    _decision_scope_state: dict[str, Any] | None = None
+    _policy_paused_prior: bool = False
+    usage: TokenUsage | None = None
+
     def __init__(
         self,
         harness_id: str,
@@ -958,6 +1156,9 @@ class _LegacyDispatch:
         route: ResolvedProfile | None,
         abort: Any,
         abort_reasons: list[str],
+        *,
+        clock: timing.PhaseClock | None = None,
+        wall_started_at: datetime | None = None,
     ) -> None:
         self.harness_id = harness_id
         self.argv = argv
@@ -965,14 +1166,24 @@ class _LegacyDispatch:
         self.abort = abort
         self.abort_reasons = abort_reasons
         self.env = dict(os.environ if environ is None else environ)
+        self.clock = _ensure_clock(clock)
+        self.wall_started_at = wall_started_at if wall_started_at is not None else _wall_now()
+        self._active_phase: str | None = None
+        self._prior_timing: dict[str, Any] | None = None
         # Internal resume handoff (set by resume_legacy only): re-enter a paused
         # run with the same dispatch id and attempt+1. Popped here so child
         # harnesses never inherit it.
         self.resume_mode = self.env.pop("PITWALL_AGENTS_RESUME", "0") == "1"
+        self.queue_task_id = self.env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None
+        if not self.resume_mode and self.clock.ms("queueWait") is None:
+            queued_at = _parse_iso_utc(self.env.get("PITWALL_AGENTS_QUEUED_AT"))
+            if queued_at is not None:
+                self.clock.add("queueWait", _elapsed_wall_ms(queued_at, self.wall_started_at))
         # Route-group attempt record (set by route-shim for a group member). Popped
         # here like the resume handoff so the harness environment never carries it;
         # the run record and the dispatch.created event report it instead.
         self.group = _group_context(self.env.pop("PITWALL_AGENTS_GROUP_CONTEXT", None), harness_id)
+        self.group_id = self.env.pop("PITWALL_AGENTS_GROUP_ID", None) or None
         self.route_spec = route.spec if route is not None else None
         self.route_revived = route.revived if route is not None else False
         self.adapter = get_adapter(harness_id)
@@ -990,6 +1201,162 @@ class _LegacyDispatch:
         self.changeset: Changeset | None = None
         # Why apply_soft_denial rewrote a zero exit to 77; None when it did not.
         self.soft_denial_reason: str | None = None
+        # JSON-mode raw and parsed answer cached between render_output and check_response.
+        self._rendered_raw: bytes | None = None
+        self._rendered_answer: bytes | None = None
+        self._output_write_error: str | None = None
+        # Task policy enforcement state (R18); stays None when no policy applies.
+        self.policy_doc: policy.Policy | None = None
+        self.policy_scope: policy.PolicyScope | None = None
+        self.policy_file_path: Path | None = None
+        self.policy_reservation_id: str | None = None
+        self.policy_facts: policy.RouteFacts | None = None
+        self._decision_now = None
+        self._decision_policy = None
+        self._decision_scope_state = None
+        self._child_started = False
+        self._policy_finalized = False
+        self._policy_paused_prior = False
+
+    def _begin_phase(self, phase: str) -> None:
+        self.clock.begin(phase)
+        self._active_phase = phase
+
+    def _end_phase(self, phase: str) -> None:
+        if self._active_phase == phase:
+            self.clock.end(phase)
+            self._active_phase = None
+
+    def _end_active_phase(self) -> None:
+        if self._active_phase is not None:
+            phase = self._active_phase
+            self._active_phase = None
+            self.clock.end(phase)
+
+    def _prior_end_to_end_ms(self) -> int:
+        if self._prior_timing is None:
+            return 0
+        prior = self._prior_timing.get("endToEndMs")
+        return prior if type(prior) is int and prior >= 0 else 0
+
+    def _elapsed_end_to_end_ms(self) -> int:
+        return self._prior_end_to_end_ms() + self.clock.elapsed_ms()
+
+    def _timing_correlation(self, prior: Mapping[str, Any] | None) -> dict[str, Any]:
+        group_name = self.group["name"] if self.group is not None else None
+        attempt: int | None = (
+            self.group["position"] if self.group is not None else self.context.attempt
+        )
+        queue_task_id = self.queue_task_id
+        parent_dispatch_id = self.caller.parent_dispatch_id if self.caller is not None else None
+        workflow_id = self.context.workflow_id
+        task_id = self.context.task_id
+        if prior is not None:
+            workflow_id = workflow_id if workflow_id is not None else prior.get("workflowId")
+            task_id = task_id if task_id is not None else prior.get("taskId")
+            group_name = group_name if group_name is not None else prior.get("group")
+            queue_task_id = queue_task_id if queue_task_id is not None else prior.get("queueTaskId")
+            parent_dispatch_id = (
+                parent_dispatch_id
+                if parent_dispatch_id is not None
+                else prior.get("parentDispatchId")
+            )
+        return {
+            "workflowId": workflow_id,
+            "taskId": task_id,
+            "group": group_name,
+            "attempt": attempt,
+            "queueTaskId": queue_task_id,
+            "parentDispatchId": parent_dispatch_id,
+        }
+
+    def _write_timing_record(self) -> None:
+        try:
+            self._end_active_phase()
+            this_end_to_end_ms = self.clock.elapsed_ms()
+            wall_finished_at = _wall_now()
+            prior = self._prior_timing
+            if prior is None and self.resume_mode:
+                prior, _reason = timing.read_timing(self.store.path)
+            wall_started_at = self.wall_started_at
+            end_to_end_ms = this_end_to_end_ms
+            record_clock = self.clock
+
+            current_resources = self.clock.attempt_resources()
+            merged_resources: dict[str, int | None] = dict(current_resources)
+
+            if prior is not None:
+                prior_started = _parse_iso_utc(prior.get("wallStartedAt"))
+                if prior_started is not None:
+                    wall_started_at = min(prior_started, self.wall_started_at)
+                prior_finished = _parse_iso_utc(prior.get("wallFinishedAt"))
+                gap_ms = (
+                    _elapsed_wall_ms(prior_finished, self.wall_started_at)
+                    if prior_finished is not None
+                    else 0
+                )
+                prior_phases = prior.get("phasesMs") or {}
+                merged_clock = timing.PhaseClock()
+                for phase in timing.PHASES:
+                    prior_val = prior_phases.get(phase)
+                    curr_val = self.clock.ms(phase)
+                    if phase == "channelWait":
+                        total = (
+                            (prior_val if type(prior_val) is int and prior_val >= 0 else 0)
+                            + (curr_val if curr_val is not None else 0)
+                            + gap_ms
+                        )
+                        merged_clock.add(phase, total)
+                    else:
+                        summed = _sum_optional_int(prior_val, curr_val)
+                        if summed is not None:
+                            merged_clock.add(phase, summed)
+                record_clock = merged_clock
+                prior_e2e = prior.get("endToEndMs")
+                # The pause between attempt 1's dispatch entry and this attempt's
+                # terminal persistence is part of endToEndMs (R16), same as channelWait.
+                end_to_end_ms = (
+                    (prior_e2e if type(prior_e2e) is int and prior_e2e >= 0 else 0)
+                    + gap_ms
+                    + this_end_to_end_ms
+                )
+
+                prior_resources = prior.get("resources") or {}
+                for field in (
+                    "cpuUserMs",
+                    "cpuSystemMs",
+                    "childCpuUserMs",
+                    "childCpuSystemMs",
+                ):
+                    merged_resources[field] = _sum_optional_int(
+                        prior_resources.get(field), current_resources.get(field)
+                    )
+                for field in ("peakRssKiB", "childPeakRssKiB"):
+                    merged_resources[field] = _max_optional_int(
+                        prior_resources.get(field), current_resources.get(field)
+                    )
+
+            if wall_finished_at < wall_started_at:
+                wall_finished_at = wall_started_at
+
+            run_dir_bytes, artifact_bytes = timing.artifact_sizes(self.store.path)
+            record = timing.build_record(
+                clock=record_clock,
+                dispatch_id=self.dispatch_id,
+                wall_started_at=wall_started_at,
+                wall_finished_at=wall_finished_at,
+                end_to_end_ms=end_to_end_ms,
+                correlation=self._timing_correlation(prior),
+                resources=merged_resources,
+                run_dir_bytes=run_dir_bytes,
+                artifact_bytes=artifact_bytes,
+            )
+            timing.write_timing(self.store.path, record)
+        except (
+            Exception
+        ) as exc:  # reason: timing failure must never affect dispatch outcome or outputs
+            with contextlib.suppress(Exception):
+                self.emitter.emit("timing.error", {"errorType": type(exc).__name__})
 
     # ---- steps ------------------------------------------------------------
 
@@ -1006,6 +1373,13 @@ class _LegacyDispatch:
                 print(self.adapter.usage())
                 _emit_sentinel(0, leading_newline=False)
                 return 0
+            if self.routing.policy_file is not None:
+                from . import policy
+
+                try:
+                    self.policy_doc = policy.load_policy(self.routing.policy_file)
+                except policy.PolicyError as exc:
+                    raise UsageError(f"{self.harness_id}-shim: {exc}") from exc
             self.request = self.adapter.parse(forwarded, env, self.home)
             for label, value, hint in (
                 (
@@ -1090,6 +1464,11 @@ class _LegacyDispatch:
             return 1
         if not self.resume_mode:
             self.lifecycle.transition("preflighting")  # a resumed lifecycle is already there
+        else:
+            try:
+                self._prior_timing, _reason = timing.read_timing(self.store.path)
+            except Exception:  # reason: unreadable prior timing must never block a resumed dispatch
+                self._prior_timing = None
         self.emitter.emit("dispatch.preflight_started")
         return None
 
@@ -1141,16 +1520,21 @@ class _LegacyDispatch:
             home=self.home,
         )
         self.rest_subject = subject
-        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        gate_now = datetime.now(UTC)
+        rest = rests.active_rest(env, subject, now=gate_now)
         if rest is None:
             return None
+        self._decision_now = gate_now
+        self._write_decision_record(refusal=("rest", rest.evidence or rest.kind))
         print(
             f"{self.harness_id}-shim: resting: {subject} ran out ({rest.kind}) "
             f"and rests until {rest.until.isoformat()}; source: {rest.until_source}. "
             f"To dispatch anyway, delete {rests.rest_path(env, subject)}.",
             file=sys.stderr,
         )
-        return self._finish_early(
+        self._end_active_phase()
+        self.clock.begin("persistence")
+        code = self._finish_early(
             state="preflight_failed",
             event="dispatch.preflight_failed",
             exit_code=rests.REST_EXIT,
@@ -1163,6 +1547,466 @@ class _LegacyDispatch:
             },
             failure=_rest_failure(rest),
         )
+        self.clock.end("persistence")
+        self._write_timing_record()
+        return code
+
+    def _redaction_context(self) -> Any:
+        from . import profiles, route_explain
+        from .errors import ProfileConfigError
+        from .registry import RegistryError, load_registry
+
+        reg: dict[str, Any] = {"harnesses": {}}
+        config = profiles.empty_profiles()
+        try:
+            reg = load_registry()
+            config = profiles.load_profiles(self.env, registry=reg)
+        except OSError, ProfileConfigError, profiles.ProfilesError, RegistryError:
+            pass
+        if self.route is not None:
+            entry = self.route.entry
+            if (
+                self.route.name not in config.get("models", {})
+                and isinstance(entry, Mapping)
+                and "model" in entry
+                and (
+                    set(entry) - {"model", "args", "env"}
+                    or entry.get("args")
+                    or entry.get("env")
+                    or profiles._known_registry_model(reg, self.route.name) is None
+                )
+            ):
+                config["models"][self.route.name] = dict(entry)
+        norm_cfg = route_explain._normalize_config(config, reg)
+        return route_explain._collect_redaction_context(norm_cfg, self.env)
+
+    def _redact_policy_reason(self, reason: str) -> str:
+        from . import route_explain
+
+        return route_explain._redact_text(reason, self._redaction_context())
+
+    def _redact_scope_state(self, scope_state: Mapping[str, Any]) -> dict[str, Any]:
+        from . import route_explain
+
+        return route_explain._redact_scope_state(scope_state, self._redaction_context())
+
+    def _refuse_policy(self, code: str, reason: str) -> int:
+        redacted_reason = self._redact_policy_reason(reason)
+        self._write_decision_record(refusal=(code, redacted_reason))
+        print(
+            f"{self.harness_id}-shim: policy refused ({code}): {redacted_reason}",
+            file=sys.stderr,
+        )
+        self._end_active_phase()
+        self.clock.begin("persistence")
+        exit_code = self._finish_early(
+            state="preflight_failed",
+            event="dispatch.preflight_failed",
+            exit_code=EX_CONFIG,
+            outcome="error",
+            workspace={
+                "mode": self.routing.workspace,
+                "path": str(Path.cwd()),
+                "baseSha": None,
+                "finalSha": None,
+            },
+            failure=_policy_failure(code, redacted_reason),
+        )
+        self.clock.end("persistence")
+        self._write_timing_record()
+        return exit_code
+
+    def _resume_route_facts(
+        self, harness: str, route_name: str | None, model: str | None
+    ) -> policy.RouteFacts:
+        from . import policy
+
+        if self.route is not None:
+            return policy.route_facts(self.route, harness, model)
+        if route_name is not None:
+            from types import SimpleNamespace
+            from urllib.parse import urlsplit
+
+            from .profiles import ProfilesError, load_profiles
+            from .registry import RegistryError, load_registry
+
+            try:
+                config = load_profiles(self.env, registry=load_registry())
+                entry = (config.get("models") or {}).get(route_name)
+                if isinstance(entry, Mapping):
+                    ep = resolved_endpoint(entry)
+                    base_url = ep.get("baseUrl") if isinstance(ep, Mapping) else None
+                    endpoint_host = urlsplit(str(base_url)).netloc or None if base_url else None
+                    proxy = SimpleNamespace(
+                        name=route_name,
+                        harness=harness,
+                        model=model,
+                        endpoint_host=endpoint_host,
+                        entry=entry,
+                    )
+                    return policy.route_facts(cast(Any, proxy), harness, model)
+            except OSError, ProfilesError, RegistryError, ValueError:
+                pass
+        return policy.route_facts(None, harness, model)
+
+    def _resolve_policy_scope_and_doc(self) -> tuple[str, policy.Policy]:
+        from . import policy
+
+        env_scope_key = self.env.get(POLICY_ENV_VAR) or None
+        env_policy_file = self.env.get(POLICY_FILE_ENV_VAR) or None
+        if env_scope_key is not None:
+            key = env_scope_key
+        else:
+            group_id = self.group["name"] if self.group is not None else None
+            queue_id = self.env.get("PITWALL_AGENTS_QUEUE_ID") or None
+            queue_task_id = self.queue_task_id if queue_id is not None else None
+            key = policy.scope_key(
+                workflow_id=self.context.workflow_id,
+                task_id=self.context.task_id,
+                queue_id=queue_id,
+                queue_task_id=queue_task_id,
+                group_id=group_id,
+                dispatch_id=self.dispatch_id,
+            )
+        if self.policy_doc is not None:
+            loaded_policy = self.policy_doc
+        elif env_policy_file is not None:
+            loaded_policy = policy.load_policy(env_policy_file)
+        else:
+            probe = policy.PolicyScope(self.env, key)
+            copy_path = probe.directory / f"{probe.key_hash}.policy.json"
+            if copy_path.is_file():
+                loaded_policy = policy.load_policy(copy_path)
+            elif probe.path.is_file():
+                try:
+                    raw_state = json.loads(probe.path.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    raise policy.PolicyError(
+                        f"cannot read policy scope state for {key!r}: {exc}"
+                    ) from exc
+                if not isinstance(raw_state, Mapping) or "policy" not in raw_state:
+                    raise policy.PolicyError(f"inherited policy scope {key!r} has no policy")
+                loaded_policy = policy.parse_policy(raw_state["policy"])
+            else:
+                raise policy.PolicyError(f"inherited policy scope {key!r} has no policy file")
+        return key, loaded_policy
+
+    def check_policy(self) -> int | None:
+        env_scope_key = self.env.get(POLICY_ENV_VAR) or None
+        env_policy_file = self.env.get(POLICY_FILE_ENV_VAR) or None
+        if self.policy_doc is None and env_scope_key is None and env_policy_file is None:
+            return None
+        from . import policy
+
+        try:
+            key, loaded_policy = self._resolve_policy_scope_and_doc()
+            scope = policy.PolicyScope(self.env, key).open(loaded_policy)
+            policy_copy = scope.directory / f"{scope.key_hash}.policy.json"
+            if not policy_copy.exists():
+                atomic_write_json(policy_copy, loaded_policy.to_dict())
+            self.policy_scope = scope
+            self.policy_file_path = policy_copy
+
+            if self.resume_mode:
+                snapshot = scope.snapshot()
+                self._decision_policy = loaded_policy
+                self._decision_now = datetime.now(UTC)
+                rec = next(
+                    (
+                        entry
+                        for entry in reversed(snapshot["reservations"])
+                        if entry.get("dispatchId") == self.dispatch_id
+                        and entry.get("state") in {"reserved", "uncertain"}
+                    ),
+                    None,
+                )
+                if rec is None:
+                    self._decision_scope_state = self._redact_scope_state(
+                        {
+                            "createdAt": snapshot.get("createdAt"),
+                            "reservations": list(snapshot.get("reservations", [])),
+                        }
+                    )
+                    raise policy.PolicyError(
+                        f"no active reservation found for resumed dispatch {self.dispatch_id!r}"
+                    )
+                self._policy_paused_prior = rec.get("pausedAt") is not None
+                self._decision_scope_state = self._redact_scope_state(
+                    self._resume_decision_scope_state(snapshot, str(rec["id"]))
+                )
+                res_harness = str(rec.get("harness") or self.harness_id)
+                res_route = rec.get("route")
+                res_model = rec.get("model") or self.request.model
+                facts = self._resume_route_facts(
+                    res_harness,
+                    str(res_route) if isinstance(res_route, str) else None,
+                    str(res_model) if isinstance(res_model, str) else None,
+                )
+                self.policy_facts = facts
+                outcome = scope.resume(str(rec["id"]), facts=facts, pid=os.getpid())
+                if isinstance(outcome, policy.Decision):
+                    with contextlib.suppress(OSError, policy.PolicyError):
+                        post_snapshot = scope.snapshot()
+                        self._decision_scope_state = self._redact_scope_state(
+                            self._resume_decision_scope_state(post_snapshot, str(rec["id"]))
+                        )
+                    self._settle_refused_resume(scope, str(rec["id"]))
+                    return self._refuse_policy(outcome.code or "policy.refused", outcome.reason)
+                remaining = self._remaining_timeout_from_outcome(outcome)
+                if remaining <= 0.0:
+                    self._settle_refused_resume(scope, outcome.id)
+                    return self._refuse_policy(
+                        "policy.elapsed_exhausted",
+                        "elapsed budget exhausted (0 ms remaining)",
+                    )
+                self.timeout_seconds = remaining
+                self.policy_reservation_id = outcome.id
+                return None
+
+            pre_gate = scope.snapshot()
+            self._decision_policy = loaded_policy
+            self._decision_now = datetime.now(UTC)
+            self._decision_scope_state = self._redact_scope_state(
+                {
+                    "createdAt": pre_gate.get("createdAt"),
+                    "reservations": list(pre_gate.get("reservations", [])),
+                }
+            )
+            facts = policy.route_facts(self.route, self.harness_id, self.request.model)
+            self.policy_facts = facts
+            outcome = scope.reserve(
+                facts,
+                dispatch_id=self.dispatch_id,
+                attempt=self.context.attempt,
+                pid=os.getpid(),
+            )
+            if isinstance(outcome, policy.Decision):
+                return self._refuse_policy(outcome.code or "policy.refused", outcome.reason)
+            self.policy_reservation_id = outcome.id
+            remaining = self._remaining_timeout_from_outcome(outcome)
+            if remaining <= 0.0:
+                scope.release(self.policy_reservation_id)
+                self.policy_reservation_id = None
+                self._policy_finalized = True
+                return self._refuse_policy(
+                    "policy.elapsed_exhausted",
+                    "elapsed budget exhausted (0 ms remaining)",
+                )
+            self.timeout_seconds = remaining
+        except policy.PolicyError as exc:
+            self._decision_now = self._decision_now or datetime.now(UTC)
+            return self._refuse_policy("policy.scope_error", str(exc))
+        return None
+
+    def _write_decision_record(self, *, refusal: tuple[str, str] | None = None) -> None:
+        try:
+            from . import profiles, route_explain
+            from .registry import load_registry
+
+            now_dt = self._decision_now or datetime.now(UTC)
+            reg = load_registry()
+            config = profiles.load_profiles(self.env, registry=reg)
+            facts = self.policy_facts
+            reservation_route = (
+                facts.route
+                if facts is not None and isinstance(facts.route, str) and facts.route
+                else None
+            )
+            if self.route is not None:
+                spec = self.route.spec
+                entry = self.route.entry
+                if (
+                    self.route.name not in config.get("models", {})
+                    and isinstance(entry, Mapping)
+                    and "model" in entry
+                    and (
+                        set(entry) - {"model", "args", "env"}
+                        or entry.get("args")
+                        or entry.get("env")
+                        or profiles._known_registry_model(reg, self.route.name) is None
+                    )
+                ):
+                    config["models"][self.route.name] = dict(entry)
+            elif reservation_route is not None:
+                # Resume has no resolved route object. The reservation recorded the route.
+                spec = reservation_route
+            else:
+                spec = f"{self.request.model}@{self.harness_id}"
+            named_route = self.route is not None or reservation_route is not None
+
+            loaded_policy = self._decision_policy
+            scope_state = self._decision_scope_state
+            if loaded_policy is None and (
+                self.policy_doc is not None
+                or self.env.get(POLICY_ENV_VAR)
+                or self.env.get(POLICY_FILE_ENV_VAR)
+            ):
+                from . import policy
+
+                with contextlib.suppress(policy.PolicyError):
+                    _, loaded_policy = self._resolve_policy_scope_and_doc()
+                    scope_state = route_explain._read_scope_state_readonly(self.env, loaded_policy)
+
+            snap = route_explain.availability_snapshot(
+                self.env, config, now=now_dt, registry=reg, home=self.home
+            )
+            trace = route_explain.explain(
+                spec,
+                env=self.env,
+                config=config,
+                now=now_dt,
+                policy=loaded_policy,
+                scope_state=scope_state,
+                availability=snap,
+                registry=reg,
+                home=self.home,
+            )
+            if refusal is not None:
+                refusal_code, refusal_reason = refusal
+                abstained = trace.get("abstained")
+                current_code = abstained.get("code") if isinstance(abstained, Mapping) else None
+                # Keep explain's reason when it already abstained with this code
+                # (rest parity). Replace a wrong abstention, including one explain
+                # produced because the resumed spec was not the reserved route.
+                if (
+                    current_code != refusal_code
+                    or trace.get("chosen") is not None
+                    or not isinstance(abstained, Mapping)
+                ):
+                    norm_cfg = route_explain._normalize_config(config, reg)
+                    redact_ctx = route_explain._collect_redaction_context(norm_cfg, self.env)
+                    trace["chosen"] = None
+                    trace["abstained"] = {
+                        "code": refusal_code,
+                        "reason": route_explain._redact_text(refusal_reason, redact_ctx),
+                    }
+            elif not named_route:
+                trace["chosen"] = {
+                    "route": None,
+                    "harness": self.harness_id,
+                    "model": self.request.model,
+                }
+                trace["abstained"] = None
+
+            record: dict[str, Any] = {
+                "schemaVersion": DECISION_SCHEMA_VERSION,
+                "dispatchId": self.dispatch_id,
+                "workflowId": self.context.workflow_id,
+                "taskId": self.context.task_id,
+                "queueTaskId": self.queue_task_id,
+                "groupId": self.group_id,
+                "attempt": self.context.attempt,
+                "parentDispatchId": (
+                    self.caller.parent_dispatch_id if self.caller is not None else None
+                ),
+                "trace": trace,
+                "snapshotDigest": snap.digest,
+                "snapshot": snap.to_dict(),
+            }
+            if scope_state is not None:
+                record["scopeState"] = scope_state
+            write_decision(self.store.path, record)
+        except (
+            Exception
+        ) as exc:  # reason: decision trace failure must never affect dispatch outcome or outputs
+            with contextlib.suppress(Exception):
+                self.emitter.emit("decision.error", {"errorType": type(exc).__name__})
+
+    def record_decision(self) -> int | None:
+        if self.resume_mode and (self.store.path / DECISION_FILE).exists():
+            return None
+        self._write_decision_record()
+        return None
+
+    def _remaining_timeout_from_outcome(self, outcome: policy.Reservation) -> float:
+        rem_elapsed_ms = outcome.decision.remaining.get("elapsedMs")
+        if isinstance(rem_elapsed_ms, int) and not isinstance(rem_elapsed_ms, bool):
+            return max(0.0, min(self.timeout_seconds, rem_elapsed_ms / 1000.0))
+        return max(0.0, float(self.timeout_seconds))
+
+    def _resume_pre_spawn_usage(self) -> TokenUsage | None:
+        if not self._policy_paused_prior:
+            return None
+        return TokenUsage(
+            input_tokens=0,
+            output_tokens=0,
+            total_tokens=0,
+            cost_usd=0.0,
+            complete=True,
+        )
+
+    @staticmethod
+    def _resume_decision_scope_state(
+        snapshot: Mapping[str, Any], reservation_id: str
+    ) -> dict[str, Any]:
+        return {
+            "createdAt": snapshot.get("createdAt"),
+            "reservations": [
+                {**entry, "resuming": True} if entry.get("id") == reservation_id else entry
+                for entry in snapshot.get("reservations", [])
+            ],
+        }
+
+    def _settle_refused_resume(self, scope: policy.PolicyScope, reservation_id: str) -> None:
+        from . import policy
+
+        self._policy_finalized = True
+        self.policy_reservation_id = None
+        with contextlib.suppress(OSError, policy.PolicyError):
+            scope.settle(reservation_id, usage=self._resume_pre_spawn_usage())
+
+    def _release_policy_before_spawn(self) -> None:
+        if (
+            self._policy_finalized
+            or self.policy_scope is None
+            or self.policy_reservation_id is None
+        ):
+            return
+        from . import policy
+
+        self._policy_finalized = True
+        try:
+            if self.resume_mode:
+                self.policy_scope.settle(
+                    self.policy_reservation_id, usage=self._resume_pre_spawn_usage()
+                )
+            else:
+                self.policy_scope.release(self.policy_reservation_id)
+        except (OSError, policy.PolicyError) as exc:
+            print(f"{self.harness_id}-shim: cannot update policy scope: {exc}", file=sys.stderr)
+
+    def _pause_policy(self) -> None:
+        if (
+            self._policy_finalized
+            or self.policy_scope is None
+            or self.policy_reservation_id is None
+        ):
+            return
+        from . import policy
+
+        self._policy_finalized = True
+        try:
+            self.policy_scope.pause(self.policy_reservation_id, usage=self.usage)
+        except (OSError, policy.PolicyError) as exc:
+            print(f"{self.harness_id}-shim: cannot update policy scope: {exc}", file=sys.stderr)
+
+    def _settle_policy_at_terminal(self) -> None:
+        if (
+            self._policy_finalized
+            or self.policy_scope is None
+            or self.policy_reservation_id is None
+        ):
+            return
+        from . import policy
+
+        self._policy_finalized = True
+        try:
+            if not self._child_started and not self.resume_mode:
+                self.policy_scope.release(self.policy_reservation_id)
+            else:
+                self.policy_scope.settle(self.policy_reservation_id, usage=self.usage)
+        except (OSError, policy.PolicyError) as exc:
+            print(f"{self.harness_id}-shim: cannot settle policy scope: {exc}", file=sys.stderr)
 
     def check_binary(self) -> int | None:
         adapter, env = self.adapter, self.env
@@ -1170,6 +2014,8 @@ class _LegacyDispatch:
         if adapter.preflight_binary and self.binary is None:
             print(adapter.missing_binary_message(), file=sys.stderr)
             print(_missing_binary_hint(self.harness_id), file=sys.stderr)
+            self._end_active_phase()
+            self.clock.begin("persistence")
             terminal_record = None
             if adapter.missing_binary_ledger == "finished":
                 terminal_record = self._ledger(
@@ -1177,12 +2023,14 @@ class _LegacyDispatch:
                     profile=adapter.policy_profile(env),
                     exit_code=127,
                     wall_seconds=0,
+                    wall_ms=self._elapsed_end_to_end_ms(),
                     outcome="error",
                 )
             self.store.record_request(
                 self.request.source, None, retain_prompt=False, error="harness binary unavailable"
             )
-            return self._finish_early(
+            self._release_policy_before_spawn()
+            code = self._finish_early(
                 state="preflight_failed",
                 event="dispatch.preflight_failed",
                 exit_code=127,
@@ -1195,6 +2043,9 @@ class _LegacyDispatch:
                 },
                 receipt=terminal_record if self.receipts else None,
             )
+            self.clock.end("persistence")
+            self._write_timing_record()
+            return code
         assert self.binary is not None
         self.preflight_data = adapter.preflight(self.request, self.binary, env)
         self.profile = adapter.policy_profile(env, self.preflight_data)
@@ -1298,20 +2149,27 @@ class _LegacyDispatch:
         )
 
     def _fail_before_start(self, exit_code: int) -> int:
+        self._release_policy_before_spawn()
+        self._end_active_phase()
+        self.clock.begin("persistence")
         terminal_record = self._ledger(
             "finished",
             profile=self.profile,
             exit_code=exit_code,
             wall_seconds=0,
+            wall_ms=self._elapsed_end_to_end_ms(),
             outcome="error",
         )
-        return self._finish_early(
+        code = self._finish_early(
             state="failed",
             event="dispatch.failed",
             exit_code=exit_code,
             outcome="error",
             receipt=terminal_record if self.receipts else None,
         )
+        self.clock.end("persistence")
+        self._write_timing_record()
+        return code
 
     def deliver_prompt(self) -> int | None:
         adapter, store, request = self.adapter, self.store, self.request
@@ -1334,21 +2192,22 @@ class _LegacyDispatch:
         elif self.ask_support:
             store.write_delivery_prompt(self.prompt)
         if self.ask_support:
-            store.write_json(
-                "resume.json",
-                {
-                    "schemaVersion": 1,
-                    "dispatchId": self.dispatch_id,
-                    "provider": self.harness_id,
-                    "model": request.model,
-                    "extraArgs": list(request.extra_args),
-                    "workspace": self.routing.workspace,
-                    "base": self.routing.base,
-                    "askSupport": True,
-                    "maxAsks": self.max_asks,
-                    "retainPrompt": self.routing.retain_prompt,
-                },
-            )
+            resume_record: dict[str, Any] = {
+                "schemaVersion": 1,
+                "dispatchId": self.dispatch_id,
+                "provider": self.harness_id,
+                "model": request.model,
+                "extraArgs": list(request.extra_args),
+                "workspace": self.routing.workspace,
+                "base": self.routing.base,
+                "askSupport": True,
+                "maxAsks": self.max_asks,
+                "retainPrompt": self.routing.retain_prompt,
+            }
+            if self.policy_scope is not None and self.policy_file_path is not None:
+                resume_record["policyScope"] = self.policy_scope.key
+                resume_record["policyFile"] = str(self.policy_file_path)
+            store.write_json("resume.json", resume_record)
         if not self.ledger_started:
             self.ledger_started_monotonic = time.monotonic()
             self._ledger("started", profile=self.profile)
@@ -1419,14 +2278,18 @@ class _LegacyDispatch:
             )
         except WorkspaceError as exc:
             print(f"{self.harness_id}-shim: workspace preflight failed: {exc}", file=sys.stderr)
+            self._release_policy_before_spawn()
+            self._end_active_phase()
+            self.clock.begin("persistence")
             terminal_record = self._ledger(
                 "finished",
                 profile=self.profile,
                 exit_code=1,
                 wall_seconds=0,
+                wall_ms=self._elapsed_end_to_end_ms(),
                 outcome="error",
             )
-            return self._finish_early(
+            code = self._finish_early(
                 state="failed",
                 event="dispatch.failed",
                 exit_code=1,
@@ -1439,6 +2302,9 @@ class _LegacyDispatch:
                 },
                 receipt=terminal_record if self.receipts else None,
             )
+            self.clock.end("persistence")
+            self._write_timing_record()
+            return code
         self.preflight_data = {
             **self.preflight_data,
             "workspacePath": str(self.workspace_path),
@@ -1455,6 +2321,9 @@ class _LegacyDispatch:
         harness_env[SESSION_ENV] = self.caller.session
         harness_env[CHANNEL_STATE_ROOT_ENV] = str(state_root(env))
         harness_env[CHANNEL_ATTEMPT_ENV] = str(self.context.attempt)
+        if self.policy_scope is not None and self.policy_file_path is not None:
+            harness_env[POLICY_ENV_VAR] = self.policy_scope.key
+            harness_env[POLICY_FILE_ENV_VAR] = str(self.policy_file_path)
         if self.harness_id == "claude":
             harness_env.setdefault("MCP_TOOL_TIMEOUT", "3660000")
         assert self.binary is not None
@@ -1488,6 +2357,11 @@ class _LegacyDispatch:
                 # in launches/<id>/; copying child output there too doubled every byte.
                 managed = env.get(MANAGED_LAUNCH_ENV) == "1"
                 json_mode = self.adapter.output_mode == "json"
+
+                def _record_child_start(pid: int) -> None:
+                    self._child_started = True
+                    self.lifecycle.record_harness(pid)
+
                 self.process_result = run_process(
                     self.prepared.argv,
                     env=self.prepared.env,
@@ -1504,7 +2378,7 @@ class _LegacyDispatch:
                     watch=self.watcher,
                     terminal_stdout_fd=None if managed or json_mode else 1,
                     terminal_stderr_fd=None if managed else 2,
-                    on_start=self.lifecycle.record_harness,
+                    on_start=_record_child_start,
                     capture_cleanup=_owned_cleanup(env, store)
                     or self.replay_snapshot is not None
                     or (store.path / "channel.json").exists(),
@@ -1514,11 +2388,15 @@ class _LegacyDispatch:
             if isinstance(exc, FileNotFoundError):
                 print(_missing_binary_hint(self.harness_id), file=sys.stderr)
             self.process_result = ProcessResult(127, None, False, False, 0, 0, 0)
+        self.clock.add("harnessRuntime", self.process_result.wall_ms)
 
     def render_output(self) -> None:
         self.child_exit = self.process_result.exit_code
         self.usage: TokenUsage | None = None
         self.usage_error: str | None = None
+        self._rendered_raw = None
+        self._rendered_answer = None
+        self._output_write_error = None
         mode = self.adapter.output_mode
         if mode == "usage-file":
             path = self.store.artifact("harness-usage.json")
@@ -1538,7 +2416,22 @@ class _LegacyDispatch:
         answer = parsed.answer
         if parsed.usage is None and not answer:
             answer = raw  # Never hide what the harness printed.
-        self.store.write_bytes("stdout.log", answer)
+        try:
+            self.store.write_bytes("stdout.log", answer)
+        except OSError as exc:
+            self._output_write_error = f"cannot write stdout.log: {exc.strerror or exc}"
+            print(f"{self.harness_id}-shim: {self._output_write_error}", file=sys.stderr)
+            self.process_result = replace(
+                self.process_result,
+                exit_code=self.process_result.exit_code or 74,
+                stdout_bytes=0,
+            )
+            self.usage = parsed.usage
+            if parsed.usage is None:
+                self.usage_error = parsed.diagnostic or "harness output carried no usage"
+            return
+        self._rendered_raw = raw
+        self._rendered_answer = answer
         self.process_result = replace(self.process_result, stdout_bytes=len(answer))
         if parsed.diagnostic:
             with self.store.artifact("stderr.log").open("ab") as handle:
@@ -1562,7 +2455,7 @@ class _LegacyDispatch:
         for artifact_name in ("stderr.log", "stdout.log", "harness-output.jsonl"):
             try:
                 output_tails.append(
-                    self.store.artifact(artifact_name).read_bytes()[-_OUTPUT_TAIL_BYTES:]
+                    _read_tail(self.store.artifact(artifact_name), _OUTPUT_TAIL_BYTES)
                 )
             except OSError:
                 output_tails.append(b"")
@@ -1601,13 +2494,31 @@ class _LegacyDispatch:
             "change" if self.routing.task_mode == "write" else "answer"
         )
         self.answer_digest: str | None = None
+        cached_answer = self._rendered_answer
+        cached_raw = self._rendered_raw
+        # Drop cached large buffers immediately so they are never held through finish().
+        self._rendered_answer = None
+        self._rendered_raw = None
+        if self._output_write_error is not None:
+            del cached_answer, cached_raw
+            self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
+            return
         try:
-            answer = self.store.artifact("stdout.log").read_bytes()
-            raw = (
-                self.store.artifact("harness-output.jsonl").read_bytes()
-                if self.adapter.output_mode == "json"
-                else answer
+            answer = (
+                cached_answer
+                if cached_answer is not None
+                else self.store.artifact("stdout.log").read_bytes()
             )
+            cached_answer = None
+            if self.adapter.output_mode == "json":
+                raw = (
+                    cached_raw
+                    if cached_raw is not None
+                    else self.store.artifact("harness-output.jsonl").read_bytes()
+                )
+            else:
+                raw = answer
+            cached_raw = None
             self.response, self.reported_model, self.identity = inspect_response(
                 self.harness_id,
                 raw,
@@ -1618,11 +2529,13 @@ class _LegacyDispatch:
                 and self.store.artifact("harness-usage.json").is_file()
                 else None,
             )
+            del raw
         except ValueError, OSError:
             answer = b""
             self.response, self.reported_model, self.identity = "unparseable", None, "unknown"
-        if self.response == "valid" and answer.strip():
+        if self.response == "valid" and answer and not answer.isspace():
             self.answer_digest = hashlib.sha256(answer).hexdigest()
+        del answer
         if self.identity == "mismatch":
             print(
                 f"{self.harness_id}-shim: reported model differs from requested target",
@@ -1709,6 +2622,7 @@ class _LegacyDispatch:
     def finish(self) -> int:
         env, store, result = self.env, self.store, self.process_result
         wall_seconds = max(0, int(time.monotonic() - self.ledger_started_monotonic))
+        self.clock.begin("persistence")
         for channel, byte_count in (
             ("stdout", result.stdout_bytes),
             ("stderr", result.stderr_bytes),
@@ -1760,7 +2674,8 @@ class _LegacyDispatch:
                     self.process_result = result = replace(result, exit_code=self.child_exit or 130)
                     state, outcome, terminal_event = "cancelled", "cancelled", "dispatch.cancelled"
         if pause_reason is not None:
-            return _finish_paused(
+            self._pause_policy()
+            code = _finish_paused(
                 env=env,
                 store=store,
                 lifecycle=self.lifecycle,
@@ -1778,6 +2693,9 @@ class _LegacyDispatch:
                 workspace_result=self.workspace_result,
                 reason=pause_reason,
             )
+            self.clock.end("persistence")
+            self._write_timing_record()
+            return code
         code = result.exit_code
         try:
             self._write_terminal(state, outcome, terminal_event, wall_seconds)
@@ -1811,6 +2729,8 @@ class _LegacyDispatch:
                 except OSError:
                     print("cannot confirm wrapper completion, reconcile this run", file=sys.stderr)
                     code = code or 74
+        self.clock.end("persistence")
+        self._write_timing_record()
         return code
 
     def _failure_member(self, state: str) -> dict[str, Any] | None:
@@ -1912,6 +2832,7 @@ class _LegacyDispatch:
             profile=self.profile,
             exit_code=result.exit_code,
             wall_seconds=wall_seconds,
+            wall_ms=self._elapsed_end_to_end_ms(),
             outcome=ledger_outcome,
             supervisor_timeout=result.timed_out,
             channel=channel_fields,
@@ -1994,6 +2915,7 @@ class _LegacyDispatch:
                 document["failure"] = failure
             validate_result(document)
             store.write_json("result.json", document)
+            self._settle_policy_at_terminal()
             self._terminal_record = ledger_repair.publish(env, self._terminal_record, staged=staged)
             evidence = {
                 "schemaVersion": 2,
@@ -2049,7 +2971,13 @@ def _owned_cleanup(env: Mapping[str, str], store: RunStore) -> bool:
     return marker.exists()
 
 
-def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None) -> int:
+def resume_legacy(
+    dispatch_id: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    clock: timing.PhaseClock | None = None,
+    wall_started_at: datetime | None = None,
+) -> int:
     """Resume a paused tier-4 run with its answers appended.
 
     Reads the retained prompt (``prompt.deliver.md``, else the retained
@@ -2060,6 +2988,8 @@ def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None)
     prompt was retained (never re-dispatch a guessed prompt), or when the
     dispatch inputs needed for a faithful replay are missing.
     """
+    phase_clock = _ensure_clock(clock)
+    entry_wall = wall_started_at if wall_started_at is not None else _wall_now()
     env = dict(os.environ if environ is None else environ)
     try:
         run_path = find_run(env, dispatch_id)
@@ -2209,4 +3139,16 @@ def resume_legacy(dispatch_id: str, *, environ: Mapping[str, str] | None = None)
         "PITWALL_AGENTS_ATTEMPT": str(new_attempt),
         "PITWALL_AGENTS_RESUME": "1",
     }
-    return dispatch_legacy(harness, argv, environ=child_env)
+    policy_scope_key = resume_doc.get("policyScope")
+    policy_file = resume_doc.get("policyFile")
+    if isinstance(policy_scope_key, str) and policy_scope_key:
+        child_env[POLICY_ENV_VAR] = policy_scope_key
+    else:
+        child_env.pop(POLICY_ENV_VAR, None)
+    if isinstance(policy_file, str) and policy_file:
+        child_env[POLICY_FILE_ENV_VAR] = policy_file
+    else:
+        child_env.pop(POLICY_FILE_ENV_VAR, None)
+    return dispatch_legacy(
+        harness, argv, environ=child_env, clock=phase_clock, wall_started_at=entry_wall
+    )

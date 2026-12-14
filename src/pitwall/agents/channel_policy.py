@@ -6,9 +6,12 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from urllib import error, request
+from urllib.parse import urlsplit
 
+from . import policy
 from .broker import resolve_pitwall_api_token
 from .http_urls import open_http_url
 from .mailbox import POLICY_PREFIX
@@ -44,6 +47,59 @@ def escalation_reason(ask: Mapping[str, Any]) -> str | None:
         return "an abort default always escalates to the operator"
     if len(ask.get("context", {}).get("options", [])) < 2:
         return "the ask offers fewer than two options"
+    return None
+
+
+def check_auto_answer_policy(
+    task_policy: Mapping[str, Any] | policy.Policy,
+    *,
+    route_name: str,
+    entry: Mapping[str, Any],
+) -> str | None:
+    """Evaluate an auto-answer route purely against *task_policy* without reserving.
+
+    Returns ``None`` when allowed, or ``policy refused (<code>): <reason>``.
+    """
+    try:
+        loaded = (
+            task_policy
+            if isinstance(task_policy, policy.Policy)
+            else policy.parse_policy(task_policy)
+        )
+    except policy.PolicyError as exc:
+        return f"policy refused (policy.scope_error): {exc}"
+
+    if loaded.locality == "local-only":
+        ep = resolved_endpoint(entry)
+        base_url = ep.get("baseUrl") if isinstance(ep, Mapping) else None
+        endpoint_host = urlsplit(str(base_url)).netloc or None if base_url else None
+        harness = str(entry.get("harness") or "")
+        model = str(entry["model"]) if entry.get("model") is not None else None
+        proxy = SimpleNamespace(
+            name=route_name,
+            harness=harness,
+            model=model,
+            endpoint_host=endpoint_host,
+            entry=entry,
+        )
+        facts = policy.route_facts(cast(Any, proxy), harness, model)
+        if facts.local is not True:
+            locality_label = "hosted" if facts.local is False else "unknown"
+            return (
+                f"policy refused (policy.locality): policy requires local-only execution; "
+                f"answer route {route_name!r} has {locality_label} locality"
+            )
+
+    if loaded.tokens is not None:
+        return (
+            "policy refused (policy.consumption_unknown): "
+            "auto-answer token consumption is unknown under tokens limit"
+        )
+    if loaded.spend_usd is not None:
+        return (
+            "policy refused (policy.consumption_unknown): "
+            "auto-answer spend consumption is unknown under spendUsd limit"
+        )
     return None
 
 

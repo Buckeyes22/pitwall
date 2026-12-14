@@ -853,7 +853,7 @@ class SetupOrchestrationTests(unittest.TestCase):
     def test_cli_setup_command_maps_manifest_or_tty_errors_to_exit_two(self) -> None:
         with (
             mock.patch.object(
-                cli,
+                setup,
                 "run_harness_setup",
                 side_effect=setup.HarnessSetupError("no terminal"),
             ),
@@ -1054,7 +1054,7 @@ class PinnedPiToolchainTests(unittest.TestCase):
         self.assertIn("npm", output.getvalue())
 
     def test_the_cli_accepts_setup_pi(self) -> None:
-        with mock.patch.object(cli, "run_pi_setup", return_value=0) as run:
+        with mock.patch.object(setup, "run_pi_setup", return_value=0) as run:
             self.assertEqual(0, cli.main(["setup", "pi", "--dry-run"]))
         self.assertTrue(run.call_args.kwargs["dry_run"])
 

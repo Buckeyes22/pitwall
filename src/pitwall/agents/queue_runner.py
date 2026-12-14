@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import replay, rests
+from . import policy, replay, rests
 from .broker import PitwallError
 from .decisions import park, record_inspection_guard
 from .errors import ProfileConfigError, UsageError
@@ -287,6 +287,9 @@ class _QueueController(_StateController):
         with self.lock:
             self.store.edit(_no_document_change)
 
+    def policy_scope_key(self, task_id: str) -> str:
+        return policy.scope_key(queue_id=self.queue_id, queue_task_id=task_id)
+
 
 @dataclass(frozen=True)
 class _RuntimeConfig:
@@ -428,7 +431,50 @@ def _group_members(name: str, routes: Mapping[str, Any]) -> list[str] | None:
     return [str(member) for member in members]
 
 
-def _first_free_member(
+class _GroupPolicyRefusal(Exception):
+    """Raised when every member of a queue task's route group is refused by policy."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        self.code = code
+        self.reason = reason
+        super().__init__(f"policy refused ({code}): {reason}")
+
+
+def _redact_policy_message(
+    text: str,
+    *,
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+) -> str:
+    from . import route_explain
+
+    norm_cfg = route_explain._normalize_config(routes, registry)
+    redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+    return str(route_explain._redact_text(text, redact_ctx))
+
+
+def _task_policy_and_scope(
+    record: Mapping[str, Any],
+    *,
+    queue_id: str | None,
+) -> tuple[policy.Policy | None, str | None]:
+    raw_policy = record.get("policy")
+    if raw_policy is None:
+        return None, None
+    loaded = (
+        raw_policy if isinstance(raw_policy, policy.Policy) else policy.parse_policy(raw_policy)
+    )
+    task_id = record.get("id")
+    scope_key = (
+        policy.scope_key(queue_id=queue_id, queue_task_id=str(task_id))
+        if queue_id is not None and isinstance(task_id, str) and task_id
+        else None
+    )
+    return loaded, scope_key
+
+
+def _select_free_member(
     members: list[str],
     *,
     routes: Mapping[str, Any],
@@ -437,10 +483,14 @@ def _first_free_member(
     now: datetime,
     exclude_subjects: frozenset[str] = frozenset(),
     ignore_rests: bool = False,
-) -> dict[str, Any] | None:
-    """The first member, in listed order, that resolves and is not resting."""
+    task_policy: policy.Policy | None = None,
+    scope_key: str | None = None,
+) -> tuple[dict[str, Any] | None, list[tuple[str, str]], bool]:
+    """Select the first member allowed by policy and not resting, plus refusal diagnostics."""
 
     home = Path(env.get("HOME", "~")).expanduser()
+    policy_refusals: list[tuple[str, str]] = []
+    any_allowed = False
     for member in members:
         try:
             resolved = resolve_profile(
@@ -455,6 +505,13 @@ def _first_free_member(
             )
         except _GROUP_MEMBER_ERRORS:
             continue
+        if task_policy is not None:
+            facts = policy.route_facts(resolved, resolved.harness, resolved.model)
+            decision = policy.evaluate_scope_readonly(env, scope_key, task_policy, facts, now=now)
+            if not decision.allowed:
+                policy_refusals.append((decision.code or "policy.refused", decision.reason))
+                continue
+        any_allowed = True
         child_env, subject = group_member_context(resolved, env, home)
         if subject in exclude_subjects:
             continue
@@ -467,8 +524,36 @@ def _first_free_member(
         }
         if resolved.effort is not None:
             concrete["effort"] = resolved.effort
-        return concrete
-    return None
+        return concrete, policy_refusals, any_allowed
+    return None, policy_refusals, any_allowed
+
+
+def _first_free_member(
+    members: list[str],
+    *,
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    now: datetime,
+    exclude_subjects: frozenset[str] = frozenset(),
+    ignore_rests: bool = False,
+    task_policy: policy.Policy | None = None,
+    scope_key: str | None = None,
+) -> dict[str, Any] | None:
+    """The first member, in listed order, that resolves, satisfies policy, and is not resting."""
+
+    concrete, _refusals, _any_allowed = _select_free_member(
+        members,
+        routes=routes,
+        registry=registry,
+        env=env,
+        now=now,
+        exclude_subjects=exclude_subjects,
+        ignore_rests=ignore_rests,
+        task_policy=task_policy,
+        scope_key=scope_key,
+    )
+    return concrete
 
 
 def _group_definition_route(
@@ -480,8 +565,9 @@ def _group_definition_route(
     env: Mapping[str, str],
     now: datetime,
     allow_resting: bool = False,
+    queue_id: str | None = None,
 ) -> dict[str, Any]:
-    """The named route a group task's definition carries, or a park reason."""
+    """The named route a group task's definition carries, or a park/policy failure."""
 
     name = _group_route_name(record)
     assert name is not None
@@ -490,14 +576,52 @@ def _group_definition_route(
         raise WorkflowRunError(
             f"queue task {task_id} names route group {name!r}, which is not configured"
         )
-    concrete = _first_free_member(members, routes=routes, registry=registry, env=env, now=now)
-    if concrete is None and allow_resting:
-        # A task whose executor already succeeded is only choosing a member for a
-        # possible fix round; never park its delivered work because every member rests.
-        concrete = _first_free_member(
-            members, routes=routes, registry=registry, env=env, now=now, ignore_rests=True
+    try:
+        task_policy, scope_key = _task_policy_and_scope(record, queue_id=queue_id)
+    except policy.PolicyError as exc:
+        raise _GroupPolicyRefusal(
+            "policy.scope_error",
+            _redact_policy_message(str(exc), routes=routes, registry=registry, env=env),
+        ) from exc
+    if record.get("policy") is not None and scope_key is None and queue_id is not None:
+        scope_key = policy.scope_key(queue_id=queue_id, queue_task_id=task_id)
+    try:
+        concrete, policy_refusals, any_allowed = _select_free_member(
+            members,
+            routes=routes,
+            registry=registry,
+            env=env,
+            now=now,
+            task_policy=task_policy,
+            scope_key=scope_key,
         )
+        if concrete is None and allow_resting:
+            # A task whose executor already succeeded is only choosing a member for a
+            # possible fix round; never park its delivered work because every member rests.
+            concrete, policy_refusals, any_allowed = _select_free_member(
+                members,
+                routes=routes,
+                registry=registry,
+                env=env,
+                now=now,
+                ignore_rests=True,
+                task_policy=task_policy,
+                scope_key=scope_key,
+            )
+    except policy.PolicyError as exc:
+        raise _GroupPolicyRefusal(
+            "policy.scope_error",
+            _redact_policy_message(str(exc), routes=routes, registry=registry, env=env),
+        ) from exc
     if concrete is None:
+        if not any_allowed and policy_refusals:
+            refusal_code, refusal_reason = policy_refusals[-1]
+            redacted = _redact_policy_message(
+                refusal_reason, routes=routes, registry=registry, env=env
+            )
+            raise _GroupPolicyRefusal(
+                refusal_code, f"no allowed member in group {name!r} ({redacted})"
+            )
         raise WorkflowRunError(f"every member of route group {name!r} is resting or unavailable")
     return concrete
 
@@ -526,6 +650,8 @@ def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
         definition["askSupport"] = True
     if record.get("maxAsks") is not None:
         definition["maxAsks"] = record["maxAsks"]
+    if record.get("policy") is not None:
+        definition["policy"] = record["policy"]
     return definition
 
 
@@ -551,6 +677,7 @@ def _normalize_queue(
     definitions: dict[str, dict[str, Any]] = {}
     routes: Mapping[str, Any] | None = None
     now = datetime.now(UTC)
+    queue_id = store.directory.name[:12]
     for record in document["tasks"]:
         task_id = str(record["id"])
         if record.get("state") not in _RUNNABLE_STATES:
@@ -575,7 +702,12 @@ def _normalize_queue(
                 env=store.env,
                 now=now,
                 allow_resting=record.get("state") in {"delivered", "gated"},
+                queue_id=queue_id,
             )
+        except _GroupPolicyRefusal as exc:
+            _fail_task(store, task_id, str(exc))
+            definitions[task_id] = _stub_definition(record)
+            continue
         except WorkflowRunError as exc:
             _park_task(
                 store,
@@ -1063,6 +1195,7 @@ def _route_failover_available(
     env: Mapping[str, str],
     registry: Mapping[str, Any],
     now: datetime,
+    queue_id: str | None = None,
 ) -> bool:
     """True when a group task has another member a safe limit failure can hand to."""
 
@@ -1087,17 +1220,23 @@ def _route_failover_available(
         return False
     subject = _failure_rest_subject(failure)
     exclude = frozenset({subject}) if subject is not None else frozenset()
-    return (
-        _first_free_member(
-            members,
-            routes=routes,
-            registry=registry,
-            env=env,
-            now=now,
-            exclude_subjects=exclude,
+    try:
+        task_policy, scope_key = _task_policy_and_scope(record, queue_id=queue_id)
+        return (
+            _first_free_member(
+                members,
+                routes=routes,
+                registry=registry,
+                env=env,
+                now=now,
+                exclude_subjects=exclude,
+                task_policy=task_policy,
+                scope_key=scope_key,
+            )
+            is not None
         )
-        is not None
-    )
+    except policy.PolicyError:
+        return False
 
 
 def _fail_over(store: QueueStore, task_id: str, record: Mapping[str, Any]) -> None:
@@ -1150,6 +1289,8 @@ def _park_reason(
 
     if isinstance(failure, NoGatesConfigured):
         return "gate_command_needed"
+    if isinstance(failure, policy.PolicyError):
+        return None
     merge_state = record.get("mergeState")
     merge_status = merge_state.get("status") if isinstance(merge_state, Mapping) else None
     if task_state == "verification_failed":
@@ -1217,6 +1358,28 @@ def _park_detail(
             if isinstance(detail, str) and detail.strip():
                 return detail.splitlines()[0]
     return _gate_failure_summary(env, repo_root, task_id, record)
+
+
+def _fail_task(
+    store: QueueStore,
+    task_id: str,
+    message: str,
+) -> None:
+    pending: list[_PendingEvent] = []
+
+    def apply(document: dict[str, Any]) -> None:
+        before = _event_snapshot(document)
+        record = _document_record(document, task_id)
+        record["state"] = "failed"
+        record["outcome"] = "failed"
+        record["error"] = message
+        record["finishedAt"] = utc_now()
+        for key in ("parkReason", "parkDetail", "parkedAt"):
+            record.pop(key, None)
+        pending.extend(_transition_events(before, _event_snapshot(document)))
+
+    store.edit(apply)
+    _emit_pending(store.env, store.repo_root, pending)
 
 
 def _park_task(
@@ -1306,6 +1469,21 @@ def _park_guard_task(store: QueueStore, task_id: str, reason: str, detail: str) 
     _emit_pending(store.env, store.repo_root, pending)
 
 
+def _task_launch_env(
+    env: Mapping[str, str],
+    *,
+    queue_id: str | None = None,
+    task_id: str,
+    queued_at: str | None,
+) -> dict[str, str]:
+    launch_env = dict(env)
+    if queue_id is not None:
+        launch_env["PITWALL_AGENTS_QUEUE_ID"] = queue_id
+    launch_env["PITWALL_AGENTS_QUEUE_TASK_ID"] = task_id
+    launch_env["PITWALL_AGENTS_QUEUED_AT"] = queued_at or utc_now()
+    return launch_env
+
+
 def run_queue(
     env: Mapping[str, str],
     repo_root: Path,
@@ -1357,6 +1535,7 @@ def run_queue(
         selected_runner: TaskRunner = runner or _ProductionRunner(registry, env)
         futures: dict[Future[tuple[str, str | None]], tuple[str, str]] = {}
         harness_active: dict[str, int] = {}
+        ready_at: dict[str, str] = {}
 
         with ThreadPoolExecutor(
             max_workers=runtime.max_concurrency, thread_name_prefix="pitwall-queue"
@@ -1375,6 +1554,8 @@ def run_queue(
                 normalized, snapshots = _normalize_queue(
                     store, Path(repo_root), document, runtime, registry
                 )
+                if _has_blocked_dependents(store.read()):
+                    controller.mutate(_block_dependents)
                 controller.update_prompts(snapshots)
                 controller.refresh()
                 _attach_base(controller, store, env, Path(repo_root), normalized, queue_id)
@@ -1386,18 +1567,26 @@ def run_queue(
                     if task_id not in active_ids
                 ]
                 for task_id in ready:
+                    ready_at.setdefault(task_id, utc_now())
+                for task_id in ready:
                     if cancel_event.is_set() or len(futures) >= runtime.max_concurrency:
                         break
                     harness = normalized["tasks"][task_id]["route"]["provider"]
                     limit = runtime.provider_concurrency.get(harness, runtime.max_concurrency)
                     if harness_active.get(harness, 0) >= limit:
                         continue
+                    task_env = _task_launch_env(
+                        env,
+                        queue_id=queue_id,
+                        task_id=task_id,
+                        queued_at=ready_at.pop(task_id, None),
+                    )
                     future = executor.submit(
                         _execute_task,
                         task_id,
                         normalized,
                         controller,
-                        env,
+                        task_env,
                         Path(repo_root),
                         selected_runner,
                         cancel_event,
@@ -1426,7 +1615,11 @@ def run_queue(
                     record = _document_record(store.read(), task_id)
                     reason = _park_reason(record, task_state, failure)
                     if reason == "route_down" and _route_failover_available(
-                        record, env=env, registry=registry, now=datetime.now(UTC)
+                        record,
+                        env=env,
+                        registry=registry,
+                        now=datetime.now(UTC),
+                        queue_id=queue_id,
                     ):
                         _fail_over(store, task_id, record)
                         controller.refresh()

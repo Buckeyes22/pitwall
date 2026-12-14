@@ -179,7 +179,7 @@ class ProbeCliTests(unittest.TestCase):
         )
         with (
             mock.patch.object(cli, "_routes_context", return_value=({}, config, Path("."))),
-            mock.patch.object(cli, "probe_profile", return_value=result) as probe,
+            mock.patch.object(profiles_probe, "probe_profile", return_value=result) as probe,
             mock.patch("sys.stdout"),
         ):
             self.assertEqual(0, cli.main(["profiles", "probe", "g", "--timeout", "2.5"]))

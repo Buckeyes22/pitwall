@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,96 +25,110 @@ class SessionTotals:
     cost_known: int = 0
 
 
-def load_finished(env: Mapping[str, str]) -> list[dict[str, Any]]:
-    """Load valid finished rows from the configured observations ledger."""
+def _session_key(row: Mapping[str, Any]) -> str:
+    key = row.get("session")
+    return key if isinstance(key, str) and key else "unattributed"
+
+
+def _row_timestamp(row: Mapping[str, Any]) -> str:
+    timestamp = row.get("ts")
+    return timestamp if isinstance(timestamp, str) else ""
+
+
+def _matches_filters(
+    row: Mapping[str, Any], *, session: str | None = None, since: str | None = None
+) -> tuple[str, str] | None:
+    if row.get("event") != "finished":
+        return None
+    key = _session_key(row)
+    if session is not None and key != session:
+        return None
+    timestamp = _row_timestamp(row)
+    if since is not None and timestamp[:10] < since:
+        return None
+    return key, timestamp
+
+
+def iter_finished(
+    env: Mapping[str, str], *, session: str | None = None, since: str | None = None
+) -> Iterator[dict[str, Any]]:
+    """Stream valid finished rows from the configured observations ledger."""
     path = ledger_path(env)
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        with path.open("rb") as handle:
+            for raw_line in handle:
+                if not raw_line.strip():
+                    continue
+                try:
+                    value = json.loads(raw_line)
+                except UnicodeDecodeError, json.JSONDecodeError:
+                    continue
+                if (
+                    isinstance(value, dict)
+                    and _matches_filters(value, session=session, since=since) is not None
+                ):
+                    yield value
     except OSError:
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(value, dict) and value.get("event") == "finished":
-            rows.append(value)
-    return rows
+        return
+
+
+def load_finished(env: Mapping[str, str]) -> list[dict[str, Any]]:
+    """Load valid finished rows from the configured observations ledger."""
+    return list(iter_finished(env))
 
 
 def summarize(
-    rows: list[dict[str, Any]], *, session: str | None = None, since: str | None = None
+    rows: Iterable[Mapping[str, Any]], *, session: str | None = None, since: str | None = None
 ) -> list[SessionTotals]:
     """Summarize finished ledger records, newest session first."""
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    sessions: dict[str, SessionTotals] = {}
     for row in rows:
-        if row.get("event") != "finished":
+        matched = _matches_filters(row, session=session, since=since)
+        if matched is None:
             continue
-        key = row.get("session")
-        key = key if isinstance(key, str) and key else "unattributed"
-        timestamp = row.get("ts")
-        timestamp = timestamp if isinstance(timestamp, str) else ""
-        if session is not None and key != session:
-            continue
-        if since is not None and timestamp[:10] < since:
-            continue
-        grouped.setdefault(key, []).append(row)
-
-    totals: list[SessionTotals] = []
-    for key, group in grouped.items():
-        usage_total: TokenUsage | None = None
-        by_model: dict[tuple[str, str], TokenUsage] = {}
-        model_dispatches: dict[tuple[str, str], int] = {}
-        with_usage = 0
-        cost_known = 0
-        timestamps: list[str] = []
-        for row in group:
-            timestamp = row.get("ts")
-            if isinstance(timestamp, str) and timestamp:
-                timestamps.append(timestamp)
-            raw_usage = row.get("usage")
-            try:
-                usage = (
-                    TokenUsage.from_public_dict(raw_usage) if isinstance(raw_usage, dict) else None
-                )
-            except ValueError:
-                usage = None
-            if usage is None:
-                continue
-            with_usage += 1
-            usage_total = usage if usage_total is None else usage_total + usage
-            shim = row.get("shim")
-            model = row.get("model")
-            model_key = (
-                shim if isinstance(shim, str) and shim else "unknown",
-                model if isinstance(model, str) and model else "unknown",
-            )
-            by_model[model_key] = (
-                usage if model_key not in by_model else by_model[model_key] + usage
-            )
-            model_dispatches[model_key] = model_dispatches.get(model_key, 0) + 1
-            if usage.cost_usd is not None:
-                cost_known += 1
-        first_ts = min(timestamps, default="")
-        last_ts = max(timestamps, default="")
-        totals.append(
-            SessionTotals(
+        key, timestamp = matched
+        acc = sessions.get(key)
+        if acc is None:
+            acc = SessionTotals(
                 session=key,
-                dispatches=len(group),
-                with_usage=with_usage,
-                without_usage=len(group) - with_usage,
-                usage=usage_total,
-                first_ts=first_ts,
-                last_ts=last_ts,
-                by_model=by_model,
-                model_dispatches=model_dispatches,
-                cost_known=cost_known,
+                dispatches=0,
+                with_usage=0,
+                without_usage=0,
+                usage=None,
+                first_ts="",
+                last_ts="",
             )
+            sessions[key] = acc
+        acc.dispatches += 1
+        if timestamp:
+            if not acc.first_ts or timestamp < acc.first_ts:
+                acc.first_ts = timestamp
+            if not acc.last_ts or timestamp > acc.last_ts:
+                acc.last_ts = timestamp
+        raw_usage = row.get("usage")
+        try:
+            usage = TokenUsage.from_public_dict(raw_usage) if isinstance(raw_usage, dict) else None
+        except ValueError:
+            usage = None
+        if usage is None:
+            acc.without_usage += 1
+            continue
+        acc.with_usage += 1
+        acc.usage = usage if acc.usage is None else acc.usage + usage
+        shim = row.get("shim")
+        model = row.get("model")
+        model_key = (
+            shim if isinstance(shim, str) and shim else "unknown",
+            model if isinstance(model, str) and model else "unknown",
         )
-    return sorted(totals, key=lambda item: (item.last_ts, item.session), reverse=True)
+        acc.by_model[model_key] = (
+            usage if model_key not in acc.by_model else acc.by_model[model_key] + usage
+        )
+        acc.model_dispatches[model_key] = acc.model_dispatches.get(model_key, 0) + 1
+        if usage.cost_usd is not None:
+            acc.cost_known += 1
+
+    return sorted(sessions.values(), key=lambda item: (item.last_ts, item.session), reverse=True)
 
 
 def _public_totals(totals: SessionTotals) -> dict[str, Any]:

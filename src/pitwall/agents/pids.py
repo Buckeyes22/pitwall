@@ -101,15 +101,8 @@ def pid_alive(pid: int, identity: str | None) -> bool:
     return current == identity if identity is not None and current is not None else True
 
 
-def terminate_process_group(pgid: int, identity: str | None, grace_seconds: float = 2.0) -> bool:
-    """End the process group led by *pgid*: SIGTERM, up to *grace_seconds*, then SIGKILL.
-
-    Acts only when the leader is alive with the recorded start *identity* and still leads
-    its own group, so a reused pid is never signalled, and never on the caller's own group
-    (a harness reading its own run record must not kill itself). True when the group was
-    signalled.
-    """
-
+def can_terminate_process_group(pgid: int, identity: str | None) -> bool:
+    """Read-only check whether ``terminate_process_group`` would signal *pgid*."""
     if identity is None or pgid <= 1 or pgid == os.getpgrp() or not pid_alive(pgid, identity):
         return False
     try:
@@ -121,6 +114,19 @@ def terminate_process_group(pgid: int, identity: str | None, grace_seconds: floa
         if os.getpgid(pgid) != pgid:
             return False
     except OSError:
+        return False
+    return True
+
+
+def terminate_process_group(pgid: int, identity: str | None, grace_seconds: float = 2.0) -> bool:
+    """End the process group led by *pgid*: SIGTERM, up to *grace_seconds*, then SIGKILL.
+
+    Acts only when the leader is alive with the recorded start *identity* and still leads
+    its own group, so a reused pid is never signalled, and never on the caller's own group
+    (a harness reading its own run record must not kill itself). True when the group was
+    signalled.
+    """
+    if not can_terminate_process_group(pgid, identity):
         return False
     from .process import _terminate_remaining_group
 
