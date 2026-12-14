@@ -352,6 +352,28 @@ def ascii_strip_bounds(raw: bytes, start: int = 0, end: int | None = None) -> tu
     return pos, stop
 
 
+def _utf8_char_end(raw: bytes, pos: int, end: int) -> int:
+    if (raw[pos] & 0xC0) == 0x80:
+        raise ValueError("invalid UTF-8 sequence")
+    char_end = pos + 1
+    limit = min(pos + 4, end)
+    while char_end < limit and (raw[char_end] & 0xC0) == 0x80:
+        char_end += 1
+    if char_end < end and (raw[char_end] & 0xC0) == 0x80:
+        raise ValueError("invalid UTF-8 sequence")
+    return char_end
+
+
+def _utf8_char_start(raw: bytes, pos: int, end: int) -> int:
+    char_start = end - 1
+    floor = max(pos, end - 4)
+    while char_start > floor and (raw[char_start] & 0xC0) == 0x80:
+        char_start -= 1
+    if (raw[char_start] & 0xC0) == 0x80:
+        raise ValueError("invalid UTF-8 sequence")
+    return char_start
+
+
 def trim_warnings_bounds(raw: bytes, *, strip_unicode_ws: bool = False) -> tuple[int, int]:
     """Return ``(start, end)`` bounds matching ``without_warnings(raw)`` + strip without copying."""
     end = len(raw)
@@ -366,17 +388,13 @@ def trim_warnings_bounds(raw: bytes, *, strip_unicode_ws: bool = False) -> tuple
         end -= 1
     if strip_unicode_ws and pos < end:
         while pos < end and raw[pos] >= 0x80:
-            char_end = pos + 1
-            while char_end < end and (raw[char_end] & 0xC0) == 0x80:
-                char_end += 1
+            char_end = _utf8_char_end(raw, pos, end)
             if raw[pos:char_end].decode("utf-8").isspace():
                 pos = _skip_ascii_ws(raw, char_end, end)
             else:
                 break
         while end > pos and raw[end - 1] >= 0x80:
-            char_start = end - 1
-            while char_start > pos and (raw[char_start] & 0xC0) == 0x80:
-                char_start -= 1
+            char_start = _utf8_char_start(raw, pos, end)
             if raw[char_start:end].decode("utf-8").isspace():
                 end = char_start
                 while end > pos and raw[end - 1] in _ASCII_WS_BYTES:
@@ -414,12 +432,21 @@ def iter_unescaped_str_chunks(
     raw: bytes, start: int, end: int, chunk_size: int = _UTF8_CHUNK_BYTES
 ) -> Iterator[str]:
     """Yield decoded ``str`` chunks for the interior of a JSON string literal."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
     pos = start
     while pos < end:
         nxt = min(pos + chunk_size, end)
         if nxt < end:
             while nxt > pos and (raw[nxt] & 0xC0) == 0x80:
                 nxt -= 1
+            if nxt == pos:
+                # Backing off past a multi-byte character can reach pos only when
+                # chunk_size < 4 on a valid 4-byte lead, or when bytes are invalid UTF-8.
+                if chunk_size < 4 and (raw[pos] & 0xC0) == 0xC0:
+                    nxt = _utf8_char_end(raw, pos, end)
+                else:
+                    raise ValueError("invalid UTF-8 sequence in JSON string")
             k = nxt
             while k > pos and raw[k - 1] == 0x5C:
                 k -= 1
@@ -435,8 +462,11 @@ def iter_unescaped_str_chunks(
                         nxt += 6
                 else:
                     nxt += 1
-                    while nxt < end and (raw[nxt] & 0xC0) == 0x80:
+                    limit = min(nxt + 3, end)
+                    while nxt < limit and (raw[nxt] & 0xC0) == 0x80:
                         nxt += 1
+                    if nxt < end and (raw[nxt] & 0xC0) == 0x80:
+                        raise ValueError("invalid UTF-8 sequence in JSON string")
             else:
                 for offset in (2, 3, 4, 5, 6):
                     u_pos = nxt - offset
@@ -533,6 +563,38 @@ def parse_json_document_with_spans(raw: bytes) -> tuple[Any | None, dict[str, Js
         return None, {}
 
 
+def _is_unicode_blank_line(raw: bytes, ls: int, le: int) -> bool:
+    pos = _skip_ascii_ws(raw, ls, le)
+    if pos >= le:
+        return True
+    if raw[pos] in (0x7B, 0x5B):  # '{' or '[' fast path
+        return False
+    while pos < le:
+        byte = raw[pos]
+        if byte < 0x80:
+            if byte in _ASCII_WS_BYTES or 0x1C <= byte <= 0x1F:
+                pos += 1
+                continue
+            return False
+        if (byte & 0xC0) == 0x80:
+            return False
+        char_end = pos + 1
+        limit = min(pos + 4, le)
+        while char_end < limit and (raw[char_end] & 0xC0) == 0x80:
+            char_end += 1
+        if char_end < le and (raw[char_end] & 0xC0) == 0x80:
+            return False
+        try:
+            ch = raw[pos:char_end].decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+        if ch.isspace() or ch == "\ufeff":
+            pos = char_end
+            continue
+        return False
+    return True
+
+
 def iter_json_line_bounds(
     raw: bytes, start: int = 0, end: int | None = None
 ) -> Iterator[tuple[int, int]]:
@@ -540,7 +602,7 @@ def iter_json_line_bounds(
     stop = len(raw) if end is None else end
     for match in _NON_EOL_RE.finditer(raw, start, stop):
         ls, le = match.start(), match.end()
-        if _skip_ascii_ws(raw, ls, le) < le:
+        if not _is_unicode_blank_line(raw, ls, le):
             yield ls, le
 
 
@@ -549,6 +611,25 @@ def resolve_json_value(value: Any, spans: Mapping[str, JsonByteSpan]) -> str | J
     if not isinstance(value, str):
         return None
     return spans.get(value, value)
+
+
+def decode_json_span(span: JsonByteSpan) -> str:
+    """Decode a ``JsonByteSpan`` into a Python ``str``."""
+    if not span.has_escape:
+        return span.raw[span.start : span.end].decode("utf-8")
+    return "".join(iter_unescaped_str_chunks(span.raw, span.start, span.end))
+
+
+def resolve_json_object(value: Any, spans: Mapping[str, JsonByteSpan]) -> Any:
+    """Recursively resolve any ``JsonByteSpan`` placeholders inside *value*."""
+    if isinstance(value, str):
+        span = spans.get(value)
+        return decode_json_span(span) if span is not None else value
+    if isinstance(value, list):
+        return [resolve_json_object(item, spans) for item in value]
+    if isinstance(value, dict):
+        return {key: resolve_json_object(item, spans) for key, item in value.items()}
+    return value
 
 
 def span_is_nonempty(value: str | JsonByteSpan) -> bool:
@@ -561,13 +642,13 @@ def span_is_nonempty(value: str | JsonByteSpan) -> bool:
     return False
 
 
-def span_stripped_prefix(value: str | JsonByteSpan, length: int) -> str:
-    """Return up to ``length`` chars after leading whitespace without materializing whole span."""
+def _span_prefix(value: str | JsonByteSpan, length: int, *, strip_leading: bool) -> str:
     if isinstance(value, str):
-        return value.lstrip()[:length]
+        text = value.lstrip() if strip_leading else value
+        return text[:length]
     collected: list[str] = []
     remaining = length
-    started = False
+    started = not strip_leading
     for chunk in iter_unescaped_str_chunks(value.raw, value.start, value.end):
         part = chunk if started else chunk.lstrip()
         if not part:
@@ -578,6 +659,18 @@ def span_stripped_prefix(value: str | JsonByteSpan, length: int) -> str:
         if remaining <= 0:
             break
     return "".join(collected)
+
+
+def span_stripped_prefix(value: str | JsonByteSpan, length: int) -> str:
+    """Return up to ``length`` chars after leading whitespace without materializing whole span."""
+    return _span_prefix(value, length, strip_leading=True)
+
+
+def span_startswith(value: str | JsonByteSpan, prefix: str) -> bool:
+    """Return True iff *value* starts with *prefix* without materializing a large span."""
+    if not prefix:
+        return True
+    return _span_prefix(value, len(prefix), strip_leading=False).startswith(prefix)
 
 
 def encode_answer_parts(

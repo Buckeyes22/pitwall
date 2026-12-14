@@ -17,6 +17,7 @@ import pytest
 
 from pitwall.agents import dispatch
 from pitwall.agents.harnesses import get_adapter
+from pitwall.agents.harnesses.base import iter_unescaped_str_chunks, scan_json_with_spans
 from pitwall.agents.response import inspect_response
 from pitwall.agents.result import EVIDENCE_FILE
 
@@ -254,3 +255,67 @@ def test_large_escaped_strings_and_duplicate_keys_preserve_semantics() -> None:
         None,
         "unknown",
     )
+
+
+def test_continuation_bytes_span_fails_promptly_and_matches_legacy_empty_answer() -> None:
+    grok_raw = b'{"text":"' + (b"\x80" * 70000) + b'"}'
+    qwen_raw = b'[{"type":"result","result":"' + (b"\x80" * 70000) + b'"}]'
+    for harness, raw in (("grok", grok_raw), ("qwen", qwen_raw)):
+        t0 = time.monotonic()
+        with pytest.raises(ValueError):
+            scan_json_with_spans(raw, 0, len(raw))
+        assert time.monotonic() - t0 < 1.0
+        assert inspect_response(harness, raw, b"", "m1") == ("unparseable", None, "unknown")
+        assert get_adapter(harness).parse_output(raw).answer == b""
+
+    # Small chunk sizes must still decode valid 4-byte UTF-8 characters without failing.
+    assert "".join(iter_unescaped_str_chunks(b"\xf0\x9f\x98\x80ok", 0, 6, chunk_size=2)) == "😀ok"
+
+
+@pytest.mark.parametrize("harness", ["codex", "opencode", "pi"])
+def test_stream_jsonl_skips_unicode_blank_lines(harness: str) -> None:
+    blanks = b"\xc2\xa0\n\xc2\x85\n\xef\xbb\xbf\n\xe2\x80\x83\n  \xc2\xa0\t\n"
+    if harness == "codex":
+        raw = (
+            b'{"type":"turn.started","model":"m1"}\n'
+            + blanks
+            + b'{"type":"item.completed","item":{"type":"agent_message","text":"hi"}}\n'
+            + blanks
+            + b'{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":5}}\n'
+        )
+    elif harness == "opencode":
+        raw = (
+            b'{"type":"step_start"}\n'
+            + blanks
+            + b'{"type":"text","part":{"text":"hi"}}\n'
+            + blanks
+            + b'{"type":"step_finish","part":{"modelID":"m1","tokens":{"input":3,"output":5}}}\n'
+        )
+    else:
+        raw = (
+            b'{"type":"agent_start"}\n'
+            + blanks
+            + b'{"type":"message_end","message":{"role":"assistant","model":"m1","content":[{"type":"text","text":"hi"}]}}\n'
+            + blanks
+            + b'{"type":"turn_end","usage":{"input":3,"output_tokens":5}}\n'
+            + b'{"type":"turn_end","usage":{"input":3,"output":5}}\n'
+            + b'{"type":"agent_end"}\n'
+        )
+    parsed = get_adapter(harness).parse_output(raw)
+    assert parsed.answer == b"hi\n"
+    assert inspect_response(harness, raw, parsed.answer, "m1") == ("valid", "m1", "match")
+
+
+def test_large_subtype_error_in_response_is_resolved() -> None:
+    raw = json.dumps(
+        [
+            {
+                "type": "result",
+                "subtype": "error_" + ("x" * 5000),
+                "result": "ok",
+                "model": "m1",
+                "pad": "p" * 70000,
+            }
+        ]
+    ).encode("utf-8")
+    assert inspect_response("qwen", raw, b"ok\n", "m1") == ("provider-error", "m1", "match")

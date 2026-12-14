@@ -563,10 +563,11 @@ def _print_cleanup_dry_run_text(report: Mapping[str, Any]) -> None:
     )
     for item in remove["runs"]:
         item_classes = item["bytesByClass"]
+        reason = f" ({item['reason']})" if item.get("reason") else ""
         print(
             f"  remove {item['dispatchId']}: {item['bytes']} bytes "
             f"(recovery={item_classes['recovery']}, accepted={item_classes['accepted']}, "
-            f"raw-diagnostic={item_classes['raw-diagnostic']})"
+            f"raw-diagnostic={item_classes['raw-diagnostic']}){reason}"
         )
     print(f"retained: {len(retained['runIds'])} run(s)")
     for item in retained["runs"]:

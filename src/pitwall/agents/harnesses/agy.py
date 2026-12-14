@@ -17,6 +17,7 @@ from .base import (
     encode_answer_parts,
     parse_duration_seconds,
     parse_json_document_with_spans,
+    resolve_json_object,
     resolve_json_value,
 )
 
@@ -62,7 +63,8 @@ class AgyAdapter(HarnessAdapter):
         diagnostic = None
         if document.get("status") == "ERROR":
             answer = b""
-            diagnostic = f"agy reported ERROR: {document.get('error')}"
+            error_detail = resolve_json_object(document.get("error"), spans)
+            diagnostic = f"agy reported ERROR: {error_detail}"
         else:
             resolved = resolve_json_value(document.get("response"), spans)
             answer = encode_answer_parts([resolved]) if resolved is not None else b""
