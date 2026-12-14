@@ -16,7 +16,7 @@ This is the only live status for Release 2. Release 1 rows and closure boxes in 
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate U4 and U2; then start R17-A and R16-U3. |
+| Next action | Integrate R17-B and R18-B1; then R18-B2 and R19-A, R19-B; then the controlled benchmark on the final candidate. |
 
 ## Packages
 
@@ -83,11 +83,15 @@ Durations inside one process use `time.monotonic_ns()`. A phase not measured is 
 |---|---|---|---|---|---|---|---|
 | R16-U1 timing record | GLM-5.4 via OpenCode | 036c920d | report + diff | none before; fake-clock phases, null not zero, interval union | 24 unit tests, import weight | dispatch wiring | Integrated 00198637. Integrator verified 24 passed, mypy clean, no suppressions. |
 | R16-U4 paired benchmark | Gemini via Antigravity | 036c920d | report + diff | alternating pairs, timeouts kept, gate verdict | stats unit tests + 2-pair smoke | src/ | Integrated. 16 tests; direct, group and workflow paths ran offline. |
-| R16-U2 dispatch wiring | GLM-5.4 via OpenCode, continued on Grok 4.7 | 66384e56 | report + diff | every terminal path writes a record; timing failure changes nothing | dispatch timing tests, agents suite | scheduler, queue | First attempt timed out (exit 124) at 38/40 focused tests with an oversized dispatch.py diff; continuation running |
+| R16-U2 dispatch wiring | GLM-5.4 via OpenCode, continued on Grok 4.7 | 66384e56 | report + diff | every terminal path writes a record; timing failure changes nothing | dispatch timing tests, agents suite | scheduler, queue | Integrated. GLM timed out (exit 124) with an oversized diff; Grok cut it to +308/−16 and fixed two wrong tests, then was stopped by host memory pressure and later timed out; integrator ran validation (74 focused tests, ruff, mypy) and merged. |
 | R17-A streaming ledger | Gemini via Antigravity | 66384e56 | report + diff | audit baseline 1.19 MB → 30.02 MB peak; equivalence with old algorithm | memory bound and equivalence tests | dispatch, retention | Integrated. Integrator rerun: incremental peak 1,188,594 / 30,015,508 / 300,909,058 B before and 136,768 / 136,786 / 136,796 B after at 1k / 25k / 250k rows; ratio 1.0001; identical totals hash. 463 related tests passed. |
 | R16-U5 queue and managed paths | Gemini via Antigravity | 8cc07a55 | report + diff | both builds offline or explicit not-applicable | 26 bench tests + smoke | src/ | Integrated. All five paths run offline. |
 | R18-A policy library | Gemini via Antigravity | d2b9635e | report + diff | 8-process race on the last allowance; unknown cost never zero | 51 tests | wiring | Integrated after integrator review of reserve/settle/locality. |
-| R16-U3 correlation and CLI | GLM-5.4 via OpenCode | 9706639b | report + diff | acceptance time across failed and retried attempts | correlation and CLI tests, release acceptance | dispatch | Running |
+| R16-U3 correlation and CLI | GLM-5.4 via OpenCode | 9706639b | report + diff | acceptance time across failed and retried attempts | correlation and CLI tests, release acceptance | dispatch | Integrated after one memory-pressure restart. 46 focused tests; 803 related agents tests. |
+| R2-RA benchmark surface binding | Gemini via Antigravity | b2152f7f | report + diff | release_acceptance green | release_acceptance suite | src/ | Integrated. Fixed the unbound `bench_routing_latency.py` surface left by R16-U4; 531 passed. |
+| R17-C retention classes | Gemini via Antigravity | f1633ac1 | report + diff | dry run mutates nothing; recovery runs untouched; retention.json before deletion | 7 retention tests, cleanup suites | dispatch | Integrated. 538 release-acceptance and retention tests passed after merge. |
+| R17-B bounded output reads | GLM-5.4 via OpenCode | 17f4799a | report + diff | 128 B / 8 MiB / 64 MiB bounded; Unicode; ENOSPC | output tests | retention | Running |
+| R18-B1 policy dispatch gate | Gemini via Antigravity | 17f4799a | report + diff | refusal before launch; one launch under simultaneous claims; resume never resets | policy dispatch tests | groups, self-heal | Running. R18-B was split into B1 (dispatch) and B2 (groups, self-heal) after two lane timeouts. |
 
 ## Release 2 closure
 
