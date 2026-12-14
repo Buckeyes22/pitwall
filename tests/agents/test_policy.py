@@ -1039,3 +1039,79 @@ def test_check_and_resume_reconcile_dead_sibling_to_uncertain(tmp_path: Path) ->
     by_id = {entry["id"]: entry for entry in snap["reservations"]}
     assert by_id[r_b.id]["state"] == "uncertain"
     assert by_id[r_a.id]["state"] == "reserved"
+
+
+def test_crashed_resumed_attempt_becomes_unknown_while_cleanly_paused_stays_known(
+    tmp_path: Path,
+) -> None:
+    env = {"PITWALL_AGENTS_STATE_HOME": str(tmp_path)}
+    t0 = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    facts = RouteFacts(harness="qwen", route="r1", model="m1", local=True)
+    pol = parse_policy(
+        {
+            "schemaVersion": 1,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        }
+    )
+    scope = PolicyScope(env, scope_key(dispatch_id="crashed-resume")).open(pol)
+
+    dead_a = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead_a_pid = dead_a.pid
+    dead_a.wait(timeout=10)
+
+    r1 = scope.reserve(
+        facts, dispatch_id="d1", attempt=1, pid=dead_a_pid, now=t0, alive=lambda _pid: True
+    )
+    assert isinstance(r1, Reservation)
+    scope.pause(
+        r1.id,
+        usage=TokenUsage(input_tokens=200, output_tokens=200, total_tokens=400, cost_usd=0.40),
+        now=t0 + timedelta(seconds=1),
+    )
+
+    # Cleanly paused entry (not resumed) stays known and counted even if its pid is dead.
+    assert scope.reconcile(now=t0 + timedelta(seconds=2)) == [r1.id]
+    snap_paused = scope.snapshot()
+    assert snap_paused["totals"]["tokens"] == 400
+    assert snap_paused["totals"]["spendUsd"] == 0.4
+    assert snap_paused["totals"]["tokensUnknown"] is False
+    assert snap_paused["totals"]["spendUnknown"] is False
+    d_check_paused = scope.check(facts, now=t0 + timedelta(seconds=3))
+    assert d_check_paused.allowed is True
+    assert d_check_paused.remaining["tokens"] == 600
+    assert d_check_paused.remaining["spendUsd"] == 0.6
+
+    # Resume with process B, then B dies without calling pause() or settle().
+    proc_b = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        resumed = scope.resume(r1.id, facts=facts, pid=proc_b.pid, now=t0 + timedelta(seconds=4))
+        assert isinstance(resumed, Reservation)
+    finally:
+        proc_b.kill()
+        proc_b.wait(timeout=10)
+
+    d_check = scope.check(facts, now=t0 + timedelta(seconds=5))
+    assert d_check.allowed is False
+    assert d_check.code == "policy.consumption_unknown"
+
+    d_resume = scope.resume(r1.id, facts=facts, pid=os.getpid(), now=t0 + timedelta(seconds=6))
+    assert isinstance(d_resume, Decision)
+    assert d_resume.allowed is False
+    assert d_resume.code == "policy.consumption_unknown"
+
+    d_reserve = scope.reserve(
+        facts, dispatch_id="d2", attempt=2, pid=os.getpid(), now=t0 + timedelta(seconds=7)
+    )
+    assert isinstance(d_reserve, Decision)
+    assert d_reserve.allowed is False
+    assert d_reserve.code == "policy.consumption_unknown"
+
+    snap_crashed = scope.snapshot()
+    assert snap_crashed["reservations"][0]["state"] == "uncertain"
+    assert snap_crashed["reservations"][0]["tokens"] is None
+    assert snap_crashed["reservations"][0]["spendUsd"] is None
+    assert snap_crashed["reservations"][0]["usageKnown"] is False
+    assert snap_crashed["totals"]["uncertain"] == 1
+    assert snap_crashed["totals"]["tokensUnknown"] is True
+    assert snap_crashed["totals"]["spendUnknown"] is True

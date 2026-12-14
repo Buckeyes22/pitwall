@@ -1732,14 +1732,7 @@ class _LegacyDispatch:
                     )
                 self._policy_paused_prior = rec.get("pausedAt") is not None
                 self._decision_scope_state = self._redact_scope_state(
-                    {
-                        "createdAt": snapshot.get("createdAt"),
-                        "reservations": [
-                            entry
-                            for entry in snapshot["reservations"]
-                            if entry.get("id") != rec.get("id")
-                        ],
-                    }
+                    self._resume_decision_scope_state(snapshot, str(rec["id"]))
                 )
                 res_harness = str(rec.get("harness") or self.harness_id)
                 res_route = rec.get("route")
@@ -1752,6 +1745,12 @@ class _LegacyDispatch:
                 self.policy_facts = facts
                 outcome = scope.resume(str(rec["id"]), facts=facts, pid=os.getpid())
                 if isinstance(outcome, policy.Decision):
+                    with contextlib.suppress(OSError, policy.PolicyError):
+                        post_snapshot = scope.snapshot()
+                        self._decision_scope_state = self._redact_scope_state(
+                            self._resume_decision_scope_state(post_snapshot, str(rec["id"]))
+                        )
+                    self._settle_refused_resume(scope, str(rec["id"]))
                     return self._refuse_policy(outcome.code or "policy.refused", outcome.reason)
                 remaining = self._remaining_timeout_from_outcome(outcome)
                 if remaining <= 0.0:
@@ -1935,6 +1934,18 @@ class _LegacyDispatch:
             cost_usd=0.0,
             complete=True,
         )
+
+    @staticmethod
+    def _resume_decision_scope_state(
+        snapshot: Mapping[str, Any], reservation_id: str
+    ) -> dict[str, Any]:
+        return {
+            "createdAt": snapshot.get("createdAt"),
+            "reservations": [
+                {**entry, "resuming": True} if entry.get("id") == reservation_id else entry
+                for entry in snapshot.get("reservations", [])
+            ],
+        }
 
     def _settle_refused_resume(self, scope: policy.PolicyScope, reservation_id: str) -> None:
         from . import policy
