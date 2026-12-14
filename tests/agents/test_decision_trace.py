@@ -7,6 +7,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -776,3 +777,104 @@ def test_redaction_of_account_named_routes_in_decision_candidates_scope_state_an
     ):
         for forbidden in (account_route, secret_email, SECRET_URL, SECRET_KEY):
             assert forbidden not in blob, f"{forbidden!r} leaked into {surface_name}"
+
+
+def test_resumed_refusal_decision_record_includes_prior_consumption_without_double_counting(
+    sandbox: ShimSandbox,
+) -> None:
+    target = sandbox.bin / "qwen"
+    target.write_text(
+        (
+            "#!{py}\n"
+            "import json, os, sys\n"
+            "sys.path.insert(0, {runtime!r})\n"
+            "if os.environ.get('FAKE_RESUME_MODE', 'ask') == 'ask':\n"
+            "    from pitwall.agents.mailbox import Mailbox\n"
+            "    from pitwall.agents.run_store import state_root\n"
+            "    env = dict(os.environ)\n"
+            "    did = env.get('PITWALL_AGENTS_CHANNEL_DISPATCH_ID') or env['PITWALL_AGENTS_DISPATCH_ID']\n"
+            "    Mailbox(state_root(env) / 'runs' / did, did).write_ask(\n"
+            "        blocked_on='choice',\n"
+            "        question='Continue?',\n"
+            "        options=[{{'id': 'a', 'text': 'Yes'}}, {{'id': 'b', 'text': 'No'}}],\n"
+            "        default='a',\n"
+            "        deadline_s=600,\n"
+            "    )\n"
+            "    sys.stdout.write(os.environ.get('FAKE_PAUSE_STDOUT', ''))\n"
+            "    sys.exit(75)\n"
+            "sys.exit(0)\n"
+        ).format(py=sys.executable, runtime=str(Path(__file__).resolve().parents[2] / "src")),
+        encoding="utf-8",
+    )
+    target.chmod(0o755)
+    prompt = sandbox.prompt("resume decision budget exhaustion\n")
+    policy_path = sandbox.root / "budget-resume-decision.json"
+    policy_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "maxAttempts": 1,
+                "maxConcurrency": 1,
+                "tokens": {"limit": 1000, "mode": "advisory"},
+                "spendUsd": {"limit": 1.0, "mode": "advisory"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    did = str(uuid.uuid4())
+    env = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        FAKE_RESUME_MODE="ask",
+        FAKE_PAUSE_STDOUT=json.dumps(
+            [
+                {
+                    "type": "result",
+                    "result": "asking",
+                    "usage": {"input_tokens": 1200, "output_tokens": 800},
+                    "total_cost_usd": 2.50,
+                }
+            ]
+        ),
+    )
+    paused = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "qwen",
+            str(prompt),
+            "--routing-policy",
+            str(policy_path),
+        ],
+        capture_output=True,
+        env=env,
+        check=False,
+    )
+    assert paused.returncode == 75, paused.stderr.decode(errors="replace")
+    run_dir = sandbox.state / "pitwall" / "agents" / "runs" / did
+    Mailbox(run_dir, did).write_answer("0001", choice="a", answered_by="operator")
+
+    refused = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did],
+        capture_output=True,
+        env={**env, "FAKE_RESUME_MODE": "done"},
+        check=False,
+    )
+    assert refused.returncode == 78, refused.stderr.decode(errors="replace")
+
+    decision_doc = _decision_or_fail(run_dir)
+    trace = decision_doc["trace"]
+    assert trace["policy"]["remaining"]["tokens"] == 0
+    assert trace["policy"]["remaining"]["spendUsd"] == 0.0
+    # Attempt 1 is the attempt being resumed, so maxAttempts=1 is not double-counted.
+    assert trace["policy"]["remaining"]["attempts"] == 1
+    assert len(trace["candidates"]) == 1
+    assert trace["candidates"][0]["eligible"] is False
+    assert trace["candidates"][0]["skipReasons"] == ["policy.tokens_exhausted"]
+    assert trace["chosen"] is None
+    assert trace["abstained"]["code"] == "policy.tokens_exhausted"
+
+    reg = load_registry()
+    cfg = profiles.load_profiles(env, registry=reg)
+    verify_decision_parity(decision_doc, env=env, config=cfg, home=sandbox.home)

@@ -1391,25 +1391,21 @@ def test_resume_elapsed_exhausted_does_not_leave_reservation_reserved(
         "0001", choice="a", answered_by="operator"
     )
 
-    # Simulate the clock expiring right after scope.resume() enters its lock (TOCTOU window).
+    # Deterministic clock past maxElapsedMs so scope.resume() refuses with exit 78.
     created_at = datetime.fromisoformat(
         PolicyScope(env_base, scope_key(workflow_id="wf-resume-elapsed", task_id="t-elapsed"))
         .open(load_policy(policy_path))
         .snapshot()["createdAt"]
         .replace("Z", "+00:00")
     )
-    calls = 0
 
-    def _ticking_now(now: Any = None) -> datetime:
-        nonlocal calls
+    def _expired_now(now: Any = None) -> datetime:
         if now is not None:
             return now if isinstance(now, datetime) else datetime.fromtimestamp(float(now), tz=UTC)
-        calls += 1
-        # Call 1 (inside scope.resume): 2000 ms left; subsequent calls: 0 ms left.
-        return created_at + timedelta(milliseconds=3000 if calls == 1 else 5000)
+        return created_at + timedelta(milliseconds=5000)
 
     with monkeypatch.context() as patch:
-        patch.setattr(policy, "_coerce_now", _ticking_now)
+        patch.setattr(policy, "_coerce_now", _expired_now)
         patch.setattr("sys.stdout", _CaptureStdout())
         with contextlib.redirect_stderr(io.StringIO()):
             code = dispatch.resume_legacy(
@@ -1419,9 +1415,85 @@ def test_resume_elapsed_exhausted_does_not_leave_reservation_reserved(
     key = scope_key(workflow_id="wf-resume-elapsed", task_id="t-elapsed")
     scope = PolicyScope(env_base, key).open(load_policy(policy_path))
     snap = scope.snapshot()
-    # Either refused without leaving it reserved, or completed using the single-lock budget.
-    if code == 78:
-        assert snap["reservations"][0]["state"] != "reserved"
-    else:
-        assert code == 0
-        assert snap["reservations"][0]["state"] == "settled"
+    assert code == 78
+    assert snap["reservations"][0]["state"] == "settled"
+
+
+def test_refused_resume_settles_reservation_and_clears_reserved_state(
+    sandbox: ShimSandbox,
+) -> None:
+    _install_qwen_pause_harness(sandbox)
+    prompt = sandbox.prompt("refused resume settles\n")
+    policy_path = _write_policy(
+        sandbox.root / "resume-refuse-settle.json",
+        {
+            "schemaVersion": 1,
+            "maxAttempts": 3,
+            "tokens": {"limit": 1000, "mode": "advisory"},
+            "spendUsd": {"limit": 1.0, "mode": "advisory"},
+        },
+    )
+    did = str(uuid.uuid4())
+    env_base = sandbox.environment(
+        PITWALL_AGENTS_DISPATCH_ID=did,
+        PITWALL_AGENTS_ASK_SUPPORT="1",
+        PITWALL_AGENTS_WORKFLOW_ID="wf-resume-settle",
+        PITWALL_AGENTS_TASK_ID="t-settle",
+        FAKE_RESUME_MODE="ask",
+        FAKE_PAUSE_STDOUT=json.dumps(
+            [
+                {
+                    "type": "result",
+                    "result": "asking",
+                    "usage": {"input_tokens": 1200, "output_tokens": 800},
+                    "total_cost_usd": 2.50,
+                }
+            ]
+        ),
+    )
+    paused = subprocess.run(
+        [
+            str(PITWALL),
+            "agents",
+            "dispatch",
+            "qwen",
+            str(prompt),
+            "--routing-policy",
+            str(policy_path),
+        ],
+        capture_output=True,
+        env=env_base,
+        check=False,
+    )
+    assert paused.returncode == 75, paused.stderr
+
+    run_dir = sandbox.state / "pitwall" / "agents" / "runs" / did
+    Mailbox(run_dir, did).write_answer("0001", choice="a", answered_by="operator")
+
+    refused = subprocess.run(
+        [str(PITWALL), "agents", "runs", "resume", did],
+        capture_output=True,
+        env={**env_base, "FAKE_RESUME_MODE": "done"},
+        check=False,
+    )
+    assert refused.returncode == 78, refused.stderr
+    run_doc = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run_doc["state"] == "preflight_failed"
+
+    key = scope_key(workflow_id="wf-resume-settle", task_id="t-settle")
+    scope = PolicyScope(env_base, key).open(load_policy(policy_path))
+    snap = scope.snapshot()
+    assert snap["totals"]["reserved"] == 0
+    assert snap["totals"]["settled"] == 1
+    assert snap["totals"]["uncertain"] == 0
+    assert snap["reservations"][0]["state"] == "settled"
+    assert snap["reservations"][0]["settledAt"] is not None
+    assert snap["reservations"][0]["tokens"] == 2000
+    assert snap["reservations"][0]["spendUsd"] == 2.5
+
+    # Subsequent check reports exhaustion, never uncertain/unknown from an un-settled reservation.
+    d_after = scope.check(
+        policy.RouteFacts(harness="qwen", route=None, model="qwen-default", local=None)
+    )
+    assert d_after.allowed is False
+    assert d_after.code == "policy.tokens_exhausted"

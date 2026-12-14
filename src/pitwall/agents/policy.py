@@ -532,7 +532,7 @@ def _default_pid_alive(pid: int) -> bool:
 def _entry_records_consumption(entry: Mapping[str, Any]) -> bool:
     state = entry["state"]
     return state in {"settled", "uncertain"} or (
-        state == "reserved" and entry.get("pausedAt") is not None
+        state == "reserved" and (entry.get("pausedAt") is not None or bool(entry.get("priorUsage")))
     )
 
 
@@ -597,29 +597,28 @@ def _evaluate_policy(
     exclude_id: str | None = None,
 ) -> Decision:
     reservations: list[dict[str, Any]] = state["reservations"]
-    eval_reservations = (
-        [entry for entry in reservations if entry.get("id") != exclude_id]
-        if exclude_id is not None
-        else reservations
-    )
+    eval_reservations = [
+        entry
+        for entry in reservations
+        if entry.get("id") != exclude_id and not entry.get("resuming")
+    ]
     attempt_totals = _compute_totals(eval_reservations)
-    consumption_totals = _compute_totals(reservations) if exclude_id is not None else attempt_totals
-    if exclude_id is not None:
-        excluded_entry = next(
-            (entry for entry in reservations if entry.get("id") == exclude_id),
-            None,
-        )
-        if (
-            excluded_entry is not None
-            and excluded_entry["state"] == "reserved"
-            and excluded_entry.get("pausedAt") is None
-            and not _is_holder_alive(excluded_entry, alive_fn)
-        ):
-            consumption_totals = {
-                **consumption_totals,
-                "tokensUnknown": True,
-                "spendUnknown": True,
-            }
+    consumption_totals = (
+        _compute_totals(reservations)
+        if exclude_id is not None or any(entry.get("resuming") for entry in reservations)
+        else attempt_totals
+    )
+    if any(
+        entry["state"] == "reserved"
+        and entry.get("pausedAt") is None
+        and not _is_holder_alive(entry, alive_fn)
+        for entry in reservations
+    ):
+        consumption_totals = {
+            **consumption_totals,
+            "tokensUnknown": True,
+            "spendUnknown": True,
+        }
 
     elapsed = _elapsed_ms(state, now_dt)
     attempts_used: int = attempt_totals["attempts"]
@@ -787,7 +786,7 @@ def _accumulate_usage(
 ) -> tuple[int | None, float | None, bool]:
     """Combine *usage* with any prior paused consumption on *target*; unknown stays None."""
     new_tokens, new_spend, new_known = _extract_usage_fields(usage)
-    if target.get("pausedAt") is None:
+    if target.get("pausedAt") is None and not target.get("priorUsage"):
         return new_tokens, new_spend, new_known
 
     prev_tokens = target.get("tokens")
@@ -945,6 +944,11 @@ class PolicyScope:
                 continue
             if not _is_holder_alive(entry, alive_fn):
                 entry["state"] = "uncertain"
+                if entry.get("pausedAt") is None:
+                    entry["tokens"] = None
+                    entry["spendUsd"] = None
+                    entry["usageKnown"] = False
+                    entry.pop("priorUsage", None)
                 transitioned.append(str(entry["id"]))
         return transitioned
 
@@ -1060,6 +1064,7 @@ class PolicyScope:
             target["spendUsd"] = spend_usd
             target["usageKnown"] = usage_known
             target["pausedAt"] = now_iso
+            target.pop("priorUsage", None)
             self._write_state_locked(state)
 
     def resume(
@@ -1104,8 +1109,20 @@ class PolicyScope:
                     self._write_state_locked(state)
                 return decision
 
+            if (
+                target["state"] == "reserved"
+                and target.get("pausedAt") is None
+                and not _is_holder_alive(target, alive_fn)
+            ):
+                target["tokens"] = None
+                target["spendUsd"] = None
+                target["usageKnown"] = False
+                target.pop("priorUsage", None)
             target["state"] = "reserved"
             target["pid"] = pid
+            if target.get("pausedAt") is not None:
+                target["pausedAt"] = None
+                target["priorUsage"] = True
             self._write_state_locked(state)
 
             return Reservation(
@@ -1150,6 +1167,7 @@ class PolicyScope:
             target["tokens"] = tokens
             target["spendUsd"] = spend_usd
             target["usageKnown"] = usage_known
+            target.pop("priorUsage", None)
             target["settledAt"] = now_iso
             self._write_state_locked(state)
 
