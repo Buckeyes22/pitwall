@@ -179,6 +179,7 @@ class SetupFlowTests(unittest.TestCase):
             ],
             env=self.env,
             stdin=subprocess.DEVNULL,
+            start_new_session=True,
             capture_output=True,
             text=True,
             check=False,

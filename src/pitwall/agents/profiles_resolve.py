@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from pitwall.providers.model_studio import catalog as model_studio
 
-from . import endpoints, replay, rests
+from . import endpoints, policy, replay, rests
 from .broker import (
     PITWALL_TOKEN_ENV,
     PitwallError,
@@ -32,6 +32,7 @@ from .broker import (
     wait_until_served,
 )
 from .dispatch import (  # shared sentinel writer; kept private to the package
+    POLICY_FILE_ENV_VAR,
     _emit_sentinel,
     dispatch_legacy,
 )
@@ -63,6 +64,8 @@ from .run_store import (
 )
 
 HARNESS_ID = re.compile(r"[a-z0-9-]+")
+POLICY_SELF_HEAL_SPEND = "policy.self_heal_spend"
+_SELF_HEAL_SPEND_REASON = "route self-heal spends per hour and cannot be bounded per task"
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,6 +407,122 @@ def _unavailable_message(name: str, entry: Mapping[str, Any], refusal: str | Non
     return message
 
 
+def _extract_policy_flag(caller_args: tuple[str, ...] | list[str]) -> str | None:
+    """Extract ``--routing-policy`` from caller arguments without mutating them."""
+    policy_file: str | None = None
+    index = 0
+    while index < len(caller_args):
+        argument = caller_args[index]
+        if argument == "--routing-policy":
+            if index + 1 >= len(caller_args):
+                raise UsageError("route-shim: --routing-policy requires a value")
+            value = caller_args[index + 1]
+            if not value:
+                raise UsageError("route-shim: --routing-policy expects FILE")
+            policy_file = value
+            index += 2
+            continue
+        if argument.startswith("--routing-policy="):
+            value = argument.split("=", 1)[1]
+            if not value:
+                raise UsageError("route-shim: --routing-policy expects FILE")
+            policy_file = value
+            index += 1
+            continue
+        index += 1
+    return policy_file
+
+
+def _load_policy_from_scope(env: Mapping[str, str], key: str) -> tuple[policy.Policy, str | None]:
+    """Load the normalized policy document stored for an inherited policy scope."""
+    probe = policy.PolicyScope(env, key)
+    copy_path = probe.directory / f"{probe.key_hash}.policy.json"
+    if copy_path.is_file():
+        return policy.load_policy(copy_path), str(copy_path)
+    if probe.path.is_file():
+        try:
+            raw_state = json.loads(probe.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise policy.PolicyError(f"cannot read policy scope state for {key!r}: {exc}") from exc
+        if not isinstance(raw_state, Mapping) or "policy" not in raw_state:
+            raise policy.PolicyError(f"inherited policy scope {key!r} has no policy")
+        return policy.parse_policy(raw_state["policy"]), None
+    raise policy.PolicyError(f"inherited policy scope {key!r} has no policy file")
+
+
+def _resolve_policy_context(
+    env: Mapping[str, str],
+    caller_args: tuple[str, ...] | list[str],
+    *,
+    group_id: str | None = None,
+    cli_policy_file: str | None = None,
+    cli_policy_doc: policy.Policy | None = None,
+) -> tuple[str | None, policy.Policy, str | None] | None:
+    """Resolve ``(scope_key, policy, policy_file_path)`` if any policy applies, else ``None``."""
+    if cli_policy_file is None and cli_policy_doc is None:
+        cli_policy_file = _extract_policy_flag(caller_args)
+    env_scope_key = env.get(policy.POLICY_ENV_VAR) or None
+    env_policy_file = env.get(POLICY_FILE_ENV_VAR) or None
+    if (
+        cli_policy_file is None
+        and cli_policy_doc is None
+        and env_scope_key is None
+        and env_policy_file is None
+    ):
+        return None
+
+    if cli_policy_doc is None and cli_policy_file is not None:
+        try:
+            cli_policy_doc = policy.load_policy(cli_policy_file)
+        except policy.PolicyError as exc:
+            raise UsageError(f"route-shim: {exc}") from exc
+
+    key: str | None = env_scope_key
+    if key is None and group_id is not None:
+        workflow_id = env.get("PITWALL_AGENTS_WORKFLOW_ID") or None
+        task_id = env.get("PITWALL_AGENTS_TASK_ID") or None
+        queue_id = env.get("PITWALL_AGENTS_QUEUE_ID") or None
+        queue_task_id = (
+            (env.get("PITWALL_AGENTS_QUEUE_TASK_ID") or None) if queue_id is not None else None
+        )
+        key = policy.scope_key(
+            workflow_id=workflow_id,
+            task_id=task_id,
+            queue_id=queue_id,
+            queue_task_id=queue_task_id,
+            group_id=group_id,
+        )
+
+    if cli_policy_doc is not None:
+        assert cli_policy_file is not None
+        return key, cli_policy_doc, str(Path(cli_policy_file).resolve())
+    if env_policy_file is not None:
+        return key, policy.load_policy(env_policy_file), env_policy_file
+    assert key is not None
+    loaded_policy, resolved_file = _load_policy_from_scope(env, key)
+    return key, loaded_policy, resolved_file
+
+
+def _evaluate_member_policy(
+    env: Mapping[str, str],
+    scope_key: str,
+    loaded_policy: policy.Policy,
+    resolved: ResolvedProfile,
+) -> policy.Decision:
+    """Evaluate a group member's route facts read-only against the task policy scope."""
+    facts = policy.route_facts(resolved, resolved.harness, resolved.model)
+    scope = policy.PolicyScope(env, scope_key)
+    if scope.path.exists():
+        return scope.open(loaded_policy).check(facts)
+    return policy._evaluate_policy(
+        loaded_policy,
+        {"createdAt": None, "reservations": []},
+        facts,
+        now_dt=datetime.now(UTC),
+        alive_fn=policy._default_pid_alive,
+    )
+
+
 def _self_heal(
     name: str,
     entry: Mapping[str, Any],
@@ -411,11 +530,25 @@ def _self_heal(
     registry: Mapping[str, Any],
     env: Mapping[str, str],
     home: Path,
+    *,
+    policy_doc: policy.Policy | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Refresh and, when explicitly enabled, revive one Pitwall route."""
     del home  # reserved for harness-specific self-heal materialization
     if not _needs_self_heal(entry):
         return config, False
+    active_policy = policy_doc
+    if active_policy is None:
+        try:
+            resolved_policy = _resolve_policy_context(env, ())
+        except policy.PolicyError as exc:
+            raise ProfileConfigError(f"policy refused (policy.scope_error): {exc}") from exc
+        if resolved_policy is not None:
+            active_policy = resolved_policy[1]
+    if active_policy is not None and active_policy.spend_usd is not None:
+        raise ProfileConfigError(
+            f"policy refused ({POLICY_SELF_HEAL_SPEND}): {_SELF_HEAL_SPEND_REASON}"
+        )
     with _profile_lock(name, env):
         current_config = load_profiles(env, registry=registry)
         current_entry = current_config.get("models", {}).get(name)
@@ -550,7 +683,19 @@ def dispatch_profile(argv: list[str], *, environ: Mapping[str, str] | None = Non
         entry = config["models"].get(name)
         revived = False
         if isinstance(entry, Mapping) and _needs_self_heal(entry):
-            config, revived = _self_heal(name, entry, config, registry, env, home)
+            try:
+                policy_ctx = _resolve_policy_context(env, caller)
+            except policy.PolicyError as exc:
+                raise ProfileConfigError(f"policy refused (policy.scope_error): {exc}") from exc
+            config, revived = _self_heal(
+                name,
+                entry,
+                config,
+                registry,
+                env,
+                home,
+                policy_doc=policy_ctx[1] if policy_ctx is not None else None,
+            )
         resolved = resolve_profile(
             spec,
             registry=registry,
@@ -668,6 +813,14 @@ def _dispatch_group(
     attempt hands over only when its failure is failoverSafe: a second model must
     not start from a half-edited worktree it did not write.
     """
+    cli_policy_file = _extract_policy_flag(caller_args)
+    cli_policy_doc: policy.Policy | None = None
+    if cli_policy_file is not None:
+        try:
+            cli_policy_doc = policy.load_policy(cli_policy_file)
+        except policy.PolicyError as exc:
+            raise UsageError(f"route-shim: {exc}") from exc
+
     try:
         path = group_path(env, env.get("PITWALL_AGENTS_DISPATCH_ID") or str(uuid.uuid4()))
         summary = GroupResult(path, name)
@@ -695,8 +848,30 @@ def _dispatch_group(
         )
         _emit_sentinel(64, leading_newline=False)
         return finish(64, "stdin-not-replayable")
+    policy_scope_key: str | None = None
+    loaded_policy: policy.Policy | None = None
+    policy_file_for_child: str | None = None
+    try:
+        resolved_policy = _resolve_policy_context(
+            env,
+            caller_args,
+            group_id=path.stem,
+            cli_policy_file=cli_policy_file,
+            cli_policy_doc=cli_policy_doc,
+        )
+        if resolved_policy is not None:
+            policy_scope_key, loaded_policy, policy_file_for_child = resolved_policy
+            if policy_scope_key is not None:
+                existing_scope = policy.PolicyScope(env, policy_scope_key)
+                if existing_scope.path.exists():
+                    existing_scope.open(loaded_policy)
+    except policy.PolicyError as exc:
+        print(f"route-shim: policy refused (policy.scope_error): {exc}", file=sys.stderr)
+        _emit_sentinel(EX_CONFIG, leading_newline=False)
+        return finish(EX_CONFIG, "policy-refused")
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
+    policy_refusals: list[tuple[str, str]] = []
     code = rests.REST_EXIT
     for position, member in enumerate(members, 1):
         try:
@@ -715,6 +890,31 @@ def _dispatch_group(
             summary.skipped.append({"position": position, **skipped[-1]})
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
             continue
+        if policy_scope_key is not None and loaded_policy is not None:
+            try:
+                decision = _evaluate_member_policy(env, policy_scope_key, loaded_policy, resolved)
+            except policy.PolicyError as exc:
+                print(f"route-shim: policy refused (policy.scope_error): {exc}", file=sys.stderr)
+                _emit_sentinel(EX_CONFIG, leading_newline=bool(attempts))
+                return finish(EX_CONFIG, "policy-refused")
+            if not decision.allowed:
+                refusal_code = decision.code or "policy.refused"
+                skipped.append(
+                    {
+                        "route": member,
+                        "reason": "unavailable",
+                        "kind": refusal_code,
+                        "until": None,
+                    }
+                )
+                summary.skipped.append({"position": position, **skipped[-1]})
+                policy_refusals.append((refusal_code, decision.reason))
+                print(
+                    f"route-shim: group {name}: skip {member} "
+                    f"(policy refused ({refusal_code}): {decision.reason})",
+                    file=sys.stderr,
+                )
+                continue
         child_env, subject = group_member_context(resolved, env, home)
         rest = rests.active_rest(child_env, subject, now=datetime.now(UTC))
         if rest is not None:
@@ -734,6 +934,10 @@ def _dispatch_group(
             continue
         dispatch_id = str(uuid.uuid4())
         child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
+        if policy_scope_key is not None:
+            child_env[policy.POLICY_ENV_VAR] = policy_scope_key
+            if policy_file_for_child is not None:
+                child_env[POLICY_FILE_ENV_VAR] = policy_file_for_child
         child_env["PITWALL_AGENTS_GROUP_CONTEXT"] = json.dumps(
             {
                 "name": name,
@@ -784,6 +988,15 @@ def _dispatch_group(
         return finish(code, reason)
     if attempts:
         return finish(code, "exhausted")
+    if policy_refusals:
+        refusal_code, refusal_reason = policy_refusals[-1]
+        print(
+            f"route-shim: policy refused ({refusal_code}): "
+            f"no allowed member in group {name!r} ({refusal_reason})",
+            file=sys.stderr,
+        )
+        _emit_sentinel(EX_CONFIG, leading_newline=False)
+        return finish(EX_CONFIG, "policy-refused")
     print(f"route-shim: group {name}: every member is resting or unavailable", file=sys.stderr)
     _emit_sentinel(rests.REST_EXIT, leading_newline=False)
     return finish(rests.REST_EXIT, "all-skipped")
