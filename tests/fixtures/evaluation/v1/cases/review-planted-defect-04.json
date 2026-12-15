@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-04",
+  "class": "review-planted-defect",
+  "difficulty": "low",
+  "prompt": "Review svc/paths.py. Two defects were planted with ids PD-13 and PD-14. Report each as `DEFECT: <id>` on its own line. Do not edit files. At most one finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/paths.py": "import os\n\n\ndef stem(path):\n    return os.path.basename(path).split(\".\")[0]\n\n\ndef extension(path):\n    return os.path.basename(path).split(\".\")[1]\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-13",
+      "PD-14"
+    ],
+    "maxFalse": 1
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-13\nA name without a dot raises IndexError instead of naming the empty extension.\nDEFECT: PD-14\nFor archive.tar.gz the extension is tar instead of gz.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/paths.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0062,
+      "elapsedMs": 13000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-14\nThe extension of a name with two dots is the first suffix, not the last.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/paths.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.072,
+      "elapsedMs": 28000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-13\nA name without a dot raises IndexError.\nDEFECT: PD-14\nThe extension of a double suffix is wrong.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/paths.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 58000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

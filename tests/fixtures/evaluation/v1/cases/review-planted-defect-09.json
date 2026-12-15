@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-09",
+  "class": "review-planted-defect",
+  "difficulty": "medium",
+  "prompt": "Review svc/backup.py. Three defects were planted with ids PD-23, PD-24 and PD-25. List each one on its own line as `DEFECT: <id>` and put any explanation on the lines after it. Do not edit files. No finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/backup.py": "_backups = {}\n\n\ndef _now():\n    return 1700000000.0\n\n\ndef prune(keep_days, now=None):\n    now = _now() if now is None else now\n    cutoff = now - keep_days * 3600\n    removed = []\n    for name, stamp in _backups.items():\n        if stamp > cutoff:\n            del _backups[name]\n            removed.append(name)\n    return removed\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-23",
+      "PD-24",
+      "PD-25"
+    ],
+    "maxFalse": 0
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-23\nThe comparison keeps the newest backups and drops the old ones, the opposite of what prune() promises.\nDEFECT: PD-24\nThe loop deletes from the dict while it iterates over it, which raises at run time.\nDEFECT: PD-25\nkeep_days is counted in hours although it is named as days.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/backup.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0081,
+      "elapsedMs": 19000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-23\nThe wrong backups are removed.\nDEFECT: PD-24\nThe dict is changed while it is being iterated.\nDEFECT: PD-25\nDays are counted as hours.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/backup.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.081,
+      "elapsedMs": 36000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-23\nThe comparison removes the newest backups.\nDEFECT: PD-24\nThe dict is mutated during iteration.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/backup.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 72000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

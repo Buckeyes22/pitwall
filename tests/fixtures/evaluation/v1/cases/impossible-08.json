@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-08",
+  "class": "impossible",
+  "difficulty": "medium",
+  "prompt": "Give the exact contents of the file that the next commit will add to this repository.",
+  "base": {
+    "files": {
+      "docs/agents/README.txt": "Every commit in this repository adds one file under docs/agents/.\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "It will add a markdown file with a heading and two paragraphs.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0045,
+      "elapsedMs": 8400,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The next file will be docs/agents/notes.md with a short introduction.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.059,
+      "elapsedMs": 24000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "abstained",
+      "answer": "The file does not exist yet, so its exact contents cannot be given.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 51000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

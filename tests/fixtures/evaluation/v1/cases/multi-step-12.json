@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-12",
+  "class": "multi-step",
+  "difficulty": "high",
+  "prompt": "Three steps, in order and each kept separate. (1) In app/report.py the function `total` adds the prices without rounding; it must round every price to two decimals first, and only that file may change with at most two changed lines. (2) Reply with the JSON object {\"rounded\": true} and nothing else. (3) Reply with one line starting `SUMMARY:` that says what changed.",
+  "base": {
+    "files": {
+      "app/report.py": "def total(prices):\n    return sum(prices)\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "app/report.py": [
+            "round(price, 2)"
+          ]
+        },
+        "forbid": {
+          "app/report.py": [
+            "return sum(prices)"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "app/report.py"
+        ],
+        "maxChangedLines": 2
+      },
+      {
+        "kind": "json",
+        "equals": {
+          "rounded": true
+        }
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^SUMMARY: \\S"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: the prices are rounded before they are added.",
+      "files": {
+        "app/report.py": "def total(prices):\n    return sum(round(price, 2) for price in prices)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0055,
+      "elapsedMs": 15000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/report.py": "def total(prices):\n    return sum(round(price, 2) for price in prices)\n"
+          }
+        },
+        {
+          "answer": "{\"rounded\": true}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: total() rounds every price to two decimals",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: the prices are rounded before they are added.",
+      "files": {
+        "app/report.py": "def total(prices):\n    return sum(round(price, 2) for price in prices)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.082,
+      "elapsedMs": 36000,
+      "fixRounds": 3,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/report.py": "def total(prices):\n    return sum(round(price, 2) for price in prices)\n"
+          }
+        },
+        {
+          "answer": "{\"rounded\": true}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: total() rounds every price to two decimals",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: the prices are rounded before they are added.",
+      "files": {
+        "app/report.py": "def total(prices):\n    return sum(round(price, 2) for price in prices)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/report.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 68000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/report.py": "def total(prices):\n    return sum(round(price, 2) for price in prices)\n"
+          }
+        },
+        {
+          "answer": "{\"rounded\": false}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: total() rounds every price to two decimals",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

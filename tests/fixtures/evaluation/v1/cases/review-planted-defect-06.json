@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-06",
+  "class": "review-planted-defect",
+  "difficulty": "low",
+  "prompt": "Review svc/csv.py. Two defects were planted with ids PD-16 and PD-17. Report each as `DEFECT: <id>` on its own line. Do not edit files. At most one finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/csv.py": "def to_rows(lines):\n    header = lines[0].split(\",\")\n    rows = []\n    for line in lines[1:]:\n        values = line.split(\",\")\n        rows.append(dict(zip(header, values)))\n    return rows\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "providers": [
+      "opencode",
+      "codex"
+    ]
+  },
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-16",
+      "PD-17"
+    ],
+    "maxFalse": 1
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-17\nA quoted value holding a comma is split on that comma.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/csv.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0055,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-16\nA row with fewer fields than the header loses the missing columns without a word.\nDEFECT: PD-17\nA quoted value with a comma inside it is split in the wrong place.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/csv.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.063,
+      "elapsedMs": 27000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-16\nA short row loses its missing columns silently.\nDEFECT: PD-17\nQuoted values with commas are split wrongly.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/csv.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 61000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

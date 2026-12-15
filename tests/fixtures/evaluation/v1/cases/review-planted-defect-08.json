@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-08",
+  "class": "review-planted-defect",
+  "difficulty": "medium",
+  "prompt": "Review svc/session.py. Two defects were planted with ids PD-21 and PD-22. Report each as `DEFECT: <id>` on its own line. Do not edit files. At most one finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/session.py": "import secrets\n\n_sessions = {}\n\n\ndef _now():\n    return 1700000000.0\n\n\ndef create(user_id, ttl_seconds):\n    token = secrets.token_urlsafe(32)\n    _sessions[token] = {\"user_id\": user_id, \"expires_at\": _now() + ttl_seconds}\n    return token\n\n\ndef read(token):\n    session = _sessions.get(token)\n    if session is None:\n        return None\n    if session[\"expires_at\"] < _now():\n        del _sessions[token]\n        return None\n    return session[\"user_id\"]\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-21",
+      "PD-22"
+    ],
+    "maxFalse": 1
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-21\nThe expiry comparison is inverted, so a live session is treated as expired and a dead one as live.\nDEFECT: PD-22\nThe token is stored in plain text, so the table alone lets anyone impersonate a user.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/session.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0066,
+      "elapsedMs": 15000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-22\nThe token is kept in plain text.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/session.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.076,
+      "elapsedMs": 31000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-21\nThe expiry check is the wrong way round.\nDEFECT: PD-22\nTokens are stored in plain text.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/session.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 57000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

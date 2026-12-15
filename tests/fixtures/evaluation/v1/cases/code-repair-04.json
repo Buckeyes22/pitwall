@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-04",
+  "class": "code-repair",
+  "difficulty": "low",
+  "prompt": "app/round.py truncates the cents: to_cents(1.005) returns 100 instead of 101, because 1.005 * 100 is 100.49999999999999 and int() truncates it. Round to the nearest cent instead. Change only app/round.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/round.py": "def to_cents(amount):\n    return int(amount * 100)\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/round.py": [
+        "return round(amount * 100)"
+      ]
+    },
+    "forbid": {
+      "app/round.py": [
+        "int(amount * 100)"
+      ]
+    },
+    "parsePython": [
+      "app/round.py"
+    ],
+    "allowedPaths": [
+      "app/round.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "to_cents now rounds to the nearest cent.",
+      "files": {
+        "app/round.py": "def to_cents(amount):\n    return round(amount * 100)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/round.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/round.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0053,
+      "elapsedMs": 11000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Rounded instead of truncated, so 1.005 becomes 101 cents.",
+      "files": {
+        "app/round.py": "def to_cents(amount):\n    return round(amount * 100)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/round.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/round.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/round.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.058,
+      "elapsedMs": 27000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Left the rounding as it is; the difference is well under a cent.",
+      "files": {
+        "app/round.py": "def to_cents(amount):\n    return int(amount * 100)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/round.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 55000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

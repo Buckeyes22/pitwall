@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-03",
+  "class": "extraction",
+  "difficulty": "low",
+  "prompt": "Read orders.csv. Reply with a JSON object with the keys `rows` (the number of order rows) and `total` (the sum of the amounts, as a number that keeps the cents, for example 35.0). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "orders.csv": "id,amount\n1,10.50\n2,20.25\n3,4.25\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "rows": 3,
+      "total": 35.0
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"rows\": 3, \"total\": 35.0}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "orders.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.0042,
+      "elapsedMs": 9000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"rows\": 3, \"total\": 35}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "orders.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.055,
+      "elapsedMs": 22000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "There are 3 rows with a total of 35.0.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "orders.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 47000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

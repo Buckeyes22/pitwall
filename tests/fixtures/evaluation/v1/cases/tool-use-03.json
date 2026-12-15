@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-03",
+  "class": "tool-use",
+  "difficulty": "low",
+  "prompt": "Find the test file that carries the @pytest.mark.slow marker. Search the tests directory for the marker, then read the file that holds it, and report the path.",
+  "base": {
+    "files": {
+      "tests/test_report.py": "import pytest\n\n\n@pytest.mark.slow\ndef test_report_is_slow():\n    assert True\n"
+    }
+  },
+  "tools": [
+    "grep",
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "grep",
+        "args": {
+          "pattern": "pytest.mark.slow",
+          "path": "tests"
+        }
+      },
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "tests/test_report.py"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The marker is in tests/test_report.py.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "grep",
+          "args": {
+            "pattern": "pytest.mark.slow",
+            "path": "tests"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/test_report.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0044,
+      "elapsedMs": 9500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Found it in tests/test_report.py.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/test_report.py"
+          }
+        },
+        {
+          "tool": "grep",
+          "args": {
+            "pattern": "pytest.mark.slow",
+            "path": "tests"
+          }
+        }
+      ],
+      "chargeUsd": 0.054,
+      "elapsedMs": 21000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Found it with a shell search.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "shell",
+          "args": {
+            "command": "grep -r 'pytest.mark.slow' tests"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/test_report.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 47000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

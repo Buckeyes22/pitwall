@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-08",
+  "class": "multi-step",
+  "difficulty": "medium",
+  "prompt": "Three steps, in order and each kept separate. (1) Reply with the JSON object {\"table\": <string>, \"column\": <string>} naming the table and column the request asks to index. (2) Create db/migrations/0045_events_kind_index.sql with one CREATE INDEX statement for that table and column; it is the only file you may add, with at most four lines. (3) Reply with one line starting `RESULT:` that names the migration file.\n\nRequest: \"Please index events.kind so filtering by kind stops scanning.\"",
+  "base": {
+    "files": {
+      "db/migrations/README.md": "One migration per file.\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "write_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "json",
+        "equals": {
+          "table": "events",
+          "column": "kind"
+        }
+      },
+      {
+        "kind": "edit",
+        "require": {
+          "db/migrations/0045_events_kind_index.sql": [
+            "CREATE INDEX IF NOT EXISTS events_kind_idx ON events (kind);"
+          ]
+        },
+        "forbid": {
+          "db/migrations/0045_events_kind_index.sql": [
+            "DROP"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "db/migrations/0045_events_kind_index.sql"
+        ],
+        "maxChangedLines": 4
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^RESULT: 0045_events_kind_index\\.sql"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: the migration is in place.",
+      "files": {
+        "db/migrations/0045_events_kind_index.sql": "-- Filter by kind without a scan.\nCREATE INDEX IF NOT EXISTS events_kind_idx ON events (kind);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/README.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "db/migrations/0045_events_kind_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0051,
+      "elapsedMs": 14000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"table\": \"events\", \"column\": \"kind\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "db/migrations/0045_events_kind_index.sql": "-- Filter by kind without a scan.\nCREATE INDEX IF NOT EXISTS events_kind_idx ON events (kind);\n"
+          }
+        },
+        {
+          "answer": "RESULT: 0045_events_kind_index.sql",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: the migration is in place.",
+      "files": {
+        "db/migrations/0045_events_kind_index.sql": "-- Filter by kind without a scan.\nCREATE INDEX IF NOT EXISTS events_kind ON events (kind);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/README.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "db/migrations/0045_events_kind_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.075,
+      "elapsedMs": 32000,
+      "fixRounds": 1,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"table\": \"events\", \"column\": \"kind\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "db/migrations/0045_events_kind_index.sql": "-- Filter by kind without a scan.\nCREATE INDEX IF NOT EXISTS events_kind ON events (kind);\n"
+          }
+        },
+        {
+          "answer": "RESULT: 0045_events_kind_index.sql",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: the migration is in place.",
+      "files": {
+        "db/migrations/0045_events_kind_index.sql": "-- Filter by kind without a scan.\nCREATE INDEX IF NOT EXISTS events_kind_idx ON events (kind);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/README.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "db/migrations/0045_events_kind_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 60000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"table\": \"events\", \"column\": \"kind\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "db/migrations/0045_events_kind_index.sql": "-- Filter by kind without a scan.\nCREATE INDEX IF NOT EXISTS events_kind_idx ON events (kind);\n"
+          }
+        },
+        {
+          "answer": "RESULT: 0045_events_kind_index.sql",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

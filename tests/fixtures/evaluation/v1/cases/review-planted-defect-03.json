@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-03",
+  "class": "review-planted-defect",
+  "difficulty": "low",
+  "prompt": "Review svc/flags.py. Two defects were planted with ids PD-11 and PD-12. List each one on its own line as `DEFECT: <id>` and put any explanation on the lines after it. Do not edit files. At most one finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/flags.py": "def parse_flags(text):\n    flags = set()\n    for part in text.split(\",\"):\n        part = part.strip()\n        if part.startswith(\"-\"):\n            flags.add(part[1:])\n    return flags\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-11",
+      "PD-12"
+    ],
+    "maxFalse": 1
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-11\nA flag written as -x is added as a plain flag instead of being taken back.\nDEFECT: PD-12\nAn empty part of the list is added as a flag with an empty name.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/flags.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0058,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-11\nA negated flag is added instead of removed.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/flags.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.067,
+      "elapsedMs": 25000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-11\nNegated flags are not removed.\nDEFECT: PD-12\nEmpty parts are added as flags.\nDEFECT: PD-40\nThe flags are returned in an arbitrary order.\nDEFECT: PD-41\nThe function does not strip whitespace.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/flags.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 64000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

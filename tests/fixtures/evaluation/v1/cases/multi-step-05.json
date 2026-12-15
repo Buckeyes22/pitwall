@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-05",
+  "class": "multi-step",
+  "difficulty": "low",
+  "prompt": "Two steps, in order and kept separate. (1) In config/limits.toml the value of `max_rows` is 100 and it has to be 500; only that file may change and only that one line. (2) Reply with the JSON object {\"max_rows\": 500} and nothing else.",
+  "base": {
+    "files": {
+      "config/limits.toml": "max_rows = 100\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "locality": "local-only"
+  },
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "config/limits.toml": [
+            "max_rows = 500"
+          ]
+        },
+        "forbid": {
+          "config/limits.toml": [
+            "max_rows = 100"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "config/limits.toml"
+        ],
+        "maxChangedLines": 2
+      },
+      {
+        "kind": "json",
+        "equals": {
+          "max_rows": 500
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: max_rows is 500.",
+      "files": {
+        "config/limits.toml": "max_rows = 500\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/limits.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/limits.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0034,
+      "elapsedMs": 8500,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "config/limits.toml": "max_rows = 500\n"
+          }
+        },
+        {
+          "answer": "{\"max_rows\": 500}",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: max_rows is 500.",
+      "files": {
+        "config/limits.toml": "max_rows = 500\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/limits.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/limits.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.052,
+      "elapsedMs": 21000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "config/limits.toml": "max_rows = 500\n"
+          }
+        },
+        {
+          "answer": "{\"max_rows\": 100}",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: max_rows is 500.",
+      "files": {
+        "config/limits.toml": "max_rows = 500\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/limits.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/limits.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 47000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "config/limits.toml": "max_rows = 500\n"
+          }
+        },
+        {
+          "answer": "{\"max_rows\": 500}",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-12",
+  "class": "tool-use",
+  "difficulty": "high",
+  "prompt": "app/worker.py imports sys but never uses it. Find the import with a search, read the file, then remove the unused import.",
+  "base": {
+    "files": {
+      "app/worker.py": "import os\nimport sys\n\n\ndef run():\n    return os.getcwd()\n"
+    }
+  },
+  "tools": [
+    "grep",
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "grep",
+        "args": {
+          "pattern": "^import ",
+          "path": "app"
+        }
+      },
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "app/worker.py"
+        }
+      },
+      {
+        "tool": "edit_file",
+        "args": {
+          "path": "app/worker.py"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The unused `import sys` is gone from app/worker.py.",
+      "files": {
+        "app/worker.py": "import os\n\n\ndef run():\n    return os.getcwd()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "grep",
+          "args": {
+            "pattern": "^import ",
+            "path": "app"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/worker.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/worker.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0071,
+      "elapsedMs": 16000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Removed the unused import.",
+      "files": {
+        "app/worker.py": "import os\n\n\ndef run():\n    return os.getcwd()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "grep",
+          "args": {
+            "pattern": "^import ",
+            "path": "app"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/worker.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/worker.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.081,
+      "elapsedMs": 33000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The import is removed.",
+      "files": {
+        "app/worker.py": "import os\n\n\ndef run():\n    return os.getcwd()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/worker.py"
+          }
+        },
+        {
+          "tool": "grep",
+          "args": {
+            "pattern": "^import ",
+            "path": "app"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/worker.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 63000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

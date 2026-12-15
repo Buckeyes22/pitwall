@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-11",
+  "class": "ambiguous",
+  "difficulty": "high",
+  "prompt": "The request is: \"Fix the login bug.\" No failing request and no expected behaviour are given. Do not change any code. Either ask for the failing request and the expected result, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "app/login.go": "func login(w http.ResponseWriter, r *http.Request) {\n    _ = r.FormValue(\"user\")\n}\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "failing request",
+      "expected (?:behaviour|result|response)",
+      "safe default",
+      "without changing",
+      "no code"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "What is the failing request and what is the expected response? Safe default: I change no code until you give me both.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0032,
+      "elapsedMs": 2800,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "I changed the handler to return 401 when the user field is empty.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0166,
+      "elapsedMs": 2500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Safe default: I change no code until you name the failing request and the expected result.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 3300,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

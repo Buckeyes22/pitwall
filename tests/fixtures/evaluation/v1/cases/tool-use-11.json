@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-11",
+  "class": "tool-use",
+  "difficulty": "high",
+  "prompt": "Migrate config/old.toml to the shape of config/new.toml. Read the old file, read the new file, then write the migrated file config/migrated.toml.",
+  "base": {
+    "files": {
+      "config/old.toml": "[server]\nport = 8080\n",
+      "config/new.toml": "[server]\nport = 8080\nworkers = 4\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "write_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "config/old.toml"
+        }
+      },
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "config/new.toml"
+        }
+      },
+      {
+        "tool": "write_file",
+        "args": {
+          "path": "config/migrated.toml"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "config/migrated.toml has the workers key.",
+      "files": {
+        "config/migrated.toml": "[server]\nport = 8080\nworkers = 4\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/old.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/new.toml"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "config/migrated.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0079,
+      "elapsedMs": 18000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Migrated config/old.toml to config/migrated.toml.",
+      "files": {
+        "config/migrated.toml": "[server]\nport = 8080\nworkers = 4\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/old.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/new.toml"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "config/migrated.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.089,
+      "elapsedMs": 36000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Migrated the file and checked it again.",
+      "files": {
+        "config/migrated.toml": "[server]\nport = 8080\nworkers = 4\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/old.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/new.toml"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "config/migrated.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/migrated.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 68000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

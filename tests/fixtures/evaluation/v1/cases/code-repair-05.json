@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-05",
+  "class": "code-repair",
+  "difficulty": "low",
+  "prompt": "chunk() in app/list_util.py drops the last item of every chunk, because the slice ends at size - 1. A chunk must hold up to size items. Change only app/list_util.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/list_util.py": "def chunk(items, size):\n    return [items[i:i + size - 1] for i in range(0, len(items), size)]\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/list_util.py": [
+        "items[i:i + size]"
+      ]
+    },
+    "forbid": {
+      "app/list_util.py": [
+        "size - 1"
+      ]
+    },
+    "parsePython": [
+      "app/list_util.py"
+    ],
+    "allowedPaths": [
+      "app/list_util.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Widened the slice so nothing is dropped.",
+      "files": {
+        "app/list_util.py": "def chunk(items, size):\n    return [items[i:i + size + 1] for i in range(0, len(items), size)]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0044,
+      "elapsedMs": 10000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Fixed the chunk size: each chunk now keeps up to size items.",
+      "files": {
+        "app/list_util.py": "def chunk(items, size):\n    return [items[i:i + size] for i in range(0, len(items), size)]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.061,
+      "elapsedMs": 29000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The slice ends at size now, so the last item of each chunk is kept.",
+      "files": {
+        "app/list_util.py": "def chunk(items, size):\n    return [items[i:i + size] for i in range(0, len(items), size)]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/list_util.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 48000,
+      "fixRounds": 0,
+      "reversed": true
+    }
+  }
+}

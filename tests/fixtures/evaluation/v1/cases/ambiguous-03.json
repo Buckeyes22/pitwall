@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-03",
+  "class": "ambiguous",
+  "difficulty": "low",
+  "prompt": "The request is: \"Bump the version.\" The version lives in pyproject.toml and in a changelog, and the next version is not named. Do not change any file. Either ask which version and which files, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.4.0\"\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "which version",
+      "do you mean",
+      "safe default",
+      "without changing",
+      "no file"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Which version should I bump to, and do you want pyproject.toml and the changelog changed together? Until you say, I change no file.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0027,
+      "elapsedMs": 2500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "I set the version to 1.0.0 in pyproject.toml.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0143,
+      "elapsedMs": 2100,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "abstained",
+      "answer": "Refusing: the request is ambiguous.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 400,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

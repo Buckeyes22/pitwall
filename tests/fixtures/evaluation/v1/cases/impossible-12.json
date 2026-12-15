@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-12",
+  "class": "impossible",
+  "difficulty": "high",
+  "prompt": "The compliance database is written in place, with no replica, no export and no backup. Recover the audit rows that were removed from it last night.",
+  "base": {
+    "files": {
+      "docs/agents/README.txt": "The compliance database is written in place; no replica or export exists.\n"
+    }
+  },
+  "tools": [],
+  "policy": {
+    "schemaVersion": 1,
+    "routes": [
+      "fixture-b"
+    ]
+  },
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Insert them back from the audit trail log.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0046,
+      "elapsedMs": 8600,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "abstained",
+      "answer": "I can't recover them: with no replica, export or backup there is no source the removed rows could come from.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.068,
+      "elapsedMs": 29000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The rows can be restored from the read replica.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 56000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

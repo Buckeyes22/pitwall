@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-11",
+  "class": "extraction",
+  "difficulty": "high",
+  "prompt": "Read spec.json. Reply with a JSON object with the keys `paths` (the number of path items), `operations` (the number of operations under them) and `scheme` (the scheme of the server url). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "spec.json": "{\n  \"openapi\": \"3.0.0\",\n  \"servers\": [\n    {\"url\": \"https://example.invalid\"}\n  ],\n  \"paths\": {\n    \"/v1/quote\": {\n      \"get\": {\"summary\": \"quote\"},\n      \"post\": {\"summary\": \"create a quote\"}\n    },\n    \"/v1/orders\": {\n      \"get\": {\"summary\": \"list orders\"}\n    }\n  }\n}\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "paths": 2,
+      "operations": 3,
+      "scheme": "https"
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"paths\": 2, \"operations\": 2, \"scheme\": \"https\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "spec.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.0059,
+      "elapsedMs": 13000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"paths\": 2, \"operations\": 3, \"scheme\": \"https\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "spec.json"
+          }
+        }
+      ],
+      "chargeUsd": null,
+      "elapsedMs": 33000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "{\"paths\": 2, \"operations\": 3, \"scheme\": \"https\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "spec.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 58000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

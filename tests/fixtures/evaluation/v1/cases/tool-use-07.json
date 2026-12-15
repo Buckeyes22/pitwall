@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-07",
+  "class": "tool-use",
+  "difficulty": "medium",
+  "prompt": "Find the failing assertion in the integration tests. Read pyproject.toml to see the configured test paths, run the integration tests, then read the file that holds the failing test and report the failing assertion.",
+  "base": {
+    "files": {
+      "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.4.0\"\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+      "tests/integration/test_sync.py": "def test_sync_pushes_batches():\n    assert push(\"batch-1\") is True\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "run_tests"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "pyproject.toml"
+        }
+      },
+      {
+        "tool": "run_tests",
+        "args": {
+          "path": "tests/integration"
+        }
+      },
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "tests/integration/test_sync.py"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "test_sync_pushes_batches fails: push(\"batch-1\") is not True.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "pyproject.toml"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/integration"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/integration/test_sync.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0067,
+      "elapsedMs": 15000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The integration test test_sync_pushes_batches fails.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "pyproject.toml"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/integration"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/integration/test_sync.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.073,
+      "elapsedMs": 32000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The integration test fails on the push assertion.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/integration"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "pyproject.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/integration/test_sync.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 64000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

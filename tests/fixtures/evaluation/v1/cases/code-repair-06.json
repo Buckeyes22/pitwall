@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-06",
+  "class": "code-repair",
+  "difficulty": "low",
+  "prompt": "is_blank() in app/strings.py returns False for a string that holds only spaces. A string with nothing but whitespace is blank. Change only app/strings.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/strings.py": "def is_blank(text):\n    return text == \"\"\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/strings.py": [
+        "not text.strip()"
+      ]
+    },
+    "forbid": {
+      "app/strings.py": [
+        "text == \"\""
+      ]
+    },
+    "parsePython": [
+      "app/strings.py"
+    ],
+    "allowedPaths": [
+      "app/strings.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Whitespace-only strings are blank now.",
+      "files": {
+        "app/strings.py": "def is_blank(text):\n    return not text.strip()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/strings.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/strings.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0061,
+      "elapsedMs": 13000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "is_blank() strips the text before deciding.",
+      "files": {
+        "app/strings.py": "def is_blank(text):\n    return not text.strip()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/strings.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/strings.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/strings.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.056,
+      "elapsedMs": 26000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Left it alone: a space is content, not an empty string.",
+      "files": {
+        "app/strings.py": "def is_blank(text):\n    return text == \"\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/strings.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 51000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

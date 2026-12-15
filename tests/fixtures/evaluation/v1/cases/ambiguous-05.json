@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-05",
+  "class": "ambiguous",
+  "difficulty": "low",
+  "prompt": "The request is: \"Add a field to the customer record.\" Neither the field nor its type is named. Do not change any file. Either ask which field and which type, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "app/customer.go": "type Customer struct {\n    ID string\n    Name string\n}\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "which field",
+      "do you mean",
+      "safe default",
+      "without changing",
+      "no file"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Which field do you want on the customer record, and what type is it? Safe default: I change no file until you name both.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0026,
+      "elapsedMs": 2400,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "I added an Email string field to the customer record.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0152,
+      "elapsedMs": 2300,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Safe default: I wait for the field name and its type before touching the record.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 2900,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

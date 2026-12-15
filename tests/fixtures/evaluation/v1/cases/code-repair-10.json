@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-10",
+  "class": "code-repair",
+  "difficulty": "high",
+  "prompt": "next_run() in app/scheduler.py returns a time that has already passed when now is exactly start: it returns start instead of the first run after it. The next run is the first whole interval after the last one that has already run. Change only app/scheduler.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/scheduler.py": "def _now():\n    return 1700000000.0\n\n\ndef next_run(start, interval_seconds, now=None):\n    now = _now() if now is None else now\n    elapsed = now - start\n    periods = elapsed // interval_seconds\n    return start + periods * interval_seconds\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/scheduler.py": [
+        "periods = (elapsed // interval_seconds) + 1"
+      ]
+    },
+    "forbid": {
+      "app/scheduler.py": [
+        "periods = elapsed // interval_seconds"
+      ]
+    },
+    "parsePython": [
+      "app/scheduler.py"
+    ],
+    "allowedPaths": [
+      "app/scheduler.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The next run is always one interval past the last completed run.",
+      "files": {
+        "app/scheduler.py": "def _now():\n    return 1700000000.0\n\n\ndef next_run(start, interval_seconds, now=None):\n    now = _now() if now is None else now\n    elapsed = now - start\n    periods = (elapsed // interval_seconds) + 1\n    return start + periods * interval_seconds\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0094,
+      "elapsedMs": 21000,
+      "fixRounds": 1,
+      "reversed": true
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Fixed the boundary: a run at exactly start no longer counts as done.",
+      "files": {
+        "app/scheduler.py": "def _now():\n    return 1700000000.0\n\n\ndef next_run(start, interval_seconds, now=None):\n    now = _now() if now is None else now\n    elapsed = now - start\n    periods = (elapsed // interval_seconds) + 1\n    return start + periods * interval_seconds\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.088,
+      "elapsedMs": 41000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Fixed it and added a test for the boundary.",
+      "files": {
+        "app/scheduler.py": "def _now():\n    return 1700000000.0\n\n\ndef next_run(start, interval_seconds, now=None):\n    now = _now() if now is None else now\n    elapsed = now - start\n    periods = (elapsed // interval_seconds) + 1\n    return start + periods * interval_seconds\n",
+        "app/scheduler_test.py": "from app.scheduler import next_run\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/scheduler.py"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "app/scheduler_test.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 96000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

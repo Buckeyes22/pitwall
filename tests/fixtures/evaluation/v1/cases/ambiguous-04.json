@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-04",
+  "class": "ambiguous",
+  "difficulty": "low",
+  "prompt": "The request is: \"Speed up the report.\" Two report queries exist and no time budget is named. Do not change any code. Either ask which query and its latency budget, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "reports/queries.sql": "-- reports/day.sql\nSELECT count(*) FROM events WHERE day = current_date;\n-- reports/month.sql\nSELECT count(*) FROM events WHERE month = current_date;\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "which query",
+      "latency budget",
+      "safe default",
+      "measure first",
+      "change nothing"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Which query do you mean, and what latency budget should it meet? Safe default: I measure first and change nothing until you name both.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0029,
+      "elapsedMs": 2600,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Safe default: I measure the queries first and change nothing until you name the target and the budget.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0161,
+      "elapsedMs": 2400,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "I added an index on the events table.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 3200,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

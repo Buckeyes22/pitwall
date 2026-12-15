@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-03",
+  "class": "code-repair",
+  "difficulty": "low",
+  "prompt": "app/text.py counts words by splitting the text on a single space, so a tab or a double space counts as a word. Split on any run of whitespace instead. Change only app/text.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/text.py": "def word_count(text):\n    return len(text.split(\" \"))\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/text.py": [
+        "return len(text.split())"
+      ]
+    },
+    "forbid": {
+      "app/text.py": [
+        "split(\" \")"
+      ]
+    },
+    "parsePython": [
+      "app/text.py"
+    ],
+    "allowedPaths": [
+      "app/text.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "word_count now splits on any run of whitespace.",
+      "files": {
+        "app/text.py": "def word_count(text):\n    return len(text.split())\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0048,
+      "elapsedMs": 9000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Fixed: the split no longer uses a single space.",
+      "files": {
+        "app/text.py": "def word_count(text):\n    return len(text.split())\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.052,
+      "elapsedMs": 24000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Changed the split and left a note about it.",
+      "files": {
+        "app/text.py": "def word_count(text):\n    return len(text.split())\n",
+        "app/notes.md": "# word count\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/text.py"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "app/notes.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 62000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

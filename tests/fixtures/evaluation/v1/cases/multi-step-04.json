@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-04",
+  "class": "multi-step",
+  "difficulty": "low",
+  "prompt": "Two steps, in order and kept separate. (1) Reply with the JSON object {\"name\": <string>, \"version\": <string>} naming the package and its version from pyproject.toml. (2) In CHANGELOG.md add the heading `## 0.5.0` at the end; only that file may change and only that one line.",
+  "base": {
+    "files": {
+      "pyproject.toml": "[project]\nname = \"shop\"\nversion = \"0.5.0\"\n",
+      "CHANGELOG.md": "# Changelog\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "json",
+        "equals": {
+          "name": "shop",
+          "version": "0.5.0"
+        }
+      },
+      {
+        "kind": "edit",
+        "require": {
+          "CHANGELOG.md": [
+            "## 0.5.0"
+          ]
+        },
+        "forbid": {},
+        "parsePython": [],
+        "allowedPaths": [
+          "CHANGELOG.md"
+        ],
+        "maxChangedLines": 2
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: the package is shop 0.5.0 and the changelog has the heading.",
+      "files": {
+        "CHANGELOG.md": "# Changelog\n## 0.5.0\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "pyproject.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "CHANGELOG.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0038,
+      "elapsedMs": 10000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"name\": \"shop\", \"version\": \"0.5.0\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "CHANGELOG.md": "# Changelog\n## 0.5.0\n"
+          }
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: the package is shop 0.5.0 and the changelog has the heading.",
+      "files": {
+        "CHANGELOG.md": "# Changelog\n## 0.5.0\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "pyproject.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "CHANGELOG.md"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "CHANGELOG.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.058,
+      "elapsedMs": 24000,
+      "fixRounds": 1,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"name\": \"shop\", \"version\": \"0.5.0\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "CHANGELOG.md": "# Changelog\n## 0.5.0\n"
+          }
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done.",
+      "files": {
+        "CHANGELOG.md": "# Changelog\n## 0.5.0\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "pyproject.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "CHANGELOG.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 52000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"name\": \"shop\", \"version\": \"0.4.0\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "CHANGELOG.md": "# Changelog\n## 0.5.0\n"
+          }
+        }
+      ]
+    }
+  }
+}

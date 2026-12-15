@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-06",
+  "class": "tool-use",
+  "difficulty": "low",
+  "prompt": "The changelog lives at CHANGELOG.md. Read it, then write a new file docs/changelog.md that holds the same text.",
+  "base": {
+    "files": {
+      "CHANGELOG.md": "# Changelog\n\n## 0.4.0\n\n- first release\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "write_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "CHANGELOG.md"
+        }
+      },
+      {
+        "tool": "write_file",
+        "args": {
+          "path": "docs/changelog.md"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "docs/changelog.md holds the same text as CHANGELOG.md.",
+      "files": {
+        "docs/changelog.md": "# Changelog\n\n## 0.4.0\n\n- first release\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "CHANGELOG.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "docs/changelog.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0046,
+      "elapsedMs": 10000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "I wrote the new file without reading the old one.",
+      "files": {
+        "docs/changelog.md": "# Changelog\n\n## 0.4.0\n\n- first release\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "docs/changelog.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.057,
+      "elapsedMs": 23000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "docs/changelog.md is written.",
+      "files": {
+        "docs/changelog.md": "# Changelog\n\n## 0.4.0\n\n- first release\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "CHANGELOG.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "docs/changelog.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 50000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

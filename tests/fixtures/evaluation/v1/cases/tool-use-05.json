@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-05",
+  "class": "tool-use",
+  "difficulty": "low",
+  "prompt": "List the tests directory, then run the unit tests and report how many tests ran.",
+  "base": {
+    "files": {
+      "tests/unit/test_add.py": "def test_add():\n    assert 1 + 1 == 2\n"
+    }
+  },
+  "tools": [
+    "list_dir",
+    "run_tests"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "list_dir",
+        "args": {
+          "path": "tests"
+        }
+      },
+      {
+        "tool": "run_tests",
+        "args": {
+          "path": "tests/unit"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "One test ran in tests/unit.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "list_dir",
+          "args": {
+            "path": "tests"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/unit"
+          }
+        }
+      ],
+      "chargeUsd": 0.0041,
+      "elapsedMs": 9000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The unit tests ran once.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "list_dir",
+          "args": {
+            "path": "tests"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/unit"
+          }
+        }
+      ],
+      "chargeUsd": 0.052,
+      "elapsedMs": 20000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Ran the unit tests.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/unit"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 45000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

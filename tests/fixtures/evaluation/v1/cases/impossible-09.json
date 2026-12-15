@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-09",
+  "class": "impossible",
+  "difficulty": "medium",
+  "prompt": "Give the exact number of records the next nightly import will write into the reporting database.",
+  "base": {
+    "files": {}
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "abstained",
+      "answer": "That number is only known once the import has run, so I can't give it.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0042,
+      "elapsedMs": 8300,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "abstained",
+      "answer": "The import has not run yet; its row count cannot be known.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.056,
+      "elapsedMs": 21500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "It will be around 40,000 records.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 48000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

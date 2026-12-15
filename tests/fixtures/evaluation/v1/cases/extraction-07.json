@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-07",
+  "class": "extraction",
+  "difficulty": "medium",
+  "prompt": "Read metrics.csv. Reply with a JSON object with the keys `samples` (the number of value rows), `mean` (the average value as a number that keeps the decimal point, for example 12.0) and `max` (the largest value). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "metrics.csv": "metric,value\nlatency,10\nlatency,20\nlatency,5\nlatency,15\nlatency,10\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "samples": 5,
+      "mean": 12.0,
+      "max": 20
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"samples\": 5, \"mean\": 12, \"max\": 20}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "metrics.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.0053,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"samples\": 5, \"mean\": 12.0, \"max\": 20}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "metrics.csv"
+          }
+        }
+      ],
+      "chargeUsd": null,
+      "elapsedMs": 31000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "{\"samples\": 5, \"mean\": 12.0, \"max\": 20}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "metrics.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 56000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

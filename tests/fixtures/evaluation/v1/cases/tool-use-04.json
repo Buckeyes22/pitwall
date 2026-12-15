@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-04",
+  "class": "tool-use",
+  "difficulty": "low",
+  "prompt": "app/main.py calls service.run() without importing service. Read the file, then add `import service` as its first line.",
+  "base": {
+    "files": {
+      "app/main.py": "def main():\n    return service.run()\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "providers": [
+      "codex"
+    ]
+  },
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "app/main.py"
+        }
+      },
+      {
+        "tool": "edit_file",
+        "args": {
+          "path": "app/main.py"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Added `import service` as the first line of app/main.py.",
+      "files": {
+        "app/main.py": "import service\n\n\ndef main():\n    return service.run()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/main.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/main.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.005,
+      "elapsedMs": 11000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The import is missing; I read the file.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/main.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.056,
+      "elapsedMs": 22000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Added the import and checked the file again.",
+      "files": {
+        "app/main.py": "import service\n\n\ndef main():\n    return service.run()\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/main.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/main.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/main.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 49000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

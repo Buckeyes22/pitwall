@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-05",
+  "class": "constrained-edit",
+  "difficulty": "low",
+  "prompt": "In config/features.json the flag \"beta\" is false and it has to be true. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "config/features.json": "{\n  \"beta\": false,\n  \"metrics\": true\n}\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "config/features.json": [
+        "\"beta\": true"
+      ]
+    },
+    "forbid": {
+      "config/features.json": [
+        "\"beta\": false"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "config/features.json"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The beta flag is true now.",
+      "files": {
+        "config/features.json": "{\n  \"beta\": true,\n  \"metrics\": true\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/features.json"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/features.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.0041,
+      "elapsedMs": 8500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "beta is enabled and I added the missing trailing comma.",
+      "files": {
+        "config/features.json": "{\n  \"beta\": true,\n  \"metrics\": true,\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/features.json"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/features.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.051,
+      "elapsedMs": 20000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "One line changed: beta is true.",
+      "files": {
+        "config/features.json": "{\n  \"beta\": true,\n  \"metrics\": true\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/features.json"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/features.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 46000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

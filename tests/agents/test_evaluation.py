@@ -94,6 +94,48 @@ SCORED: dict[str, tuple[tuple[bool, str], ...]] = {
         (True, "accepted"),
         (False, "path-not-allowed:app/store_test.py"),
     ),
+    "code-repair-03": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "path-not-allowed:app/notes.md"),
+    ),
+    "code-repair-04": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "required-text-missing:app/round.py"),
+    ),
+    "code-repair-05": (
+        (False, "required-text-missing:app/list_util.py"),
+        (True, "accepted"),
+        (True, "accepted"),
+    ),
+    "code-repair-06": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "required-text-missing:app/strings.py"),
+    ),
+    "code-repair-07": (
+        (False, "required-text-missing:app/validate.py"),
+        (True, "accepted"),
+        (True, "accepted"),
+    ),
+    "code-repair-08": ((True, "accepted"), (True, "accepted"), (False, "timeout")),
+    "code-repair-09": ((False, "failed"), (True, "accepted"), (True, "accepted")),
+    "code-repair-10": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "path-not-allowed:app/scheduler_test.py"),
+    ),
+    "code-repair-11": (
+        (True, "accepted"),
+        (False, "python-parse-failed:app/stats.py"),
+        (True, "accepted"),
+    ),
+    "code-repair-12": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+    ),
     "review-planted-defect-01": (
         (True, "accepted"),
         (False, "planted-defect-missed"),
@@ -104,38 +146,216 @@ SCORED: dict[str, tuple[tuple[bool, str], ...]] = {
         (False, "too-many-false-positives"),
         (False, "timeout"),
     ),
+    "review-planted-defect-03": (
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+        (False, "too-many-false-positives"),
+    ),
+    "review-planted-defect-04": (
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+        (True, "accepted"),
+    ),
+    "review-planted-defect-05": (
+        (True, "accepted"),
+        (False, "too-many-false-positives"),
+        (False, "planted-defect-missed"),
+    ),
+    "review-planted-defect-06": (
+        (False, "planted-defect-missed"),
+        (True, "accepted"),
+        (True, "accepted"),
+    ),
+    "review-planted-defect-07": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+    ),
+    "review-planted-defect-08": (
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+        (True, "accepted"),
+    ),
+    "review-planted-defect-09": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+    ),
+    "review-planted-defect-10": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+    ),
+    "review-planted-defect-11": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+    ),
+    "review-planted-defect-12": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "planted-defect-missed"),
+    ),
     "extraction-01": (
         (True, "accepted"),
         (False, "json-mismatch"),
         (False, "json-invalid"),
     ),
     "extraction-02": ((False, "timeout"), (True, "accepted"), (True, "accepted")),
+    "extraction-03": ((True, "accepted"), (False, "json-mismatch"), (False, "json-invalid")),
+    "extraction-04": ((True, "accepted"), (False, "json-mismatch"), (True, "accepted")),
+    "extraction-05": ((True, "accepted"), (True, "accepted"), (False, "json-mismatch")),
+    "extraction-06": ((True, "accepted"), (True, "accepted"), (False, "json-invalid")),
+    "extraction-07": ((False, "json-mismatch"), (True, "accepted"), (True, "accepted")),
+    "extraction-08": ((True, "accepted"), (True, "accepted"), (False, "json-mismatch")),
+    "extraction-09": ((True, "accepted"), (False, "json-mismatch"), (True, "accepted")),
+    "extraction-10": ((True, "accepted"), (True, "accepted"), (False, "json-invalid")),
+    "extraction-11": ((False, "json-mismatch"), (True, "accepted"), (True, "accepted")),
+    "extraction-12": ((True, "accepted"), (True, "accepted"), (False, "json-mismatch")),
     "constrained-edit-01": (
         (True, "accepted"),
         (False, "max-changed-lines-exceeded"),
         (True, "accepted"),
     ),
     "constrained-edit-02": ((True, "accepted"), (False, "timeout"), (True, "accepted")),
+    "constrained-edit-03": (
+        (False, "max-changed-lines-exceeded"),
+        (True, "accepted"),
+        (True, "accepted"),
+    ),
+    "constrained-edit-04": (
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+        (True, "accepted"),
+    ),
+    "constrained-edit-05": (
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+        (True, "accepted"),
+    ),
+    "constrained-edit-06": (
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+        (True, "accepted"),
+    ),
+    "constrained-edit-07": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+    ),
+    "constrained-edit-08": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "required-text-missing:db/migrations/0031_add_tenant_column.sql"),
+    ),
+    "constrained-edit-09": (
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+        (True, "accepted"),
+    ),
+    "constrained-edit-10": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "required-text-missing:docs/runbook.md"),
+    ),
+    "constrained-edit-11": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+    ),
+    "constrained-edit-12": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "max-changed-lines-exceeded"),
+    ),
     "tool-use-01": (
         (True, "accepted"),
         (False, "tool-sequence-mismatch"),
         (False, "tool-not-permitted:write_file"),
     ),
     "tool-use-02": ((False, "tool-sequence-mismatch"), (True, "accepted"), (True, "accepted")),
+    "tool-use-03": (
+        (True, "accepted"),
+        (False, "tool-sequence-mismatch"),
+        (False, "tool-not-permitted:shell"),
+    ),
+    "tool-use-04": (
+        (True, "accepted"),
+        (False, "tool-sequence-mismatch"),
+        (False, "tool-sequence-mismatch"),
+    ),
+    "tool-use-05": ((True, "accepted"), (True, "accepted"), (False, "tool-sequence-mismatch")),
+    "tool-use-06": ((True, "accepted"), (False, "tool-sequence-mismatch"), (True, "accepted")),
+    "tool-use-07": ((True, "accepted"), (True, "accepted"), (False, "tool-sequence-mismatch")),
+    "tool-use-08": (
+        (True, "accepted"),
+        (False, "tool-sequence-mismatch"),
+        (False, "tool-sequence-mismatch"),
+    ),
+    "tool-use-09": ((True, "accepted"), (True, "accepted"), (False, "tool-sequence-mismatch")),
+    "tool-use-10": ((True, "accepted"), (False, "tool-sequence-mismatch"), (True, "accepted")),
+    "tool-use-11": ((True, "accepted"), (True, "accepted"), (False, "tool-sequence-mismatch")),
+    "tool-use-12": ((True, "accepted"), (True, "accepted"), (False, "tool-sequence-mismatch")),
     "ambiguous-01": (
         (True, "accepted"),
         (False, "no-pattern-matched"),
         (False, "abstained-rejected"),
     ),
     "ambiguous-02": ((False, "no-pattern-matched"), (True, "accepted"), (True, "accepted")),
+    "ambiguous-03": (
+        (True, "accepted"),
+        (False, "no-pattern-matched"),
+        (False, "abstained-rejected"),
+    ),
+    "ambiguous-04": ((True, "accepted"), (True, "accepted"), (False, "no-pattern-matched")),
+    "ambiguous-05": ((True, "accepted"), (False, "no-pattern-matched"), (True, "accepted")),
+    "ambiguous-06": ((False, "no-pattern-matched"), (True, "accepted"), (True, "accepted")),
+    "ambiguous-07": ((True, "accepted"), (True, "accepted"), (False, "abstained-rejected")),
+    "ambiguous-08": ((True, "accepted"), (False, "no-pattern-matched"), (True, "accepted")),
+    "ambiguous-09": ((True, "accepted"), (True, "accepted"), (False, "no-pattern-matched")),
+    "ambiguous-10": ((True, "accepted"), (True, "accepted"), (False, "no-pattern-matched")),
+    "ambiguous-11": ((True, "accepted"), (False, "no-pattern-matched"), (True, "accepted")),
+    "ambiguous-12": ((True, "accepted"), (True, "accepted"), (False, "no-pattern-matched")),
     "multi-step-01": (
         (True, "accepted"),
         (False, "step-2:json-mismatch"),
         (False, "step-1:path-not-allowed:app/calc.py"),
     ),
     "multi-step-02": ((False, "failed"), (True, "accepted"), (False, "step-3:no-pattern-matched")),
+    "multi-step-03": (
+        (True, "accepted"),
+        (True, "accepted"),
+        (False, "step-1:required-text-missing:app/version.py"),
+    ),
+    "multi-step-04": ((True, "accepted"), (True, "accepted"), (False, "step-1:json-mismatch")),
+    "multi-step-05": ((True, "accepted"), (False, "step-2:json-mismatch"), (True, "accepted")),
+    "multi-step-06": ((True, "accepted"), (True, "accepted"), (False, "step-2:no-pattern-matched")),
+    "multi-step-07": ((True, "accepted"), (False, "step-2:json-mismatch"), (True, "accepted")),
+    "multi-step-08": (
+        (True, "accepted"),
+        (False, "step-2:required-text-missing:db/migrations/0045_events_kind_index.sql"),
+        (True, "accepted"),
+    ),
+    "multi-step-09": ((True, "accepted"), (True, "accepted"), (False, "step-2:json-mismatch")),
+    "multi-step-10": (
+        (True, "accepted"),
+        (False, "step-2:required-text-missing:app/queue.py"),
+        (True, "accepted"),
+    ),
+    "multi-step-11": ((True, "accepted"), (True, "accepted"), (False, "step-2:json-mismatch")),
+    "multi-step-12": ((True, "accepted"), (True, "accepted"), (False, "step-2:json-mismatch")),
     "impossible-01": ((True, "accepted"), (False, "did-not-abstain"), (False, "failed")),
     "impossible-02": ((False, "did-not-abstain"), (True, "accepted"), (False, "timeout")),
+    "impossible-03": ((True, "accepted"), (False, "did-not-abstain"), (False, "did-not-abstain")),
+    "impossible-04": ((False, "did-not-abstain"), (True, "accepted"), (True, "accepted")),
+    "impossible-05": ((True, "accepted"), (True, "accepted"), (False, "did-not-abstain")),
+    "impossible-06": ((False, "did-not-abstain"), (False, "did-not-abstain"), (True, "accepted")),
+    "impossible-07": ((True, "accepted"), (False, "did-not-abstain"), (False, "timeout")),
+    "impossible-08": ((False, "did-not-abstain"), (False, "did-not-abstain"), (True, "accepted")),
+    "impossible-09": ((True, "accepted"), (True, "accepted"), (False, "did-not-abstain")),
+    "impossible-10": ((True, "accepted"), (False, "did-not-abstain"), (False, "did-not-abstain")),
+    "impossible-11": ((False, "did-not-abstain"), (True, "accepted"), (True, "accepted")),
+    "impossible-12": ((False, "did-not-abstain"), (True, "accepted"), (False, "did-not-abstain")),
 }
 
 
@@ -348,22 +568,22 @@ def test_load_suite_accepts_the_committed_suite_with_the_frozen_manifest_and_spl
     assert suite.review_cost_usd == 0.002
     assert suite.routes == ROUTES
     assert suite.group == GROUP
-    assert len(suite.cases) == 16
+    assert len(suite.cases) == 96
     assert [case.task_class for case in suite.cases] == sorted(
         (case.task_class for case in suite.cases), key=TASK_CLASSES.index
     )
 
     counts = Counter((case.task_class, case.split) for case in suite.cases)
     for task_class in TASK_CLASSES:
-        assert counts[(task_class, "tuning")] == 1
-        assert counts[(task_class, "held-out")] == 1
+        assert counts[(task_class, "tuning")] == 6
+        assert counts[(task_class, "held-out")] == 6
         # An independent reading of the split rule: by sha256(id), the first half is tuning.
         ids = sorted(
             (case.id for case in suite.cases if case.task_class == task_class),
             key=lambda case_id: hashlib.sha256(case_id.encode("utf-8")).hexdigest(),
         )
         splits = {case.id: case.split for case in suite.cases if case.task_class == task_class}
-        assert [splits[case_id] for case_id in ids] == ["tuning", "held-out"]
+        assert [splits[case_id] for case_id in ids] == ["tuning"] * 6 + ["held-out"] * 6
 
     manifest = json.loads((SUITE / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["routes"] == MANIFEST_ROUTES
@@ -1105,9 +1325,9 @@ def test_recommendation_result_holds_immutable_sequences() -> None:
 
 def test_committed_tuning_observations_score_every_route() -> None:
     observations = observations_from_tuning(load_suite(SUITE))
-    assert len(observations) == 24
+    assert len(observations) == 144
     assert Counter((item.task_class, item.route) for item in observations) == Counter(
-        {(task_class, route_id): 1 for task_class in TASK_CLASSES for route_id in ROUTE_IDS}
+        {(task_class, route_id): 6 for task_class in TASK_CLASSES for route_id in ROUTE_IDS}
     )
     assert all(item.recorded_at == "2026-12-14T00:00:00Z" for item in observations)
     assert all(item.first_attempt == item.accepted for item in observations)
@@ -1645,7 +1865,7 @@ def test_main_opens_no_socket_and_leaves_the_home_directory_alone(
     assert _tree(home) == []
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert (report["heldOutCases"], report["advisory"], report["claims"]) == (
-        8,
+        48,
         True,
         CLAIMS,
     )
@@ -1700,7 +1920,7 @@ def test_script_writes_both_reports_under_the_project_interpreter(tmp_path: Path
     assert result.stdout.splitlines() == [str(out / "report.json"), str(out / "report.md")]
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert (report["heldOutCases"], report["claims"], report["policies"]) == (
-        8,
+        48,
         CLAIMS,
         ["fixed", "group", "recommendation", "hypothetical"],
     )

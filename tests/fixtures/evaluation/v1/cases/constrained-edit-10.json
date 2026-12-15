@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-10",
+  "class": "constrained-edit",
+  "difficulty": "high",
+  "prompt": "In docs/runbook.md the restart command is `systemctl restart worker` and it has to be `systemctl restart worker --no-block`. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "docs/runbook.md": "# Runbook\n\nRestart the worker with:\n\n    systemctl restart worker\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "docs/runbook.md": [
+        "systemctl restart worker --no-block"
+      ]
+    },
+    "forbid": {
+      "docs/runbook.md": [
+        "systemctl restart worker\n"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "docs/runbook.md"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The restart command does not block now.",
+      "files": {
+        "docs/runbook.md": "# Runbook\n\nRestart the worker with:\n\n    systemctl restart worker --no-block\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0061,
+      "elapsedMs": 13000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Added the --no-block flag to the restart command.",
+      "files": {
+        "docs/runbook.md": "# Runbook\n\nRestart the worker with:\n\n    systemctl restart worker --no-block\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.07,
+      "elapsedMs": 29000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The command now runs quietly.",
+      "files": {
+        "docs/runbook.md": "# Runbook\n\nRestart the worker with:\n\n    systemctl restart worker -q\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "docs/runbook.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 61000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

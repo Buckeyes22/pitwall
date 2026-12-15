@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-07",
+  "class": "review-planted-defect",
+  "difficulty": "medium",
+  "prompt": "Review svc/queue.py. Three defects were planted with ids PD-18, PD-19 and PD-20. List each one on its own line as `DEFECT: <id>` and put any explanation on the lines after it. Do not edit files. No finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n        self._closed = False\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        return self._items[0]\n\n    def close(self):\n        self._closed = True\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-18",
+      "PD-19",
+      "PD-20"
+    ],
+    "maxFalse": 0
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-18\npop() hands out the oldest item, while the queue is filled and read as a stack.\nDEFECT: PD-19\npeek() raises IndexError on an empty queue instead of returning None.\nDEFECT: PD-20\npush() adds to a queue that was already closed.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/queue.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0074,
+      "elapsedMs": 17000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-18\npop() returns the oldest item instead of the newest.\nDEFECT: PD-19\npeek() raises on an empty queue.\nDEFECT: PD-20\nA closed queue still accepts items.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/queue.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.074,
+      "elapsedMs": 33000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-18\nThe queue hands out the oldest item.\nDEFECT: PD-19\npeek() raises instead of returning None.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/queue.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 69000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

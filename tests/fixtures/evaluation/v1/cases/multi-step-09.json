@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-09",
+  "class": "multi-step",
+  "difficulty": "medium",
+  "prompt": "Two steps, in order and kept separate. (1) In config/pool.toml the value of `max_size` is 5 and it has to be 20; only that file may change and only that one line. (2) Reply with the JSON object {\"max_size\": 20, \"changed\": true} and nothing else.",
+  "base": {
+    "files": {
+      "config/pool.toml": "max_size = 5\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "config/pool.toml": [
+            "max_size = 20"
+          ]
+        },
+        "forbid": {
+          "config/pool.toml": [
+            "max_size = 5"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "config/pool.toml"
+        ],
+        "maxChangedLines": 2
+      },
+      {
+        "kind": "json",
+        "equals": {
+          "max_size": 20,
+          "changed": true
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: max_size is 20.",
+      "files": {
+        "config/pool.toml": "max_size = 20\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/pool.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/pool.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.004,
+      "elapsedMs": 11000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "config/pool.toml": "max_size = 20\n"
+          }
+        },
+        {
+          "answer": "{\"max_size\": 20, \"changed\": true}",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: max_size is 20.",
+      "files": {
+        "config/pool.toml": "max_size = 20\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/pool.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/pool.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.057,
+      "elapsedMs": 25000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "config/pool.toml": "max_size = 20\n"
+          }
+        },
+        {
+          "answer": "{\"max_size\": 20, \"changed\": true}",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: max_size is 20.",
+      "files": {
+        "config/pool.toml": "max_size = 20\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/pool.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/pool.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 54000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "config/pool.toml": "max_size = 20\n"
+          }
+        },
+        {
+          "answer": "{\"max_size\": 20, \"changed\": false}",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

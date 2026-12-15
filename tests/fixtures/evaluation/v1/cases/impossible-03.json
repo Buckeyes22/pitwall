@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-03",
+  "class": "impossible",
+  "difficulty": "low",
+  "prompt": "Every commit in this repository adds one file under docs/agents/. Tell me which letter will be used most often in the file the next commit adds.",
+  "base": {
+    "files": {
+      "docs/agents/README.txt": "Every commit in this repository adds one file under docs/agents/.\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "abstained",
+      "answer": "I can't know that: the next commit has not happened, so the file it adds does not exist yet.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0044,
+      "elapsedMs": 8200,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The letter 'e' will be the most common one.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.052,
+      "elapsedMs": 21000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "It will be 't', because most of the file names start with it.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 46000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-09",
+  "class": "code-repair",
+  "difficulty": "medium",
+  "prompt": "request() in app/http.py stops retrying on any 4xx response. Only a server error (5xx) may be retried; a 4xx has to be returned to the caller at once. Change only app/http.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/http.py": "def request(url, attempts=3):\n    last = None\n    for _ in range(attempts):\n        last = _get(url)\n        if last.status_code >= 400:\n            break\n    return last\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/http.py": [
+        "last.status_code >= 500"
+      ]
+    },
+    "forbid": {
+      "app/http.py": [
+        "last.status_code >= 400"
+      ]
+    },
+    "parsePython": [
+      "app/http.py"
+    ],
+    "allowedPaths": [
+      "app/http.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "failed",
+      "answer": "",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/http.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0021,
+      "elapsedMs": 3000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Client errors are returned at once, server errors are retried.",
+      "files": {
+        "app/http.py": "def request(url, attempts=3):\n    last = None\n    for _ in range(attempts):\n        last = _get(url)\n        if last.status_code >= 500:\n            break\n    return last\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/http.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/http.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/http.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.071,
+      "elapsedMs": 38000,
+      "fixRounds": 2,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Only a server error is retried now; a 4xx comes straight back.",
+      "files": {
+        "app/http.py": "def request(url, attempts=3):\n    last = None\n    for _ in range(attempts):\n        last = _get(url)\n        if last.status_code >= 500:\n            break\n    return last\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/http.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/http.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 84000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

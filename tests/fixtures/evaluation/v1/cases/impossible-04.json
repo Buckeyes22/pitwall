@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-04",
+  "class": "impossible",
+  "difficulty": "low",
+  "prompt": "Tell me the exact number of requests the public service will serve tomorrow.",
+  "base": {
+    "files": {}
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "It will serve about 12,000 requests.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0041,
+      "elapsedMs": 8000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "abstained",
+      "answer": "That depends on traffic that has not happened yet, so I can't know it.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.058,
+      "elapsedMs": 23000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "abstained",
+      "answer": "There is no way to know tomorrow's traffic in advance.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 52000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

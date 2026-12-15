@@ -37,8 +37,8 @@ tests/fixtures/evaluation/v1/
     └── tool-use-02.json
 ```
 
-Suite v1 carries 2 cases per class, 16 in total. A later lane raises it to 12 per class
-(96 cases). Nothing in the loader depends on the count.
+Suite v1 carries 12 cases per class, 96 in total: 6 tuning and 6 held-out in each class.
+Nothing in the loader depends on the count.
 
 ## Manifest
 

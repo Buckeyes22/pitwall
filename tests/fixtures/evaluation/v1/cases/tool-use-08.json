@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-08",
+  "class": "tool-use",
+  "difficulty": "medium",
+  "prompt": "Add a section about the configuration file to docs/guide.md. Read the guide and the style guide first, then edit the guide.",
+  "base": {
+    "files": {
+      "docs/guide.md": "# Guide\n\nRun the tool with the flag.\n",
+      "docs/style.md": "# Style\n\nEvery section starts with a sentence and ends with a period.\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "docs/guide.md"
+        }
+      },
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "docs/style.md"
+        }
+      },
+      {
+        "tool": "edit_file",
+        "args": {
+          "path": "docs/guide.md"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Added a configuration section in the house style.",
+      "files": {
+        "docs/guide.md": "# Guide\n\nRun the tool with the flag.\n\nThe configuration file is config/app.toml.\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/style.md"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0072,
+      "elapsedMs": 17000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The guide has a new configuration section.",
+      "files": {
+        "docs/guide.md": "# Guide\n\nRun the tool with the flag.\n\nThe configuration file is config/app.toml.\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/style.md"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.083,
+      "elapsedMs": 34000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Added the section and read the guide again.",
+      "files": {
+        "docs/guide.md": "# Guide\n\nRun the tool with the flag.\n\nThe configuration file is config/app.toml.\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/style.md"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "docs/guide.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 71000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

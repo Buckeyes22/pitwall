@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-07",
+  "class": "multi-step",
+  "difficulty": "medium",
+  "prompt": "Three steps, in order and each kept separate. (1) In app/limits.py the constant MAX_ITEMS is 10 and it has to be 25; only that file may change and only that one line. (2) Reply with the JSON object {\"max_items\": 25} and nothing else. (3) Reply with one line starting `SUMMARY:` that names the new limit.",
+  "base": {
+    "files": {
+      "app/limits.py": "MAX_ITEMS = 10\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "app/limits.py": [
+            "MAX_ITEMS = 25"
+          ]
+        },
+        "forbid": {
+          "app/limits.py": [
+            "MAX_ITEMS = 10"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "app/limits.py"
+        ],
+        "maxChangedLines": 2
+      },
+      {
+        "kind": "json",
+        "equals": {
+          "max_items": 25
+        }
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^SUMMARY: \\S"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: the limit is 25.",
+      "files": {
+        "app/limits.py": "MAX_ITEMS = 25\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/limits.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/limits.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0044,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/limits.py": "MAX_ITEMS = 25\n"
+          }
+        },
+        {
+          "answer": "{\"max_items\": 25}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: MAX_ITEMS is now 25",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: the limit is 25.",
+      "files": {
+        "app/limits.py": "MAX_ITEMS = 25\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/limits.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/limits.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.064,
+      "elapsedMs": 26000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/limits.py": "MAX_ITEMS = 25\n"
+          }
+        },
+        {
+          "answer": "{\"max_items\": 10}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: MAX_ITEMS is now 25",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: the limit is 25.",
+      "files": {
+        "app/limits.py": "MAX_ITEMS = 25\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/limits.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/limits.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 55000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/limits.py": "MAX_ITEMS = 25\n"
+          }
+        },
+        {
+          "answer": "{\"max_items\": 25}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: MAX_ITEMS is now 25",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

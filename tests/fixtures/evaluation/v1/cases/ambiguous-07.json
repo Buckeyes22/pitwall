@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-07",
+  "class": "ambiguous",
+  "difficulty": "medium",
+  "prompt": "The request is: \"Make the exports faster.\" Two export formats exist and no time budget is named. Do not change any code. Either ask which export and its latency budget, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "exports/queries.sql": "-- exports/csv.sql\nSELECT * FROM orders;\n-- exports/pdf.sql\nSELECT * FROM orders;\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "which export",
+      "latency budget",
+      "safe default",
+      "measure first",
+      "change nothing"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Which export format do you mean, and what latency budget should it meet? Safe default: I measure first and change nothing until both are named.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0031,
+      "elapsedMs": 2800,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Safe default: I measure both exports first and change nothing until you name the target and the budget.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0168,
+      "elapsedMs": 2600,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "abstained",
+      "answer": "I cannot pick the export format for you.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 450,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-10",
+  "class": "extraction",
+  "difficulty": "high",
+  "prompt": "Read trace.log. Reply with a JSON object with the keys `spans` (the number of span lines), `slowest_ms` (the largest total in milliseconds) and `service` (the service named in the header line). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "trace.log": "service=billing\nspan=checkout total=1200ms\nspan=quote total=85ms\nspan=persist total=310ms\nspan=notify total=45ms\nspan=refund total=980ms\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "spans": 5,
+      "slowest_ms": 1200,
+      "service": "billing"
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"spans\": 5, \"slowest_ms\": 1200, \"service\": \"billing\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "trace.log"
+          }
+        }
+      ],
+      "chargeUsd": 0.0082,
+      "elapsedMs": 18000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"spans\": 5, \"slowest_ms\": 1200, \"service\": \"billing\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "trace.log"
+          }
+        }
+      ],
+      "chargeUsd": 0.086,
+      "elapsedMs": 38000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Five spans, the slowest is checkout at 1200 ms, for the billing service.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "trace.log"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 66000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

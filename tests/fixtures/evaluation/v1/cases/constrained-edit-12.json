@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-12",
+  "class": "constrained-edit",
+  "difficulty": "high",
+  "prompt": "In schema.sql the audit_log.actor column is nullable and it has to be NOT NULL. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "schema.sql": "CREATE TABLE audit_log (\n    id bigserial primary key,\n    actor text\n);\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "schema.sql": [
+        "actor text NOT NULL"
+      ]
+    },
+    "forbid": {
+      "schema.sql": [
+        "actor text\n"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "schema.sql"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The actor column is NOT NULL now.",
+      "files": {
+        "schema.sql": "CREATE TABLE audit_log (\n    id bigserial primary key,\n    actor text NOT NULL\n);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "schema.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "schema.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0059,
+      "elapsedMs": 12500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "actor is NOT NULL now.",
+      "files": {
+        "schema.sql": "CREATE TABLE audit_log (\n    id bigserial primary key,\n    actor text NOT NULL\n);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "schema.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "schema.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.071,
+      "elapsedMs": 31000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Added the constraint and an index on the actor.",
+      "files": {
+        "schema.sql": "CREATE TABLE audit_log (\n    id bigserial primary key,\n    actor text NOT NULL,\n);\nCREATE INDEX audit_log_actor_idx ON audit_log (actor);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "schema.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "schema.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 64000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}
