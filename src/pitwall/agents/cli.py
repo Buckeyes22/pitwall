@@ -459,6 +459,71 @@ def _outcomes(args: argparse.Namespace) -> int:
     return 0
 
 
+# sysexits.h: an input file was missing, unreadable or malformed. The adaptive gate returns it for
+# a report or an audit document it cannot read; never EX_CONFIG, which names a route problem.
+_EX_DATAERR = 65
+
+
+def _adaptive(args: argparse.Namespace) -> int:
+    """Judge an evaluation report or read the decision store; adaptive_gate is imported here."""
+
+    from . import adaptive_gate
+    from .run_store import utc_now
+
+    if args.adaptive_command == "decisions":
+        try:
+            records = adaptive_gate.load_decisions(os.environ)
+        except adaptive_gate.AdaptiveStoreError as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        current = adaptive_gate.current_verdicts(os.environ, records)
+        if args.json_output:
+            print(
+                json.dumps(
+                    {
+                        "current": [decision.to_record() for decision in current.values()],
+                        "records": len(records),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            for decision in current.values():
+                print(adaptive_gate.format_decision(decision))
+            print(f"records={len(records)}")
+        return 0
+    try:
+        report, report_digest = adaptive_gate.read_document(args.report)
+        audit, audit_digest = (
+            (None, None) if args.audit is None else adaptive_gate.read_document(args.audit)
+        )
+        decisions = adaptive_gate.evaluate_report(
+            report,
+            audit,
+            report_digest=report_digest,
+            audit_digest=audit_digest,
+            now=utc_now(),
+        )
+    except adaptive_gate.AdaptiveStoreError as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return _EX_DATAERR
+    if args.json_output:
+        print(
+            json.dumps([decision.to_record() for decision in decisions], indent=2, sort_keys=True)
+        )
+    else:
+        for decision in decisions:
+            print(adaptive_gate.format_decision(decision))
+    if args.record:
+        try:
+            adaptive_gate.record_decisions(os.environ, decisions)
+        except (adaptive_gate.AdaptiveStoreError, OSError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
 def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     """Resolve an omitted id from the current checkout's ``pitwall-agents/`` branch.
 
@@ -3171,6 +3236,46 @@ def _add_outcome_commands(subparsers: Any) -> None:
     )
 
 
+def _add_adaptive_commands(subparsers: Any) -> None:
+    adaptive = subparsers.add_parser(
+        "adaptive",
+        help="Judge an evaluation report with the comparison and safety gate, and read the verdicts.",
+    )
+    adaptive_commands = adaptive.add_subparsers(dest="adaptive_command", required=True)
+    # R23-B adds `status`, `enable` and `disable` to this group, beside `gate` and `decisions`.
+    gate = adaptive_commands.add_parser(
+        "gate", help="Judge each held-out class of an evaluation report; write nothing by default."
+    )
+    gate.add_argument(
+        "--report",
+        type=Path,
+        required=True,
+        metavar="PATH",
+        help="The evaluation report (report.json, protocol v1).",
+    )
+    gate.add_argument(
+        "--audit",
+        type=Path,
+        metavar="PATH",
+        help="The audit document; without it every class is held as unaudited.",
+    )
+    gate.add_argument(
+        "--record", action="store_true", help="Append each decision to the decision store."
+    )
+    gate.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the decisions as JSON."
+    )
+    decisions = adaptive_commands.add_parser(
+        "decisions", help="Print the current verdict of each class and count the records."
+    )
+    decisions.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Print the current decision records and the record count as JSON.",
+    )
+
+
 def _add_doctor_commands(subparsers: Any) -> None:
     doctor = subparsers.add_parser(
         "doctor", help="Check the installation, harness CLIs, profiles, and channel; read-only."
@@ -3457,6 +3562,7 @@ def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     _add_dispatch_commands(subparsers)
     _add_run_commands(subparsers)
     _add_outcome_commands(subparsers)
+    _add_adaptive_commands(subparsers)
     _add_worktree_commands(subparsers)
     _add_shell_init_command(subparsers)
     _add_completion_command(subparsers)
@@ -3639,6 +3745,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "outcomes":
         return _outcomes(args)
+    if args.command == "adaptive":
+        return _adaptive(args)
     if args.runs_command == "list":
         return _runs_list(args.json_output)
     if args.runs_command == "path":
