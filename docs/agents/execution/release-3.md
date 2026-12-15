@@ -12,19 +12,19 @@ This is the only live status for Release 3. Release 1 and Release 2 rows stay im
 | Branch | `feat/routing-release-3` |
 | Integration worktree | the integrator's Release 3 worktree (local path kept private) |
 | Base | public main `5fdb7130b8e9392b6ae3d6c939795d9df92bc2eb` plus the carried Release 2 closeout record |
-| Candidate | none yet |
+| Candidate | `183212cd` on public main (PR 45, reviewed head 095d8d37) |
 | Public target | `Buckeyes22/pitwall` `main` |
-| PR / CI | none yet |
+| PR / CI | [PR 45](https://github.com/Buckeyes22/pitwall/pull/45) merged with the expected head; [integrated CI](https://github.com/Buckeyes22/pitwall/actions/runs/49486235140) passed |
 | Owner | integrator |
-| Next action | Integrate the refreshed evaluation report page (R21-D2), the 0.3.0a4 version bump and the confirmation review of D23 and D24; then CI parity, the public PR, merge, installation and closure. |
+| Next action | Release 3 closed (E22 final disposition). Installed 0.3.0a4 at 183212cd. Start Release 4 from verified public main and carry this record into its PR. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | Implemented, release checks pending | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | none |
-| [R21](scope.md#r21) | R18, R20 | Implemented, release checks pending | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | R20 |
-| [R22](scope.md#r22) | R19, R21 | Implemented, release checks pending | integrator | `src/pitwall/agents/recommend.py` (new), decision trace field, explain flag, workflow task key `taskClass`, docs, tests | E22 | R21 |
+| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | Done | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | Closed with Release 3 (E22 final disposition) |
+| [R21](scope.md#r21) | R18, R20 | Done | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | Closed with Release 3 (E22 final disposition) |
+| [R22](scope.md#r22) | R19, R21 | Done | integrator | `src/pitwall/agents/recommend.py` (new), decision trace field, explain flag, workflow task key `taskClass`, docs, tests | E22 | Closed with Release 3 (E22 final disposition) |
 
 ## Evaluation protocol v1 (frozen 2026-12-14)
 
@@ -123,11 +123,11 @@ Recorded before any comparative result exists. Changes after the first compariso
 
 ## Release 3 closure
 
-1. [ ] All current package IDs satisfy the frozen criteria, dependencies and negative controls.
-2. [ ] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded.
-3. [ ] Measurements are reproducible.
-4. [ ] Independent review passed the implementation and directly affected corrections. No mandatory blocker remains. All other findings have a disposition.
-5. [ ] The exact candidate passed mandatory validation and CI. The reviewed changes landed on verified public main.
-6. [ ] Integrated revision and post-merge CI are confirmed. Local main and the reviewed source are reconciled.
-7. [ ] Installation, offline smoke, preservation and rollback evidence are verified, or unchanged components are recorded with the reason.
-8. [ ] Closure record saved and cycle report delivered.
+1. [x] All current package IDs satisfy the frozen criteria, dependencies and negative controls. R20–R22 are Done (E20–E22).
+2. [x] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded (E20–E22, D19–D28).
+3. [x] Measurements are reproducible: two runs of the evaluation script write byte-identical reports with the recorded digests (E21).
+4. [x] Independent review passed the implementation and directly affected corrections (review, confirmation review; D23, D25). No mandatory blocker remains, and no Release 3 item is deferred.
+5. [x] The exact candidate passed mandatory validation and CI, and the reviewed changes landed on verified public main (PR 45; E22).
+6. [x] Integrated revision 183212cd and its post-merge CI are confirmed. Local main equals public main and the reviewed source (E22).
+7. [x] Installation, offline smoke, preservation and rollback evidence are verified (E22).
+8. [x] Closure record saved on the Release 4 branch and cycle report delivered.
