@@ -1861,10 +1861,15 @@ def _routes_resolve(
                 registry=registry,
                 home=home,
             )
-            observation = None
-            if observe:
-                from .profiles_resolve import explain_observation
+        except (_policy.PolicyError, ProfilesError, RegistryError, OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return EX_CONFIG
+        observation: dict[str, Any] = {}
+        observation_error: str | None = None
+        if observe:
+            from .profiles_resolve import explain_observation
 
+            try:
                 observation = explain_observation(
                     spec,
                     env=os.environ,
@@ -1872,15 +1877,25 @@ def _routes_resolve(
                     trace=trace,
                     task_class_argument=task_class,
                 )
-        except (_policy.PolicyError, ProfilesError, RegistryError, OSError, ValueError) as exc:
-            print(f"pitwall agents: {exc}", file=sys.stderr)
-            return EX_CONFIG
+            except Exception as exc:
+                # Observation mode adds to the trace; it never decides whether the trace is
+                # printed. An unreadable store leaves the trace and the exit status as they
+                # are without observation mode, and says so in one line.
+                observation_error = str(exc)
         if json_output:
-            document = trace if observation is None else {**trace, "observation": observation}
+            document: dict[str, Any] = dict(trace)
+            if observe:
+                document["observation"] = (
+                    {"unavailable": observation_error}
+                    if observation_error is not None
+                    else observation
+                )
             print(json.dumps(document, indent=2, sort_keys=True))
         else:
             sys.stdout.write(route_explain.render_explain_text(trace))
-            if observation is not None:
+            if observation_error is not None:
+                sys.stdout.write(f"observation: unavailable ({observation_error})\n")
+            elif observe:
                 from .profiles_resolve import render_observation_text
 
                 sys.stdout.write(render_observation_text(observation))

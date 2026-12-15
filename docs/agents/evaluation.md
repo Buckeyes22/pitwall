@@ -514,8 +514,12 @@ proposed. Sparse or stale evidence leaves the configured order standing and says
 `pitwall agents profiles resolve <group> --explain --observe [--task-class CLASS]` prints
 the observation after the explain output, and adds it under `observation` with `--json`.
 Without `--observe` the output is byte-identical to the output without observation mode.
-`--observe` requires `--explain`, and `--task-class` requires `--observe`; both are usage
-errors otherwise. The same behaviour is described for operators in
+An observation that cannot be built, an unreadable label store for instance, never takes the
+trace with it: the explain output and the exit status are the ones the command has without
+`--observe`, and the observation says it is unavailable
+(`observation: unavailable (<reason>)`, or `{"unavailable": "<reason>"}` under `observation`
+with `--json`). `--observe` requires `--explain`, and `--task-class` requires `--observe`;
+both are usage errors otherwise. The same behaviour is described for operators in
 [Route groups](routes.md#observation-mode).
 
 [`tests/agents/test_observation_mode.py`](../../tests/agents/test_observation_mode.py) proves

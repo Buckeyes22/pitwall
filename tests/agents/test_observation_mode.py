@@ -1635,6 +1635,104 @@ def test_observe_and_task_class_require_explain_and_each_other(
     assert "invalid choice" in capsys.readouterr().err
 
 
+def _explain_setup_unreadable(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    """Profiles with the group, and a label store that cannot be read.
+
+    The store is a directory, so reading it fails: the observation cannot be built, and the
+    explain output has to stand on its own.
+    """
+
+    env = _base_env(tmp_path, PITWALL_AGENTS_TASK_CLASS="code-repair")
+    _write_toml_profiles(tmp_path, env, _routes(tmp_path))
+    (state_root(env) / "outcomes" / "labels.jsonl").mkdir(parents=True)
+    return env, tmp_path / "snapshot.json"
+
+
+def test_an_unreadable_store_leaves_the_trace_and_the_exit_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _forbid_exec_and_network(monkeypatch)
+    env, snapshot_path = _explain_setup_unreadable(tmp_path)
+    monkeypatch.setattr(os, "environ", env)
+    _snapshot(env, snapshot_path)
+    _trace, text = _reference(GROUP, snapshot_path)
+
+    plain_status = cli.main(
+        ["profiles", "resolve", GROUP, "--explain", "--snapshot", str(snapshot_path)]
+    )
+    plain = capsys.readouterr()
+    assert plain.out == text
+    assert plain.err == ""
+
+    observed_status = cli.main(
+        [
+            "profiles",
+            "resolve",
+            GROUP,
+            "--explain",
+            "--observe",
+            "--snapshot",
+            str(snapshot_path),
+        ]
+    )
+    observed = capsys.readouterr()
+
+    # The trace is printed exactly as without observation mode, and the exit status is the
+    # one the command has without it.
+    assert observed_status == plain_status == 0
+    assert observed.err == ""
+    assert observed.out.startswith(text)
+    line = observed.out[len(text) :]
+    assert line.startswith("observation: unavailable (")
+    assert line.endswith(")\n")
+    assert "unreadable" in line
+
+
+def test_an_unreadable_store_leaves_the_json_trace_and_the_exit_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _forbid_exec_and_network(monkeypatch)
+    env, snapshot_path = _explain_setup_unreadable(tmp_path)
+    monkeypatch.setattr(os, "environ", env)
+    _snapshot(env, snapshot_path)
+    trace, _text = _reference(GROUP, snapshot_path)
+
+    plain_status = cli.main(
+        ["profiles", "resolve", GROUP, "--explain", "--json", "--snapshot", str(snapshot_path)]
+    )
+    plain = capsys.readouterr()
+    assert plain.err == ""
+    assert json.loads(plain.out) == trace
+    assert "observation" not in json.loads(plain.out)
+
+    observed_status = cli.main(
+        [
+            "profiles",
+            "resolve",
+            GROUP,
+            "--explain",
+            "--observe",
+            "--json",
+            "--snapshot",
+            str(snapshot_path),
+        ]
+    )
+    observed = capsys.readouterr()
+
+    assert observed_status == plain_status == 0
+    assert observed.err == ""
+    payload = json.loads(observed.out)
+    # The trace is the trace it is without observation mode; the observation says it is not
+    # there.
+    assert {key: payload[key] for key in trace} == trace
+    assert list(payload["observation"]) == ["unavailable"]
+    assert "unreadable" in payload["observation"]["unavailable"]
+
+
 def test_the_observation_section_is_a_compact_table(monkeypatch: pytest.MonkeyPatch) -> None:
     ranked = _observe(
         monkeypatch,
