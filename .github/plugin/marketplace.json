@@ -11,7 +11,7 @@
     {
       "name": "pitwall-copilot",
       "description": "Pitwall Agent Routing for GitHub Copilot with flat external-model dispatch, route profiles, and dependency workflows over local model CLI shims.",
-      "version": "0.3.0a3",
+      "version": "0.3.0a4",
       "source": "plugins/copilot",
       "category": "Productivity",
       "keywords": [

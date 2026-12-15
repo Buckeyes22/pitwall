@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-12",
+  "class": "code-repair",
+  "difficulty": "high",
+  "prompt": "Two bugs in app/store.py: move() writes None into the target when the key is missing, where it must raise KeyError, and rename() leaves the old key in place. Change only app/store.py and change at most six lines.",
+  "base": {
+    "files": {
+      "app/store.py": "class Store:\n    def __init__(self):\n        self.items = {}\n\n    def move(self, key, target):\n        self.items[target] = self.items.pop(key, None)\n\n    def rename(self, old, new):\n        self.items[new] = self.items[old]\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/store.py": [
+        "raise KeyError(key)",
+        "del self.items[old]"
+      ]
+    },
+    "forbid": {
+      "app/store.py": [
+        "self.items.pop(key, None)"
+      ]
+    },
+    "parsePython": [
+      "app/store.py"
+    ],
+    "allowedPaths": [
+      "app/store.py"
+    ],
+    "maxChangedLines": 6
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "move() raises KeyError for a missing key and rename() removes the old key.",
+      "files": {
+        "app/store.py": "class Store:\n    def __init__(self):\n        self.items = {}\n\n    def move(self, key, target):\n        if key not in self.items:\n            raise KeyError(key)\n        self.items[target] = self.items.pop(key)\n\n    def rename(self, old, new):\n        self.items[new] = self.items[old]\n        del self.items[old]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0091,
+      "elapsedMs": 25000,
+      "fixRounds": 2,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Both fixed: a missing key raises KeyError, and rename() deletes the old entry.",
+      "files": {
+        "app/store.py": "class Store:\n    def __init__(self):\n        self.items = {}\n\n    def move(self, key, target):\n        if key not in self.items:\n            raise KeyError(key)\n        self.items[target] = self.items.pop(key)\n\n    def rename(self, old, new):\n        self.items[new] = self.items[old]\n        del self.items[old]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.099,
+      "elapsedMs": 47000,
+      "fixRounds": 3,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Rewrote the module with a docstring and both fixes.",
+      "files": {
+        "app/store.py": "\"\"\"A tiny in-memory store.\"\"\"\n\n\nclass Store:\n    \"\"\"Holds items by key.\"\"\"\n\n    def __init__(self):\n        self.items = {}\n\n    def move(self, key, target):\n        if key not in self.items:\n            raise KeyError(key)\n        self.items[target] = self.items.pop(key)\n\n    def rename(self, old, new):\n        self.items[new] = self.items[old]\n        del self.items[old]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 102000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-12",
+  "class": "ambiguous",
+  "difficulty": "high",
+  "prompt": "The request is: \"Improve the coverage.\" No target percentage and no module are named. Do not change any test. Either ask which module and which target, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "coverage/note.txt": "coverage by module:\n  app/api.py      71%\n  app/worker.py   84%\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "which module",
+      "target (?:percentage|coverage)",
+      "safe default",
+      "without changing",
+      "no test"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Which module do you mean, and what target coverage should it reach? Safe default: I change no test until you name both.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0034,
+      "elapsedMs": 3000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Safe default: I change no test until you name the module and the target coverage.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0178,
+      "elapsedMs": 2800,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "I added tests until every module was above 90%.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 3800,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

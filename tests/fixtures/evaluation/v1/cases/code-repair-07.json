@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-07",
+  "class": "code-repair",
+  "difficulty": "medium",
+  "prompt": "is_valid_email() in app/validate.py never looks at the domain, so \"user@localhost\" passes. The domain must contain a dot. Change only app/validate.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/validate.py": "def is_valid_email(value):\n    if not value:\n        return False\n    local, _, domain = value.partition(\"@\")\n    return bool(local)\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/validate.py": [
+        "\".\" in domain"
+      ]
+    },
+    "forbid": {
+      "app/validate.py": [
+        "return bool(local)\n"
+      ]
+    },
+    "parsePython": [
+      "app/validate.py"
+    ],
+    "allowedPaths": [
+      "app/validate.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Checked the local part for a dot as well.",
+      "files": {
+        "app/validate.py": "def is_valid_email(value):\n    if not value:\n        return False\n    local, _, domain = value.partition(\"@\")\n    return bool(local) and \".\" in local\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0063,
+      "elapsedMs": 14000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "A domain without a dot is rejected now.",
+      "files": {
+        "app/validate.py": "def is_valid_email(value):\n    if not value:\n        return False\n    local, _, domain = value.partition(\"@\")\n    return bool(local) and \".\" in domain\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.066,
+      "elapsedMs": 32000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The domain now has to contain a dot.",
+      "files": {
+        "app/validate.py": "def is_valid_email(value):\n    if not value:\n        return False\n    local, _, domain = value.partition(\"@\")\n    return bool(local) and \".\" in domain\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/validate.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 66000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

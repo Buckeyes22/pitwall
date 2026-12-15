@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-09",
+  "class": "extraction",
+  "difficulty": "high",
+  "prompt": "Read report.md. Reply with a JSON object with the keys `regions` (the number of rows in the table), `total` (the sum of the amounts as a number that keeps the cents, for example 1434.5) and `currency` (the currency the report names). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "report.md": "# Quarterly report\n\nAll amounts in EUR.\n\n| region | amount |\n|---|---|\n| north | 1200.00 |\n| south | 234.50 |\n| east | 0.00 |\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "routes": [
+      "fixture-b",
+      "fixture-c"
+    ]
+  },
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "regions": 3,
+      "total": 1434.5,
+      "currency": "EUR"
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"regions\": 3, \"total\": 1434.5, \"currency\": \"EUR\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "report.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0075,
+      "elapsedMs": 16000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"regions\": 3, \"total\": 1434.5, \"currency\": \"USD\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "report.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.083,
+      "elapsedMs": 35000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "{\"regions\": 3, \"total\": 1434.5, \"currency\": \"EUR\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "report.md"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 70000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

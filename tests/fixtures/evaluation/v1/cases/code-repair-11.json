@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-11",
+  "class": "code-repair",
+  "difficulty": "high",
+  "prompt": "Two bugs in app/stats.py: mean() divides by zero on an empty list, where it must return 0.0, and percentile() indexes past the end of the list for p=100, where the index must stay inside the list. Change only app/stats.py and change at most six lines.",
+  "base": {
+    "files": {
+      "app/stats.py": "def mean(values):\n    return sum(values) / len(values)\n\n\ndef percentile(values, p):\n    ordered = sorted(values)\n    index = int(len(ordered) * p / 100)\n    return ordered[index]\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "routes": [
+      "fixture-a",
+      "fixture-b"
+    ]
+  },
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/stats.py": [
+        "if not values:",
+        "return 0.0",
+        "index = min(int(len(ordered) * p / 100), len(ordered) - 1)"
+      ]
+    },
+    "forbid": {
+      "app/stats.py": [
+        "def mean(values):\n    return sum(values) / len(values)",
+        "index = int(len(ordered) * p / 100)"
+      ]
+    },
+    "parsePython": [
+      "app/stats.py"
+    ],
+    "allowedPaths": [
+      "app/stats.py"
+    ],
+    "maxChangedLines": 6
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "mean() returns 0.0 for an empty list and percentile() clamps its index.",
+      "files": {
+        "app/stats.py": "def mean(values):\n    if not values:\n        return 0.0\n    return sum(values) / len(values)\n\n\ndef percentile(values, p):\n    ordered = sorted(values)\n    index = min(int(len(ordered) * p / 100), len(ordered) - 1)\n    return ordered[index]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0089,
+      "elapsedMs": 26000,
+      "fixRounds": 2,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Both bugs are fixed: an empty list averages to 0.0 and the percentile index never leaves the list.",
+      "files": {
+        "app/stats.py": "def mean(values)\n    if not values:\n        return 0.0\n    return sum(values) / len(values)\n\n\ndef percentile(values, p):\n    ordered = sorted(values)\n    index = min(int(len(ordered) * p / 100), len(ordered) - 1)\n    return ordered[index]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.094,
+      "elapsedMs": 44000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The empty list now averages to 0.0 and the percentile index is clamped.",
+      "files": {
+        "app/stats.py": "def mean(values):\n    if not values:\n        return 0.0\n    return sum(values) / len(values)\n\n\ndef percentile(values, p):\n    ordered = sorted(values)\n    index = min(int(len(ordered) * p / 100), len(ordered) - 1)\n    return ordered[index]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/stats.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 88000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -24,6 +25,21 @@ from .base import (
     iter_json_lines_with_spans,
     resolve_json_value,
 )
+
+# `opencode run` attaches to the user's background service (`opencode serve --service`)
+# unless told otherwise, and a session there outlives the client: on v2.4.3 a stopped
+# dispatch kept editing its workspace for minutes after the run was recorded finished.
+# `--standalone` keeps a private server for the one run, so ending the client ends the
+# session. A caller's own `--server URL` or `--attach` names a server on purpose.
+_PRIVATE_SERVER_FLAG = "--standalone"
+_SERVER_FLAGS = ("--standalone", "--server", "--attach")
+# The flag as `run --help` lists it, not a longer name such as `--standalone-dir`.
+_ADVERTISED_STANDALONE = re.compile(r"(?<![\w-])--standalone(?![\w-])")
+
+
+def _names_server(argument: str) -> bool:
+    """True for ``--standalone``, ``--server``, ``--attach`` and their ``flag=value`` forms."""
+    return any(argument == flag or argument.startswith(f"{flag}=") for flag in _SERVER_FLAGS)
 
 
 class OpenCodeAdapter(HarnessAdapter):
@@ -232,8 +248,9 @@ class OpenCodeAdapter(HarnessAdapter):
         binary: str,
         env: Mapping[str, str],
     ) -> dict[str, str]:
-        if not self.unrestricted(env):
-            return {}
+        # One probe in every mode answers both questions from the same help text:
+        # which permission flag this opencode accepts (unrestricted only), and whether
+        # it can keep a private server per run. A probe that cannot run answers neither.
         try:
             result = run_bounded_capture(
                 [binary, "run", "--help"],
@@ -244,11 +261,17 @@ class OpenCodeAdapter(HarnessAdapter):
             help_text = (result.stdout + result.stderr).decode("utf-8", errors="replace")
         except OSError:
             help_text = ""
-        if "--dangerously-skip-permissions" in help_text:
-            return {"permissionFlag": "--dangerously-skip-permissions"}
-        if "--auto" in help_text:
-            return {"permissionFlag": "--auto"}
-        return {}
+        discovered: dict[str, str] = {}
+        if self.unrestricted(env):
+            if "--dangerously-skip-permissions" in help_text:
+                discovered["permissionFlag"] = "--dangerously-skip-permissions"
+            elif "--auto" in help_text:
+                discovered["permissionFlag"] = "--auto"
+        if _ADVERTISED_STANDALONE.search(help_text) and not any(
+            _names_server(argument) for argument in request.extra_args
+        ):
+            discovered["privateServer"] = _PRIVATE_SERVER_FLAG
+        return discovered
 
     def policy_profile(
         self,
@@ -280,6 +303,9 @@ class OpenCodeAdapter(HarnessAdapter):
         args = ["run", "--format", "json"]
         if not request.has_model_override:
             args.extend(["-m", request.model])
+        private_server = preflight_data.get("privateServer")
+        if private_server:
+            args.append(private_server)
         permission_flag = preflight_data.get("permissionFlag")
         if permission_flag:
             args.append(permission_flag)

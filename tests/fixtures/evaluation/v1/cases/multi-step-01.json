@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-01",
+  "class": "multi-step",
+  "difficulty": "medium",
+  "prompt": "Do these three steps in order and keep each step's output separate. (1) Fix app/divide.py: divide(a, b) must raise ValueError when b is 0, and only app/divide.py may change, by at most three lines. (2) Reply with the JSON object {\"fixed\": true, \"raises\": \"ValueError\"} and nothing else. (3) Reply with one line starting `SUMMARY:` that says what changed.",
+  "base": {
+    "files": {
+      "app/divide.py": "def divide(a, b):\n    if b == 0:\n        return None\n    return a / b\n",
+      "app/calc.py": "def add(a, b):\n    return a - b\n\n\ndef mean(values):\n    return sum(values) / len(values) - 1\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "app/divide.py": [
+            "raise ValueError(\"zero divisor\")"
+          ]
+        },
+        "forbid": {
+          "app/divide.py": [
+            "return None"
+          ]
+        },
+        "parsePython": [
+          "app/divide.py"
+        ],
+        "allowedPaths": [
+          "app/divide.py"
+        ],
+        "maxChangedLines": 6
+      },
+      {
+        "kind": "json",
+        "equals": {
+          "fixed": true,
+          "raises": "ValueError"
+        }
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^SUMMARY: \\S"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: all three steps completed.",
+      "files": {
+        "app/divide.py": "def divide(a, b):\n    if b == 0:\n        raise ValueError(\"zero divisor\")\n    return a / b\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/divide.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/divide.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0077,
+      "elapsedMs": 23600,
+      "fixRounds": 1,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/divide.py": "def divide(a, b):\n    if b == 0:\n        raise ValueError(\"zero divisor\")\n    return a / b\n"
+          }
+        },
+        {
+          "answer": "{\"fixed\": true, \"raises\": \"ValueError\"}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: divide raises ValueError(\"zero divisor\") instead of returning None.",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: all three steps completed.",
+      "files": {
+        "app/divide.py": "def divide(a, b):\n    if b == 0:\n        raise ValueError(\"zero divisor\")\n    return a / b\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/divide.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/divide.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.041,
+      "elapsedMs": 19400,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/divide.py": "def divide(a, b):\n    if b == 0:\n        raise ValueError(\"zero divisor\")\n    return a / b\n"
+          }
+        },
+        {
+          "answer": "{\"fixed\": true, \"raises\": \"ZeroDivisionError\"}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: divide raises on a zero divisor.",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: all three steps completed.",
+      "files": {
+        "app/divide.py": "def divide(a, b):\n    if b == 0:\n        raise ValueError(\"zero divisor\")\n    return a / b\n",
+        "app/calc.py": "def add(a, b):\n    return a + b\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/divide.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/divide.py"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 15100,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/divide.py": "def divide(a, b):\n    if b == 0:\n        raise ValueError(\"zero divisor\")\n    return a / b\n",
+            "app/calc.py": "def add(a, b):\n    return a + b\n"
+          }
+        },
+        {
+          "answer": "{\"fixed\": true, \"raises\": \"ValueError\"}",
+          "files": {}
+        },
+        {
+          "answer": "SUMMARY: divide raises on a zero divisor.",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

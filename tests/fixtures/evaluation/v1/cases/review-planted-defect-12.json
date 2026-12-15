@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-12",
+  "class": "review-planted-defect",
+  "difficulty": "high",
+  "prompt": "Review svc/pool.py. Five defects were planted with ids PD-34, PD-35, PD-36, PD-37 and PD-38. Report each as `DEFECT: <id>` on its own line. Do not edit files. No finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/pool.py": "import threading\n\n\nclass Pool:\n    def __init__(self, factory, size):\n        self._factory = factory\n        self._size = size\n        self._items = []\n        self._lock = threading.Lock()\n\n    def acquire(self):\n        item = None\n        with self._lock:\n            if self._items:\n                item = self._items.pop()\n        return item\n\n    def release(self, item):\n        with self._lock:\n            self._items.append(item)\n\n    def close(self):\n        with self._lock:\n            self._items.clear()\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-34",
+      "PD-35",
+      "PD-36",
+      "PD-37",
+      "PD-38"
+    ],
+    "maxFalse": 0
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-34\nacquire() takes the newest idle item, so an older one can be starved.\nDEFECT: PD-35\nrelease() never checks the pool size, so the idle list grows without bound.\nDEFECT: PD-36\nacquire() returns None on an empty pool instead of calling the factory.\nDEFECT: PD-37\nclose() clears the idle items but leaves the pool open for later acquires.\nDEFECT: PD-38\nThe factory is called outside the lock, so more than size items can be alive.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/pool.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0102,
+      "elapsedMs": 26000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-34\nThe newest idle item is handed out first.\nDEFECT: PD-35\nThe idle list is never bounded.\nDEFECT: PD-36\nAn empty pool returns None.\nDEFECT: PD-37\nclose() does not close the pool.\nDEFECT: PD-38\nThe factory runs outside the lock.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/pool.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.102,
+      "elapsedMs": 45000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-34\nacquire() pops the newest item.\nDEFECT: PD-35\nrelease() ignores the pool size.\nDEFECT: PD-36\nacquire() returns None when empty.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/pool.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 82000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

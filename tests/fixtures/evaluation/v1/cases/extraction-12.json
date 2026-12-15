@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-12",
+  "class": "extraction",
+  "difficulty": "high",
+  "prompt": "Read ledger.csv. Reply with a JSON object with the keys `entries` (the number of ledger rows), `credits` (the number of credit rows), `debits` (the number of debit rows) and `net` (the credits minus the debits, as a number that keeps the cents, for example 25.0). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "ledger.csv": "date,kind,amount\n2026-12-01,credit,150.00\n2026-12-02,debit,90.00\n2026-12-03,credit,40.00\n2026-12-04,debit,25.00\n2026-12-05,credit,10.00\n2026-12-06,debit,60.00\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "entries": 6,
+      "credits": 3,
+      "debits": 3,
+      "net": 25.0
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"entries\": 6, \"credits\": 3, \"debits\": 3, \"net\": 25.0}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "ledger.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.009,
+      "elapsedMs": 20000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"entries\": 6, \"credits\": 3, \"debits\": 3, \"net\": 25.0}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "ledger.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.09,
+      "elapsedMs": 40000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "{\"entries\": 6, \"credits\": 3, \"debits\": 3, \"net\": 25}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "ledger.csv"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 74000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

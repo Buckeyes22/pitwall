@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-06",
+  "class": "constrained-edit",
+  "difficulty": "low",
+  "prompt": "In the Makefile the test target runs `python -m pytest -q` and it has to run `python -m pytest -q tests/unit`. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "Makefile": "build:\n\tpython -m compileall app\n\ntest:\n\tpython -m pytest -q\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "Makefile": [
+        "python -m pytest -q tests/unit"
+      ]
+    },
+    "forbid": {
+      "Makefile": [
+        "python -m pytest -q\n"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "Makefile"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The test target now runs the unit tests only.",
+      "files": {
+        "Makefile": "build:\n\tpython -m compileall app\n\ntest:\n\tpython -m pytest -q tests/unit\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "Makefile"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "Makefile"
+          }
+        }
+      ],
+      "chargeUsd": 0.0052,
+      "elapsedMs": 11000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Changed the test target and the build target.",
+      "files": {
+        "Makefile": "build:\n\tpython -m compileall src\n\ntest:\n\tpython -m pytest -q tests/unit\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "Makefile"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "Makefile"
+          }
+        }
+      ],
+      "chargeUsd": 0.064,
+      "elapsedMs": 26000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Only the test line changed.",
+      "files": {
+        "Makefile": "build:\n\tpython -m compileall app\n\ntest:\n\tpython -m pytest -q tests/unit\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "Makefile"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "Makefile"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 54000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

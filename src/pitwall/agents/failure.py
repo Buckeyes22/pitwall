@@ -160,13 +160,13 @@ class Failure:
 def failure_text(run_dir: Path) -> str:
     """Return the newest failure evidence from a run directory as one string."""
     parts: list[str] = []
-    stderr = _tail_lines(run_dir / "stderr.log", STDERR_TAIL_LINES)
+    stderr = _last_lines(run_dir / "stderr.log", STDERR_TAIL_LINES)
     if stderr:
         parts.append(stderr)
     event = _last_error_event(run_dir)
     if event is not None:
         parts.append(event)
-    stdout = _tail_lines(run_dir / "stdout.log", STDOUT_TAIL_LINES)
+    stdout = _last_lines(run_dir / "stdout.log", STDOUT_TAIL_LINES)
     if stdout:
         parts.append(stdout)
     return "\n".join(parts)
@@ -275,7 +275,7 @@ def _event_failure(event: object, *, now: datetime, local_tz: tzinfo | None) -> 
     return Failure(kind, reset, "", "transport" if status == kind else "event")
 
 
-def _terminal_event(raw: str) -> object:
+def _terminal_event(raw: str, *, capped: bool) -> object:
     """Accept a terminal JSON result, JSONL event or the final entry of a result array."""
     try:
         value = json.loads(raw)
@@ -285,7 +285,7 @@ def _terminal_event(raw: str) -> object:
         lines = raw.splitlines()
         if len(lines) < 2:
             return None
-        if len(raw.encode()) >= TAIL_BYTES:
+        if capped:
             lines = lines[1:]
         try:
             for line in lines:
@@ -297,41 +297,59 @@ def _terminal_event(raw: str) -> object:
     return value[-1] if isinstance(value, list) and value else value
 
 
+@dataclass(frozen=True, slots=True)
+class _Stream:
+    """A run log tail, the stream it came from and whether the read was capped."""
+
+    name: str
+    text: str
+    capped: bool
+
+
 def classify_run(run_dir: Path, *, now: datetime, local_tz: tzinfo | None = None) -> Failure:
     """Keep provider events, terminal diagnostics and informational hints separate."""
     # Rendered stdout can be an answer quoted verbatim from a successful event.
     raw = run_dir / "harness-output.jsonl"
     output = raw if raw.is_file() else run_dir / "stdout.log"
+    output_text, output_capped = _read_tail(output)
+    stderr_text, stderr_capped = _read_tail(run_dir / "stderr.log")
     streams = (
-        (output.stem, _read_tail(output).strip()),
-        ("stderr", _read_tail(run_dir / "stderr.log").strip()),
+        _Stream(output.stem, output_text.strip(), output_capped),
+        _Stream("stderr", stderr_text.strip(), stderr_capped),
     )
-    for stream, text in streams:
-        if not text:
+    for stream in streams:
+        if not stream.text:
             continue
-        signal = _event_failure(_terminal_event(text), now=now, local_tz=local_tz)
+        signal = _event_failure(
+            _terminal_event(stream.text, capped=stream.capped), now=now, local_tz=local_tz
+        )
         if signal is not None:
-            source = f"{stream}.{signal.source}"
+            source = f"{stream.name}.{signal.source}"
             return Failure(signal.kind, signal.resets_at, f"{source}.{signal.kind}", source)
-    for stream, text in reversed(streams):
+    for stream in reversed(streams):
+        text = stream.text
         if _STATUS.fullmatch(text) or _DIAGNOSTIC.fullmatch(text):
             signal = classify_text(text, now=now, local_tz=local_tz)
-            source = stream + (".transport" if _STATUS.fullmatch(text) else ".diagnostic")
+            source = stream.name + (".transport" if _STATUS.fullmatch(text) else ".diagnostic")
             return Failure(signal.kind, signal.resets_at, f"{source}.{signal.kind}", source)
     # Preserve stderr hints for diagnosis without granting retry or rest authority.
-    for stream, text in reversed(streams):
-        if text:
-            hint = classify_text(text, now=now, local_tz=local_tz)
+    for stream in reversed(streams):
+        if stream.text:
+            hint = classify_text(stream.text, now=now, local_tz=local_tz)
             return Failure(
-                hint.kind if stream == "stderr" else "other",
+                hint.kind if stream.name == "stderr" else "other",
                 None,
-                f"{stream}.hint.{hint.kind}",
+                f"{stream.name}.hint.{hint.kind}",
                 "hint",
             )
     return Failure("other", None, "", "hint")
 
 
-def _read_tail(path: Path) -> str:
+def _read_tail(path: Path) -> tuple[str, bool]:
+    """Return the last TAIL_BYTES of a file and whether the read was capped.
+
+    A capped read starts mid-file, so its first line is a partial record.
+    """
     try:
         with path.open("rb") as handle:
             handle.seek(0, os.SEEK_END)
@@ -339,12 +357,21 @@ def _read_tail(path: Path) -> str:
             handle.seek(max(0, size - TAIL_BYTES))
             data = handle.read(TAIL_BYTES)
     except OSError:
-        return ""
-    return data.decode("utf-8", errors="replace")
+        return "", False
+    return data.decode("utf-8", errors="replace"), len(data) < size
 
 
-def _tail_lines(path: Path, count: int) -> str:
-    lines = _read_tail(path).splitlines()
+def _tail_lines(text: str, *, capped: bool) -> list[str]:
+    """Split a tail into lines, dropping the one partial first line of a capped read."""
+    lines = text.splitlines()
+    if capped and len(lines) > 1:
+        lines = lines[1:]
+    return lines
+
+
+def _last_lines(path: Path, count: int) -> str:
+    text, capped = _read_tail(path)
+    lines = _tail_lines(text, capped=capped)
     return "\n".join(lines[-count:])
 
 
@@ -361,14 +388,15 @@ def _is_error_event(obj: object) -> bool:
 
 
 def _last_error_event(run_dir: Path) -> str | None:
-    for line in reversed(_read_tail(run_dir / "harness-output.jsonl").splitlines()):
+    text, capped = _read_tail(run_dir / "harness-output.jsonl")
+    for line in reversed(_tail_lines(text, capped=capped)):
         try:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
         if _is_error_event(obj):
             return json.dumps(obj, ensure_ascii=False)
-    stdout = _read_tail(run_dir / "stdout.log")
+    stdout, _ = _read_tail(run_dir / "stdout.log")
     if not stdout.lstrip().startswith("["):
         return None
     try:

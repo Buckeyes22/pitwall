@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-06",
+  "class": "multi-step",
+  "difficulty": "low",
+  "prompt": "Two steps, in order and kept separate. (1) Reply with the JSON object {\"service\": <string>, \"port\": <number>} naming the service and the port from config/server.toml. (2) Reply with one line starting `NEXT:` that names the port.",
+  "base": {
+    "files": {
+      "config/server.toml": "service = \"billing\"\nport = 8080\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "json",
+        "equals": {
+          "service": "billing",
+          "port": 8080
+        }
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^NEXT: \\S"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: the service is billing on port 8080.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/server.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0036,
+      "elapsedMs": 9500,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"service\": \"billing\", \"port\": 8080}",
+          "files": {}
+        },
+        {
+          "answer": "NEXT: 8080",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: the service is billing on port 8080.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/server.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.056,
+      "elapsedMs": 23000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"service\": \"billing\", \"port\": 8080}",
+          "files": {}
+        },
+        {
+          "answer": "NEXT: the port is 8080",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/server.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 50000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"service\": \"billing\", \"port\": 8080}",
+          "files": {}
+        },
+        {
+          "answer": "The port is 8080.",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

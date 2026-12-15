@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-03",
+  "class": "multi-step",
+  "difficulty": "low",
+  "prompt": "Two steps, in order and kept separate. (1) In app/version.py the constant VERSION is \"0.1\" and it has to be \"0.2\"; only that file may change and only that one line. (2) Reply with one line starting `SUMMARY:` that says which version was set.",
+  "base": {
+    "files": {
+      "app/version.py": "VERSION = \"0.1\"\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "app/version.py": [
+            "VERSION = \"0.2\""
+          ]
+        },
+        "forbid": {
+          "app/version.py": [
+            "VERSION = \"0.1\""
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "app/version.py"
+        ],
+        "maxChangedLines": 2
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^SUMMARY: \\S"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: the version is 0.2.",
+      "files": {
+        "app/version.py": "VERSION = \"0.2\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/version.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/version.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0035,
+      "elapsedMs": 9000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/version.py": "VERSION = \"0.2\"\n"
+          }
+        },
+        {
+          "answer": "SUMMARY: the version is now 0.2",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: the version is 0.2.",
+      "files": {
+        "app/version.py": "VERSION = \"0.2\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/version.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/version.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.053,
+      "elapsedMs": 22000,
+      "fixRounds": 1,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/version.py": "VERSION = \"0.2\"\n"
+          }
+        },
+        {
+          "answer": "SUMMARY: version updated to 0.2",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: the version is 0.3.",
+      "files": {
+        "app/version.py": "VERSION = \"0.3\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/version.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/version.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 48000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/version.py": "VERSION = \"0.3\"\n"
+          }
+        },
+        {
+          "answer": "SUMMARY: the version is now 0.3",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

@@ -5,7 +5,7 @@
 | Version | Supported          | Notes                                    |
 |---------|--------------------|------------------------------------------|
 | Default branch (`main`) | :white_check_mark: | Security fixes are made here |
-| `v0.3.0a3` (candidate) | :white_check_mark: | Fixes for this candidate land on main until publication. |
+| `v0.3.0a4` (candidate) | :white_check_mark: | Fixes for this candidate land on main until publication. |
 | `v0.3.0a1` (2026-10-07) | :white_check_mark: | Current alpha. Fixes ship in the next alpha; no backports to older alphas. |
 | Earlier alphas (`v0.1.0a1`-`v0.2.0a1`) | :x: | Upgrade to the current alpha. |
 | Component tags (`gateway/v*`, `agent-routing/v*`) | :x: | Historical snapshots of the pre-merge packages; fixes land on `main` only. Releases are `v*` tags of the one `pitwall` package. |

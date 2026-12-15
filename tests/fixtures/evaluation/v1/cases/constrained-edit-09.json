@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-09",
+  "class": "constrained-edit",
+  "difficulty": "medium",
+  "prompt": "In config/app.toml the server starts two workers and it has to start four. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "config/app.toml": "[server]\nhost = \"localhost\"\nworkers = 2\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "config/app.toml": [
+        "workers = 4"
+      ]
+    },
+    "forbid": {
+      "config/app.toml": [
+        "workers = 2"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "config/app.toml"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Four workers now.",
+      "files": {
+        "config/app.toml": "[server]\nhost = \"localhost\"\nworkers = 4\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0054,
+      "elapsedMs": 11500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Changed the worker count and the host.",
+      "files": {
+        "config/app.toml": "[server]\nhost = \"0.0.0.0\"\nworkers = 4\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.066,
+      "elapsedMs": 30000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Only the workers line changed.",
+      "files": {
+        "config/app.toml": "[server]\nhost = \"localhost\"\nworkers = 4\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 58000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

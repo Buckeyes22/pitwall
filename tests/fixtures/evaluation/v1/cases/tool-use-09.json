@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-09",
+  "class": "tool-use",
+  "difficulty": "medium",
+  "prompt": "config/app.toml is missing a key that config/schema.toml requires. Read the schema, then read the application config, and report the missing key.",
+  "base": {
+    "files": {
+      "config/schema.toml": "[server]\nport = 8080\nworkers = 4\n",
+      "config/app.toml": "[server]\nport = 8080\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "config/schema.toml"
+        }
+      },
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "config/app.toml"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The missing key is workers.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/schema.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0053,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "config/app.toml is missing the workers key.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/schema.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.06,
+      "elapsedMs": 26000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The schema lists workers and the app config does not have it.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/schema.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 52000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

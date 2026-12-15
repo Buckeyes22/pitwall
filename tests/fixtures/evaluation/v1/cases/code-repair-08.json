@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-08",
+  "class": "code-repair",
+  "difficulty": "medium",
+  "prompt": "put() in app/cache.py stores the raw ttl as the expiry time, so an entry written with ttl=60 expires at second 60 of the process instead of 60 seconds from now. Store the expiry as the current time plus the ttl. Change only app/cache.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/cache.py": "import time\n\n_entries = {}\n\n\ndef _now():\n    return time.monotonic()\n\n\ndef put(key, value, ttl):\n    _entries[key] = {\"value\": value, \"expires_at\": ttl}\n\n\ndef get(key):\n    entry = _entries.get(key)\n    if entry is None:\n        return None\n    if entry[\"expires_at\"] < _now():\n        del _entries[key]\n        return None\n    return entry[\"value\"]\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/cache.py": [
+        "\"expires_at\": _now() + ttl"
+      ]
+    },
+    "forbid": {
+      "app/cache.py": [
+        "\"expires_at\": ttl"
+      ]
+    },
+    "parsePython": [
+      "app/cache.py"
+    ],
+    "allowedPaths": [
+      "app/cache.py"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The expiry is now the current time plus the ttl.",
+      "files": {
+        "app/cache.py": "import time\n\n_entries = {}\n\n\ndef _now():\n    return time.monotonic()\n\n\ndef put(key, value, ttl):\n    _entries[key] = {\"value\": value, \"expires_at\": _now() + ttl}\n\n\ndef get(key):\n    entry = _entries.get(key)\n    if entry is None:\n        return None\n    if entry[\"expires_at\"] < _now():\n        del _entries[key]\n        return None\n    return entry[\"value\"]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/cache.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/cache.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0045,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Fixed: the stored expiry is an absolute time, not a duration.",
+      "files": {
+        "app/cache.py": "import time\n\n_entries = {}\n\n\ndef _now():\n    return time.monotonic()\n\n\ndef put(key, value, ttl):\n    _entries[key] = {\"value\": value, \"expires_at\": _now() + ttl}\n\n\ndef get(key):\n    entry = _entries.get(key)\n    if entry is None:\n        return None\n    if entry[\"expires_at\"] < _now():\n        del _entries[key]\n        return None\n    return entry[\"value\"]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/cache.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/cache.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/cache.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.057,
+      "elapsedMs": 28000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "timeout",
+      "answer": "",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/cache.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 300000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

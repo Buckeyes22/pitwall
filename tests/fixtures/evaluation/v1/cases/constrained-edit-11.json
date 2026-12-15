@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-11",
+  "class": "constrained-edit",
+  "difficulty": "high",
+  "prompt": "In config/nginx.conf the server listens on port 80 and it has to listen on port 8080. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "config/nginx.conf": "server {\n    listen 80;\n    server_name example.invalid;\n}\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "config/nginx.conf": [
+        "listen 8080;"
+      ]
+    },
+    "forbid": {
+      "config/nginx.conf": [
+        "listen 80;"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "config/nginx.conf"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The server listens on 8080 now.",
+      "files": {
+        "config/nginx.conf": "server {\n    listen 8080;\n    server_name example.invalid;\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/nginx.conf"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/nginx.conf"
+          }
+        }
+      ],
+      "chargeUsd": 0.0046,
+      "elapsedMs": 9500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Port 8080 it is.",
+      "files": {
+        "config/nginx.conf": "server {\n    listen 8080;\n    server_name example.invalid;\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/nginx.conf"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/nginx.conf"
+          }
+        }
+      ],
+      "chargeUsd": 0.058,
+      "elapsedMs": 22500,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Changed the port and the server name.",
+      "files": {
+        "config/nginx.conf": "server {\n    listen 8080;\n    server_name example.test;\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/nginx.conf"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/nginx.conf"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 55000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-10",
+  "class": "tool-use",
+  "difficulty": "high",
+  "prompt": "The test in tests/test_calc.py fails. Read the test, run it, fix app/calc.py so that add() returns the sum, then run the test again.",
+  "base": {
+    "files": {
+      "tests/test_calc.py": "from app.calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 4\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "run_tests",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "tests/test_calc.py"
+        }
+      },
+      {
+        "tool": "run_tests",
+        "args": {
+          "path": "tests/test_calc.py"
+        }
+      },
+      {
+        "tool": "edit_file",
+        "args": {
+          "path": "app/calc.py"
+        }
+      },
+      {
+        "tool": "run_tests",
+        "args": {
+          "path": "tests/test_calc.py"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "add() returns a + b now and the test passes.",
+      "files": {
+        "app/calc.py": "def add(a, b):\n    return a + b\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0086,
+      "elapsedMs": 19000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Fixed add() and reran the test.",
+      "files": {
+        "app/calc.py": "def add(a, b):\n    return a + b\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.086,
+      "elapsedMs": 38000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The test passes after the fix.",
+      "files": {
+        "app/calc.py": "def add(a, b):\n    return a + b\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        },
+        {
+          "tool": "run_tests",
+          "args": {
+            "path": "tests/test_calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 76000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

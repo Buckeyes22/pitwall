@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-07",
+  "class": "constrained-edit",
+  "difficulty": "medium",
+  "prompt": "In config/logging.yaml the console handler logs at level info and it has to log at level debug. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "config/logging.yaml": "version: 1\nhandlers:\n  console:\n    level: info\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "config/logging.yaml": [
+        "level: debug"
+      ]
+    },
+    "forbid": {
+      "config/logging.yaml": [
+        "level: info"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "config/logging.yaml"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The console handler logs at debug level.",
+      "files": {
+        "config/logging.yaml": "version: 1\nhandlers:\n  console:\n    level: debug\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0056,
+      "elapsedMs": 12000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Debug level for the console handler.",
+      "files": {
+        "config/logging.yaml": "version: 1\nhandlers:\n  console:\n    level: debug\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        }
+      ],
+      "chargeUsd": 0.065,
+      "elapsedMs": 28000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Changed the level and the version line.",
+      "files": {
+        "config/logging.yaml": "version: 2\nhandlers:\n  console:\n    level: debug\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/logging.yaml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 57000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

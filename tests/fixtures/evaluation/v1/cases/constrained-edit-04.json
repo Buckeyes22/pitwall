@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-04",
+  "class": "constrained-edit",
+  "difficulty": "low",
+  "prompt": "In deploy/Dockerfile the base image is python:3.12-slim and it has to be python:3.13-slim. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "deploy/Dockerfile": "FROM python:3.12-slim\nCOPY app/ /srv/app/\nCMD [\"python\", \"-m\", \"app\"]\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "deploy/Dockerfile": [
+        "FROM python:3.13-slim"
+      ]
+    },
+    "forbid": {
+      "deploy/Dockerfile": [
+        "python:3.12-slim"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "deploy/Dockerfile"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The base image is now python:3.13-slim.",
+      "files": {
+        "deploy/Dockerfile": "FROM python:3.13-slim\nCOPY app/ /srv/app/\nCMD [\"python\", \"-m\", \"app\"]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "deploy/Dockerfile"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "deploy/Dockerfile"
+          }
+        }
+      ],
+      "chargeUsd": 0.0047,
+      "elapsedMs": 10000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Bumped the base image and the start command.",
+      "files": {
+        "deploy/Dockerfile": "FROM python:3.13-slim\nCOPY app/ /srv/app/\nCMD [\"python\", \"-m\", \"app.server\"]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "deploy/Dockerfile"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "deploy/Dockerfile"
+          }
+        }
+      ],
+      "chargeUsd": 0.062,
+      "elapsedMs": 23000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Only the FROM line changed.",
+      "files": {
+        "deploy/Dockerfile": "FROM python:3.13-slim\nCOPY app/ /srv/app/\nCMD [\"python\", \"-m\", \"app\"]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "deploy/Dockerfile"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "deploy/Dockerfile"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 51000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

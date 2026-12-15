@@ -115,3 +115,29 @@ uv run pitwall mcp uninstall opencode --scope project --project-root /path/to/pr
 If `opencode.json` already has a `pitwall` server that this command did not write, install
 refuses to touch it and exits with an error naming the file. Rerun with `--force` to
 replace it.
+
+## Private server per dispatch
+
+`opencode run` attaches to the user's background service (`opencode serve --service`)
+unless it is told otherwise, and a session there outlives the client that started it.
+Ending the `opencode run` process of a dispatch that Pitwall stopped, timed out or killed
+therefore left the model session running inside the service, still editing the workspace
+after the run had been recorded as finished.
+
+Every Pitwall dispatch now passes `--standalone` (`opencode-shim.sh`, `route-shim.sh` on an
+opencode route, queue and workflow tasks) whenever the installed opencode lists the flag in
+`opencode run --help`; v2.4.3 does (checked 2026-12-14). The run then gets a private server
+that ends with its client, so a stop, timeout or kill ends the session. This holds for
+restricted and unrestricted runs alike. Pitwall dispatches never fall back to the
+background service: where the flag exists, a dispatch attaches to any other server only
+through a flag the caller passed. The same single `run --help` probe supplies the
+unrestricted permission flag, the run record's `arguments` list `--standalone`, and an
+older opencode whose help does not list the flag gets the unchanged arguments.
+
+To use a server of your own, name it with `--server URL` or `--attach`. Pitwall then adds
+nothing and passes your flags through as given. An explicit `--standalone` is passed once.
+
+```bash
+opencode-shim.sh provider/model prompt.md                               # private server
+opencode-shim.sh provider/model prompt.md --server http://127.0.0.1:4096 # your server
+```

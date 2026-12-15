@@ -58,9 +58,19 @@ EXPORTER_PORT=18090
 
 # Fail fast if any journey port is already bound — otherwise the suite would
 # silently exercise a stale server from a previous (crashed) run.
+# The listener table is read once into a variable: in `ss | grep -q` the grep
+# exits on the first hit, ss dies of SIGPIPE (141), and pipefail turns a bound
+# port into a silent pass.
+# If `ss` itself is missing or fails, the read is fatal: an unreadable table
+# must never be read as "no port in use" and let the suite run against stale
+# servers.
 if ! in_process "${JOURNEY_FILTER}"; then
+    if ! listeners="$(ss -tln 2>/dev/null)"; then
+        printf '[journeys] FATAL: cannot read listening ports (ss -tln failed)\n' >&2
+        exit 2
+    fi
     for port in ${API_PORT} ${WEBHOOK_PORT} ${AUTH_API_PORT} ${RATE_API_PORT} ${BUDGET_API_PORT} ${EXPORTER_PORT}; do
-        if ss -tln 2>/dev/null | grep -q ":${port} "; then
+        if grep -q ":${port} " <<<"${listeners}"; then
             printf '[journeys] FATAL: port %s already in use — kill the stale process first\n' "${port}" >&2
             exit 2
         fi
@@ -142,7 +152,11 @@ asyncio.run(main())
 "
 }
 
-db_expect() { db_query "$1" | grep -q "$2"; }
+db_expect() { # db_expect <sql> <regex> — rows are read once; `db_query | grep -q` SIGPIPEs the query under pipefail
+    local rows
+    rows="$(db_query "$1")" || return 1
+    grep -q "$2" <<<"${rows}"
+}
 
 wait_for_url() { # wait_for_url <url> <seconds>
     local url="$1" deadline=$(( $(date +%s) + $2 ))
@@ -531,7 +545,10 @@ j20() {
         start_bg exporter.log uv run pitwall-cost-exporter
     check ${id} "exporter healthy" \
         wait_for_url "http://127.0.0.1:${EXPORTER_PORT}/metrics" 30 || ok=0
-    if ! curl -s "http://127.0.0.1:${EXPORTER_PORT}/metrics" | grep -q "^pitwall_"; then
+    # The body is read once: `curl | grep -q` can SIGPIPE curl, and pipefail then reports present metrics as missing.
+    local metrics
+    if ! metrics="$(curl -s "http://127.0.0.1:${EXPORTER_PORT}/metrics")" \
+        || ! grep -q "^pitwall_" <<<"${metrics}"; then
         journey_fail ${id} "no pitwall_ metrics in /metrics"; ok=0
     fi
     [ ${ok} -eq 1 ] && journey_pass "${id} cost exporter"

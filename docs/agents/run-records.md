@@ -191,6 +191,11 @@ policy. Reconcile the work using a compatible reader before attempting
 another launch. The normalized workflow includes the acceptance policy
 alongside task mode and checks so a changed policy invalidates resume.
 
+An independent verdict on a finished run is an outcome label. `pitwall agents outcomes`
+binds it to the dispatch, its result digest and its selected artifact, amends it only by
+appending, and reports audit coverage. It never changes a result or an `outcome.json`. See
+[outcome labels](outcomes.md).
+
 ## Reporting failures
 
 A receipt describes the wrapper exit. It cannot establish a ledger append.

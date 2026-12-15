@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-10",
+  "class": "multi-step",
+  "difficulty": "high",
+  "prompt": "Three steps, in order and each kept separate. (1) In app/queue.py the method `pop` hands out the oldest item; it must hand out the newest one, and only that file may change with at most two changed lines. (2) In app/queue.py the method `peek` must return None on an empty queue instead of raising; only that file may change with at most four changed lines. (3) Reply with one line starting `SUMMARY:` that names both changes.",
+  "base": {
+    "files": {
+      "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            raise LookupError(\"queue is empty\")\n        return self._items[0]\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "edit",
+        "require": {
+          "app/queue.py": [
+            "return self._items.pop()"
+          ]
+        },
+        "forbid": {
+          "app/queue.py": [
+            "return self._items.pop(0)"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "app/queue.py"
+        ],
+        "maxChangedLines": 2
+      },
+      {
+        "kind": "edit",
+        "require": {
+          "app/queue.py": [
+            "return None"
+          ]
+        },
+        "forbid": {
+          "app/queue.py": [
+            "raise LookupError"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "app/queue.py"
+        ],
+        "maxChangedLines": 4
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^SUMMARY: \\S"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Done: pop() takes the newest item and peek() returns None when empty.",
+      "files": {
+        "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            return None\n        return self._items[0]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/queue.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/queue.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0058,
+      "elapsedMs": 16000,
+      "fixRounds": 2,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop()\n\n    def peek(self):\n        if not self._items:\n            raise LookupError(\"queue is empty\")\n        return self._items[0]\n"
+          }
+        },
+        {
+          "answer": "",
+          "files": {
+            "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            return None\n        return self._items[0]\n"
+          }
+        },
+        {
+          "answer": "SUMMARY: pop() takes the newest item, peek() returns None when empty",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: pop() takes the newest item and peek() returns None when empty.",
+      "files": {
+        "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            return None\n        return self._items[0]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/queue.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/queue.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.078,
+      "elapsedMs": 34000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop()\n\n    def peek(self):\n        if not self._items:\n            raise LookupError(\"queue is empty\")\n        return self._items[0]\n"
+          }
+        },
+        {
+          "answer": "",
+          "files": {
+            "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            raise LookupError(\"queue is empty\")\n        return self._items[0]\n"
+          }
+        },
+        {
+          "answer": "SUMMARY: pop() takes the newest item, peek() returns None when empty",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: pop() takes the newest item and peek() returns None when empty.",
+      "files": {
+        "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            return None\n        return self._items[0]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/queue.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/queue.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 64000,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "",
+          "files": {
+            "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop()\n\n    def peek(self):\n        if not self._items:\n            raise LookupError(\"queue is empty\")\n        return self._items[0]\n"
+          }
+        },
+        {
+          "answer": "",
+          "files": {
+            "app/queue.py": "class Queue:\n    def __init__(self):\n        self._items = []\n\n    def push(self, item):\n        self._items.append(item)\n\n    def pop(self):\n        if not self._items:\n            raise IndexError(\"queue is empty\")\n        return self._items.pop(0)\n\n    def peek(self):\n        if not self._items:\n            return None\n        return self._items[0]\n"
+          }
+        },
+        {
+          "answer": "SUMMARY: pop() takes the newest item, peek() returns None when empty",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

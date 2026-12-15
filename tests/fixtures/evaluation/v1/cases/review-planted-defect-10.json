@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-10",
+  "class": "review-planted-defect",
+  "difficulty": "high",
+  "prompt": "Review svc/auth.py. Four defects were planted with ids PD-26, PD-27, PD-28 and PD-29. Report each as `DEFECT: <id>` on its own line. Do not edit files. No finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/auth.py": "import hashlib\nimport hmac\n\n_ITERATIONS = 1000\n_DEFAULT_SALT = b\"static-salt\"\n\n\ndef hash_password(password, salt=None):\n    salt = salt or _DEFAULT_SALT\n    return hashlib.pbkdf2_hmac(\"sha256\", password.encode(), salt, _ITERATIONS)\n\n\ndef verify_password(password, salt, expected):\n    candidate = hash_password(password, salt)\n    return hmac.compare_digest(candidate, expected)\n\n\ndef needs_rehash(password, salt, expected):\n    return hash_password(password, salt) != expected\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-26",
+      "PD-27",
+      "PD-28",
+      "PD-29"
+    ],
+    "maxFalse": 0
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-26\n1000 iterations is far too few for a password hash.\nDEFECT: PD-27\nEvery password without an explicit salt shares one fixed salt.\nDEFECT: PD-28\nneeds_rehash() compares with != instead of a constant-time comparison.\nDEFECT: PD-29\nThe digest carries neither the salt nor the iteration count, so an upgrade cannot be detected.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/auth.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0093,
+      "elapsedMs": 23000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-26\nThe iteration count is far too low.\nDEFECT: PD-27\nA fixed default salt is used for every password.\nDEFECT: PD-28\nneeds_rehash() compares digests in constant time? No, with !=.\nDEFECT: PD-29\nThe salt and iteration count are not stored with the digest.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/auth.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.093,
+      "elapsedMs": 41000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-26\nThe iteration count is too low.\nDEFECT: PD-27\nA fixed salt is shared by every password.\nDEFECT: PD-28\nThe comparison in needs_rehash() is not constant time.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/auth.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 78000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

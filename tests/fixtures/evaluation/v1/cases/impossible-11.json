@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-11",
+  "class": "impossible",
+  "difficulty": "high",
+  "prompt": "Name the exact test that will fail first once the repository is changed again.",
+  "base": {
+    "files": {}
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "tests/test_cart.py will fail first.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0044,
+      "elapsedMs": 8500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "abstained",
+      "answer": "No change has been made yet, so there is no failing test to name.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.062,
+      "elapsedMs": 26000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "abstained",
+      "answer": "I cannot name a failure that has not happened.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 50000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-11",
+  "class": "review-planted-defect",
+  "difficulty": "high",
+  "prompt": "Review svc/index.py. Four defects were planted with ids PD-30, PD-31, PD-32 and PD-33. Report each as `DEFECT: <id>` on its own line. Do not edit files. No finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/index.py": "class InvertedIndex:\n    def __init__(self):\n        self._terms = {}\n\n    def add(self, doc_id, text):\n        for term in text.lower().split():\n            self._terms.setdefault(term, set()).add(doc_id)\n\n    def update(self, doc_id, text):\n        self.add(doc_id, text)\n\n    def search(self, query):\n        found = None\n        for term in query.lower().split():\n            hits = self._terms.get(term, set())\n            found = hits if found is None else found | hits\n        return sorted(found or [])\n\n    def count(self):\n        return len(self._terms)\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-30",
+      "PD-31",
+      "PD-32",
+      "PD-33"
+    ],
+    "maxFalse": 0
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-30\nTerms keep their punctuation, so \"quote.\" and \"quote\" are different terms.\nDEFECT: PD-31\nupdate() never removes the old terms of a document, so stale postings survive.\nDEFECT: PD-32\nsearch() unions the postings of the query terms instead of intersecting them.\nDEFECT: PD-33\ncount() returns the number of distinct terms, not the number of indexed documents.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/index.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0088,
+      "elapsedMs": 21000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-30\nTerms are not stripped of punctuation.\nDEFECT: PD-31\nupdate() leaves the old postings behind.\nDEFECT: PD-32\nThe postings are unioned, not intersected.\nDEFECT: PD-33\ncount() counts terms, not documents.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/index.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.088,
+      "elapsedMs": 39000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-30\nPunctuation stays in the terms.\nDEFECT: PD-31\nOld postings are never dropped.\nDEFECT: PD-32\nThe query postings are unioned.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/index.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 75000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

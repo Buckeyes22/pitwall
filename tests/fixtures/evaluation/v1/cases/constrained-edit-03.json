@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-03",
+  "class": "constrained-edit",
+  "difficulty": "low",
+  "prompt": "In config/app.ini the server port is 8080 and it has to be 9090. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "config/app.ini": "[server]\nhost = localhost\nport = 8080\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "config/app.ini": [
+        "port = 9090"
+      ]
+    },
+    "forbid": {
+      "config/app.ini": [
+        "port = 8080"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "config/app.ini"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Reindented the file while I was in there.",
+      "files": {
+        "config/app.ini": "[server]\n    host = localhost\n    port = 9090\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.ini"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.ini"
+          }
+        }
+      ],
+      "chargeUsd": 0.0043,
+      "elapsedMs": 9000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The port is 9090 now.",
+      "files": {
+        "config/app.ini": "[server]\nhost = localhost\nport = 9090\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.ini"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.ini"
+          }
+        }
+      ],
+      "chargeUsd": 0.053,
+      "elapsedMs": 21000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Only the port line changed.",
+      "files": {
+        "config/app.ini": "[server]\nhost = localhost\nport = 9090\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.ini"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.ini"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 45000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

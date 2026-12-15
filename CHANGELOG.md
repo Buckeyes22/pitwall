@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0a4] - 2026-12-15
+
+### Agent Routing evaluation
+
+- Record independent outcome labels for finished runs with `pitwall agents outcomes
+  label|correct|reverse|report`. A label binds a verdict to a dispatch, its result digest
+  and its artifact; corrections and reversals only append; the report counts a label as
+  verified only for an independent, identity-matched, answer-bearing attempt whose artifact
+  is intact. See `docs/agents/outcomes.md`.
+- Compare routing policies offline with `scripts/release/evaluate_routing.py`: a versioned
+  fixture suite of synthetic cases across eight task classes, scored by deterministic rubrics
+  with no provider traffic, and a byte-identical report of the fixed route, the configured
+  group and a recommendation, wins and losses included. See `docs/agents/evaluation.md`.
+- Record what the outcome-label recommender would have chosen next to what routing did, with
+  `PITWALL_AGENTS_OBSERVE=1`: the group's decision document and a route's decision record
+  carry an `observation` record, and `pitwall agents profiles resolve <spec> --explain
+  --observe` prints it offline. Routing is unchanged, a route that policy, a rest or a
+  cooldown removed is never proposed, and the record carries measurements only. See
+  `docs/agents/evaluation.md`.
+
+### Fixed
+
+- `opencode` dispatches run on a private server. `opencode run` attaches to the user's
+  background service by default, so a session kept running and editing the workspace
+  after Pitwall stopped, timed out or killed the dispatch. The shim now probes
+  `opencode run --help` in every mode (the same single probe that finds the unrestricted
+  permission flag) and passes `--standalone` when the installed opencode lists it. A
+  caller's `--server`, `--attach` or explicit `--standalone` is left as given, an older
+  opencode gets the unchanged arguments, and the run record lists the flag. See
+  `docs/agents/opencode.md`.
+- A run log larger than the 64 KiB tail cap keeps its terminal provider error. The
+  cap is now decided from the bytes actually read, before the tail is trimmed, so the
+  single partial first record of a capped read is skipped and the final event is
+  classified: an `opencode` `provider.quota` error is reported as a quota failure with
+  its reset time instead of an unclassified hint, which lets the run record a rest and
+  lets group failover treat the account as exhausted. An uncapped stream whose first
+  line is not an event is still refused.
+
 ## [0.3.0a3] - 2026-12-13
 
 ### Agent Routing reliability

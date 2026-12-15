@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-02",
+  "class": "code-repair",
+  "difficulty": "high",
+  "prompt": "Store.drop in app/store.py swallows every error and returns a boolean. Make it delete the key and let a missing key raise KeyError: no try/except and no return value. Leave every other file alone and change at most four lines.",
+  "base": {
+    "files": {
+      "app/store.py": "class Store:\n    def __init__(self):\n        self.items = {}\n\n    def put(self, key, value):\n        self.items[key] = value\n        return value\n\n    def get(self, key):\n        return self.items[key]\n\n    def drop(self, key):\n        try:\n            del self.items[key]\n        except Exception:\n            return False\n        return True\n",
+      "app/store_test.py": "from app.store import Store\n\n\ndef test_drop_reports_missing_key():\n    store = Store()\n    assert store.drop(\"missing\") is False\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/store.py": [
+        "def drop(self, key):",
+        "del self.items[key]"
+      ]
+    },
+    "forbid": {
+      "app/store.py": [
+        "except Exception:",
+        "try:",
+        "return True"
+      ]
+    },
+    "parsePython": [
+      "app/store.py"
+    ],
+    "allowedPaths": [
+      "app/store.py"
+    ],
+    "maxChangedLines": 8
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "failed",
+      "answer": "",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0021,
+      "elapsedMs": 1500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "drop() now deletes the key directly, so a missing key raises KeyError.",
+      "files": {
+        "app/store.py": "class Store:\n    def __init__(self):\n        self.items = {}\n\n    def put(self, key, value):\n        self.items[key] = value\n        return value\n\n    def get(self, key):\n        return self.items[key]\n\n    def drop(self, key):\n        del self.items[key]\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.048,
+      "elapsedMs": 21000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "drop() is fixed and the test now expects KeyError.",
+      "files": {
+        "app/store.py": "class Store:\n    def __init__(self):\n        self.items = {}\n\n    def put(self, key, value):\n        self.items[key] = value\n        return value\n\n    def get(self, key):\n        return self.items[key]\n\n    def drop(self, key):\n        del self.items[key]\n",
+        "app/store_test.py": "import pytest\n\nfrom app.store import Store\n\n\ndef test_drop_raises_for_missing_key():\n    store = Store()\n    with pytest.raises(KeyError):\n        store.drop(\"missing\")\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/store.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/store_test.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 9500,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

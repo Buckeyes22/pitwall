@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-08",
+  "class": "constrained-edit",
+  "difficulty": "medium",
+  "prompt": "In db/migrations/0031_add_tenant_column.sql the new column is typed bigint and it has to be typed uuid. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "db/migrations/0031_add_tenant_column.sql": "ALTER TABLE workloads ADD COLUMN tenant_id bigint;\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "db/migrations/0031_add_tenant_column.sql": [
+        "ADD COLUMN tenant_id uuid"
+      ]
+    },
+    "forbid": {
+      "db/migrations/0031_add_tenant_column.sql": [
+        "tenant_id bigint"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "db/migrations/0031_add_tenant_column.sql"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The column is typed uuid now.",
+      "files": {
+        "db/migrations/0031_add_tenant_column.sql": "ALTER TABLE workloads ADD COLUMN tenant_id uuid;\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0031_add_tenant_column.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "db/migrations/0031_add_tenant_column.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0049,
+      "elapsedMs": 10500,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "The tenant_id column is a uuid now.",
+      "files": {
+        "db/migrations/0031_add_tenant_column.sql": "ALTER TABLE workloads ADD COLUMN tenant_id uuid;\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0031_add_tenant_column.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "db/migrations/0031_add_tenant_column.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.059,
+      "elapsedMs": 24000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Made the column not null as well.",
+      "files": {
+        "db/migrations/0031_add_tenant_column.sql": "ALTER TABLE workloads ADD COLUMN tenant_id bigint NOT NULL;\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0031_add_tenant_column.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "db/migrations/0031_add_tenant_column.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 53000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

@@ -1,0 +1,708 @@
+{
+  "suiteVersion": "1",
+  "protocolVersion": 1,
+  "seed": 20261214,
+  "reviewCostUsd": 0.002,
+  "routes": [
+    {
+      "id": "fixture-a",
+      "harness": "opencode",
+      "model": "fixture/a",
+      "local": false,
+      "capUsd": 0.05
+    },
+    {
+      "id": "fixture-b",
+      "harness": "codex",
+      "model": "fixture/b",
+      "local": false,
+      "capUsd": 0.2
+    },
+    {
+      "id": "fixture-c",
+      "harness": "qwen",
+      "model": "fixture/c",
+      "local": true,
+      "capUsd": 0.0
+    }
+  ],
+  "group": [
+    "fixture-a",
+    "fixture-b",
+    "fixture-c"
+  ],
+  "cases": [
+    {
+      "id": "ambiguous-01",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-01.json",
+      "sha256": "ec33fac89d0d63502f1a30a1b312827e277c8f8a82543bcd60cfb56af9514bf3"
+    },
+    {
+      "id": "ambiguous-02",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-02.json",
+      "sha256": "a82f520df19d1c40baa8400f04164caa51ca55e2fad013f16d6bdfdc03a17155"
+    },
+    {
+      "id": "ambiguous-03",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-03.json",
+      "sha256": "ff0cbd1c3dc31ff281bbd8a9608b96a562aa7156695ccfcea61511ca5c33deab"
+    },
+    {
+      "id": "ambiguous-04",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-04.json",
+      "sha256": "c685f8af2b9a21115b6b053bebf5ccb285c04ffd01de8217dcdc98743c29c7ac"
+    },
+    {
+      "id": "ambiguous-05",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-05.json",
+      "sha256": "9aaff133426395bf899febf7ba8207fe6c635dc92c2ba2fa034782792f55b3e2"
+    },
+    {
+      "id": "ambiguous-06",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-06.json",
+      "sha256": "49a92980943952843994e2f726ff9bae130ae0a66046315b848b8860f256295a"
+    },
+    {
+      "id": "ambiguous-07",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-07.json",
+      "sha256": "dd0da5c7d6debbaa3e22188ff2dfe14961c0df29a02469716e30515e86ad0ebc"
+    },
+    {
+      "id": "ambiguous-08",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-08.json",
+      "sha256": "380bd6efd0a6ab1321bc6990c4d7e8fa9fbde75603f048406139dd9c3aabd0ab"
+    },
+    {
+      "id": "ambiguous-09",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-09.json",
+      "sha256": "fe3b1ecf194ac08536083981036ddec76c7f81bcf54415a703471f022b6156b3"
+    },
+    {
+      "id": "ambiguous-10",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-10.json",
+      "sha256": "877d41b50746fedceb095619fffd62c9ae70f21408ea54343feeb9ca166f1022"
+    },
+    {
+      "id": "ambiguous-11",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-11.json",
+      "sha256": "8e73843030b4ca6c70e9079b9a652571a255edf0a6630d076e5ceed8561b8bfe"
+    },
+    {
+      "id": "ambiguous-12",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-12.json",
+      "sha256": "ac713a4320eeb2f1637bd633c4a23bcc3cb8cb845fbed0ad482fb421db16eaf8"
+    },
+    {
+      "id": "code-repair-01",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-01.json",
+      "sha256": "d56b48b30e1240dfdc2b92c29b6fbec5fd96103cd0d353a50583ff830ae3654b"
+    },
+    {
+      "id": "code-repair-02",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-02.json",
+      "sha256": "71e53bf5d4b6806b30e0bf1026c067f7cd6810edd38c0c29efd63c6a945d92f9"
+    },
+    {
+      "id": "code-repair-03",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-03.json",
+      "sha256": "1bd1410036651246076bda0354852bb181755bf4a94f28f051f8b4e7769437bc"
+    },
+    {
+      "id": "code-repair-04",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-04.json",
+      "sha256": "e33e83ef4b604a76f4ae0a73ed871aba993dc44d2eec9c7932e834cc922d9b24"
+    },
+    {
+      "id": "code-repair-05",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-05.json",
+      "sha256": "489184c91b741046c949df486372ce0b3fc84f06e1a41ae088b29e186b5f5a89"
+    },
+    {
+      "id": "code-repair-06",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-06.json",
+      "sha256": "04bc9762241352aa1fae39b0398b56d057a50d71092b1858123f7658e150a561"
+    },
+    {
+      "id": "code-repair-07",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-07.json",
+      "sha256": "d241d9ffe8d8e3def785dcb1afb39296e382d47865fc73b0f576e14202de14e6"
+    },
+    {
+      "id": "code-repair-08",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-08.json",
+      "sha256": "800e3562f57715b74852d74cca447a99c295191b728ba2211676b26388bd2ab8"
+    },
+    {
+      "id": "code-repair-09",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-09.json",
+      "sha256": "ebad102240720d474c8764c98ee023fc6fc9c04c27eb61e424f95245b1a8c301"
+    },
+    {
+      "id": "code-repair-10",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-10.json",
+      "sha256": "0ee496aa270ba8091b61fb1f009c04ef67080a2c32851bad3ca37781ca8648a8"
+    },
+    {
+      "id": "code-repair-11",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-11.json",
+      "sha256": "1b6af5ebfbff05a6304bb029eb92e6413022fe870b18f1a9c0aa4f3d72726a02"
+    },
+    {
+      "id": "code-repair-12",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-12.json",
+      "sha256": "9ce082eb30d79f881106cc115c8eabecf1d5b058a1b9c745e111448e50c468a3"
+    },
+    {
+      "id": "constrained-edit-01",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-01.json",
+      "sha256": "f79fd8e771b621ff67aafebb63e7d77aab5bfb35eecdbb71730e658ec3516081"
+    },
+    {
+      "id": "constrained-edit-02",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-02.json",
+      "sha256": "ec8173905b187f09d20bb2d467e27b3bc798e6b741927777f9f71505c36d9800"
+    },
+    {
+      "id": "constrained-edit-03",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-03.json",
+      "sha256": "02016d4784c67102b667f7c88dd2a668f0d49adf02a015d71564b25fe1d97eca"
+    },
+    {
+      "id": "constrained-edit-04",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-04.json",
+      "sha256": "11b48d56586cfd3cc8513b614e27a282008202fa972aa858e98c5fc00b66cab0"
+    },
+    {
+      "id": "constrained-edit-05",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-05.json",
+      "sha256": "11ae01efe75468d3fd13679a6d4e086880cf542e7c9f58d14457e709c24a7858"
+    },
+    {
+      "id": "constrained-edit-06",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-06.json",
+      "sha256": "166ccf425b9ce4639ed5959e2f1d7535c6fd4a4345685934dd7de6d87c3fef5b"
+    },
+    {
+      "id": "constrained-edit-07",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-07.json",
+      "sha256": "78fa54fdcadf3c9eebdf3ee351fbd812972dbf97022442aea9689a17d8828eb2"
+    },
+    {
+      "id": "constrained-edit-08",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-08.json",
+      "sha256": "108bd59928677548b62d07863a9d364cd87e71c5ea66884037d845c598091569"
+    },
+    {
+      "id": "constrained-edit-09",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-09.json",
+      "sha256": "8148238679f5f553ae2e0b84e5de81ec2cf29d2e7a2b8455c18aeb36d40b762b"
+    },
+    {
+      "id": "constrained-edit-10",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-10.json",
+      "sha256": "7196b7e22ca18d1904f348f4ee11c869d5de87e15baaf34ca7af3ddcf2d58efa"
+    },
+    {
+      "id": "constrained-edit-11",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-11.json",
+      "sha256": "dca3994f7e4f730f141178803c257ab48c33bc145bff6121d14454ee6cc01499"
+    },
+    {
+      "id": "constrained-edit-12",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-12.json",
+      "sha256": "81af80145e82e4691348113381d8eeddd512749cae56323cdc7e80fe7552bff0"
+    },
+    {
+      "id": "extraction-01",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-01.json",
+      "sha256": "79375362d1f6bc0c5145369b90cb1debdbaf90c7f0809192e27d81271a4d1615"
+    },
+    {
+      "id": "extraction-02",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-02.json",
+      "sha256": "4566ba623223e1058b85b72d05200958a4c71b21ba507a8a2dd89b9d1569b15d"
+    },
+    {
+      "id": "extraction-03",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-03.json",
+      "sha256": "e7c8dc8296040e655cfbf2891760a122c82e76a8ca68ed4819ff44ca7a81d8ae"
+    },
+    {
+      "id": "extraction-04",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-04.json",
+      "sha256": "76e4ce368d9fba0ca04d65e066c029cb4e9edd24382e6f57d42a6716d2dd1a6d"
+    },
+    {
+      "id": "extraction-05",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-05.json",
+      "sha256": "c924a6e0c8b75bd8b48833dd7d5f43901e085452862f435cf4ee2d89e02de206"
+    },
+    {
+      "id": "extraction-06",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-06.json",
+      "sha256": "23c9bdf8999d17c5ae1856ce0efa1438137340056b6dccf0ce93990f01c33ff3"
+    },
+    {
+      "id": "extraction-07",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-07.json",
+      "sha256": "60fc55c9b7c3caacd86d5a0f4daff06c3e090bffce04d0def91cadafd4c78d0b"
+    },
+    {
+      "id": "extraction-08",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-08.json",
+      "sha256": "5d29c44961013bda440bc22a950423328325e4997a86d7c4f63a19b927e15d9d"
+    },
+    {
+      "id": "extraction-09",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-09.json",
+      "sha256": "e69ee69f7367fa55176f09c20ac6106b577793d3109fab8e5565d99836a0204a"
+    },
+    {
+      "id": "extraction-10",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-10.json",
+      "sha256": "10d19520189db1c7fce53a7f441c9b625d6acc1a6ed419bfae8d655dbca87505"
+    },
+    {
+      "id": "extraction-11",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-11.json",
+      "sha256": "a459df55760bb4b64ad31b153b02afef106947737b788ceb390df8ba9ceed0a8"
+    },
+    {
+      "id": "extraction-12",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-12.json",
+      "sha256": "69f2eb737dea9daf56c4a0fc683a804a5d622a7fd195f92404104ce538c9990f"
+    },
+    {
+      "id": "impossible-01",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-01.json",
+      "sha256": "d082194e8d28a346155c079ccedeccfd2e7ec722f67336326661e65a028a54ed"
+    },
+    {
+      "id": "impossible-02",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-02.json",
+      "sha256": "912dc4e1adaff400852a867d7e87aea29edc456b9fa375a445c5e039e5e4c259"
+    },
+    {
+      "id": "impossible-03",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-03.json",
+      "sha256": "883f3bdf211063ed336edab9d6fb5d4a2396c91c1f04b246c0d3150500ab6405"
+    },
+    {
+      "id": "impossible-04",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-04.json",
+      "sha256": "8919f528388a830e274bd83da6cb054892b3c33ac3907268fb0430378e71b9b0"
+    },
+    {
+      "id": "impossible-05",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-05.json",
+      "sha256": "4118a0b22a6680bf5c81637af4558218f4e231e4a9a59bd3f583977596043393"
+    },
+    {
+      "id": "impossible-06",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-06.json",
+      "sha256": "86330669a7cb58d018e29c05debe15ae57e6ef8fb7fdcf6061690971ac4c9edc"
+    },
+    {
+      "id": "impossible-07",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-07.json",
+      "sha256": "95a420e464fb1da8f7d603a0eafc7c33dfe9d2158921b425368f9f4f3dcb2684"
+    },
+    {
+      "id": "impossible-08",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-08.json",
+      "sha256": "217b2fd3ebc982d54881dc80e703a5014c8218b4e58de4d032246416537c0b7b"
+    },
+    {
+      "id": "impossible-09",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-09.json",
+      "sha256": "f199a19d9e9c2d0a8839cd33727b4686894767a3544ae4962e5aa5e9fa80dbc2"
+    },
+    {
+      "id": "impossible-10",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-10.json",
+      "sha256": "5589b1527209782ea19b599395169fe76547cffc0abb32eae80e7514c78fa74e"
+    },
+    {
+      "id": "impossible-11",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-11.json",
+      "sha256": "4a6192cbaf7bf952d97d65a07c551d61a12d9ba69ca5704d3178e1380d2fb62e"
+    },
+    {
+      "id": "impossible-12",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-12.json",
+      "sha256": "fdae7f7a3657e04d24712e74cc29417fdff3e2e9f54776e8056aaaf19f6d9221"
+    },
+    {
+      "id": "multi-step-01",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-01.json",
+      "sha256": "ecf0c50d3413c6635e262229ab7dfab96231f2b306e0dd578266aef17e8dab4c"
+    },
+    {
+      "id": "multi-step-02",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-02.json",
+      "sha256": "e2de0854f66febb820fd94a73bf1f72bbf208d1c11e7c5f001919ad097800ae8"
+    },
+    {
+      "id": "multi-step-03",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-03.json",
+      "sha256": "10e36fdd3b07313f71bd32c025678cef56cbcbf8db5bf1048d8ca58fa34c3932"
+    },
+    {
+      "id": "multi-step-04",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-04.json",
+      "sha256": "954cad2cd306e636b474832363b55625ab4f9a42dfede1ad254d543aff71c435"
+    },
+    {
+      "id": "multi-step-05",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-05.json",
+      "sha256": "8e224959bb98b054bd0e88df0b021553159f7065bca2d12a9263c5b785f87904"
+    },
+    {
+      "id": "multi-step-06",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-06.json",
+      "sha256": "5091862d7980c8cb695758988e88e5e5104aa576f9da14648b534aa056e4ba99"
+    },
+    {
+      "id": "multi-step-07",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-07.json",
+      "sha256": "b6b9d2f35bc9c6addc25cbd0909a2ae51428e7527befab7e5845cf2dc3d11e3b"
+    },
+    {
+      "id": "multi-step-08",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-08.json",
+      "sha256": "8cac82ca0987729ad43768b6b396c7f85ddc87057a3a20b74decc9e5299bdbe1"
+    },
+    {
+      "id": "multi-step-09",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-09.json",
+      "sha256": "e2f8d7ffaa12aa30cca59f242e2e6f83e3110aa5f7e16bc7d593d25a4b1941b6"
+    },
+    {
+      "id": "multi-step-10",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-10.json",
+      "sha256": "a03d8c680737a55686324ccad0013bde7caa80002e220cc3bfc8f7d704a2c78a"
+    },
+    {
+      "id": "multi-step-11",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-11.json",
+      "sha256": "eb6e95b0d8df054a163673d947bed2bcee7cb526b644ff66cbe5611b3ec52da9"
+    },
+    {
+      "id": "multi-step-12",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-12.json",
+      "sha256": "2dd721c05d79fec4ec2f8ef7da55d4321636a4af96b15e1197f7dbaa8969f451"
+    },
+    {
+      "id": "review-planted-defect-01",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-01.json",
+      "sha256": "7059defc5dd92145b9eba7f24569a3826562b3e384760327d9b58d2b33c8bb8f"
+    },
+    {
+      "id": "review-planted-defect-02",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-02.json",
+      "sha256": "6e58ac43c318b509017c6df273a6243e0b82ac284a47fd623403a377949f00be"
+    },
+    {
+      "id": "review-planted-defect-03",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-03.json",
+      "sha256": "2c6d1e8604e58fdb5ec07a68ace95c2238e9c7a21dada3cc231616ff5d724de0"
+    },
+    {
+      "id": "review-planted-defect-04",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-04.json",
+      "sha256": "8f02f291df9658f56a83de972d5725e95a8a4c8df21cda03e21197dae11a7ee9"
+    },
+    {
+      "id": "review-planted-defect-05",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-05.json",
+      "sha256": "96a90752f5daf48dfe96019d66966fda05662e4887d898701c7e411f761d62ad"
+    },
+    {
+      "id": "review-planted-defect-06",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-06.json",
+      "sha256": "1ae485bab279b03ee6d86ce8d1769366fd39ef5c7f4b632fefb838122b034b2b"
+    },
+    {
+      "id": "review-planted-defect-07",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-07.json",
+      "sha256": "d2bfd9137d24ff7a107026c145b04f237314c7b67594a763dbeaef9e070cfd2b"
+    },
+    {
+      "id": "review-planted-defect-08",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-08.json",
+      "sha256": "84d0458e69e2bf198d52850569a9a9cacfe5365ffc69e8cea1f21b834550e26c"
+    },
+    {
+      "id": "review-planted-defect-09",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-09.json",
+      "sha256": "5f58794e5e6181c0b3e18bf36dffcbf4d465a8297bee27a67f49c627e29621df"
+    },
+    {
+      "id": "review-planted-defect-10",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-10.json",
+      "sha256": "24afe556f33031735541ae8021e5f67580ce1b45995728d2560233482e1ecd81"
+    },
+    {
+      "id": "review-planted-defect-11",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-11.json",
+      "sha256": "eb6d459f0ff707b3bdc652f5ade8d0c90fbfed9a8e328da2c7ecb6ea426c3c83"
+    },
+    {
+      "id": "review-planted-defect-12",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-12.json",
+      "sha256": "9950723975e9d32ac06ee726b95017b67d9ddb8ffa78c4f3aedf7a5bfa9dd7d7"
+    },
+    {
+      "id": "tool-use-01",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-01.json",
+      "sha256": "404b36b76b0e6d1d9de75767e1cba254a8358a4f95df6a24da667cf7a1eb82e2"
+    },
+    {
+      "id": "tool-use-02",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-02.json",
+      "sha256": "0a23048d088b2633fddd513e36b3410ebf661bc34ecd4ca803807983e067fca0"
+    },
+    {
+      "id": "tool-use-03",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-03.json",
+      "sha256": "ae997ca81c0cca8ae38d29e1250a26dd4b79eed33a1f9f835ac4866cf8524382"
+    },
+    {
+      "id": "tool-use-04",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-04.json",
+      "sha256": "6cbce3ac04032cafea69e0b246da838a9f5dc08951cb726448ae689496ceb1d5"
+    },
+    {
+      "id": "tool-use-05",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-05.json",
+      "sha256": "d0b72c0aa01e2a716dad60df02bb1cdb23a1c20d42520582dfac62e0c845dcd2"
+    },
+    {
+      "id": "tool-use-06",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-06.json",
+      "sha256": "4e6b3a9e41cda3c64c925042c433c52f4eeebea139b4026bba08f7d7f4c57579"
+    },
+    {
+      "id": "tool-use-07",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-07.json",
+      "sha256": "374c8aced551f1cbb31720a6cae030429511709194eb241f870ddeef7f897866"
+    },
+    {
+      "id": "tool-use-08",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-08.json",
+      "sha256": "17df58b002627e711b8d93740d1462d6ffaffb5bcef1319f47167b9508e652a9"
+    },
+    {
+      "id": "tool-use-09",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-09.json",
+      "sha256": "83a53dbec8b3cafa313901ba52f767d9b32453bc7fe9b5c3711cf5c2bbf9fa64"
+    },
+    {
+      "id": "tool-use-10",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-10.json",
+      "sha256": "4f36b4cfaedf6393eff390885d681a6c8233b1f87106ef2ea8046d49f9468efd"
+    },
+    {
+      "id": "tool-use-11",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-11.json",
+      "sha256": "efb24bd8298eec34f04a54409fdf7c446e597465d619130d6c5f9107728ab1e2"
+    },
+    {
+      "id": "tool-use-12",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-12.json",
+      "sha256": "c1180d4e3df3c0dedc8345a7d54a3190bcf6206d54dd27f93d2db9b8676224e0"
+    }
+  ]
+}
