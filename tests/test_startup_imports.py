@@ -6,6 +6,7 @@ Harness shims and the steering hook run once per tool call, so ``pitwall agents 
 
 from __future__ import annotations
 
+import os
 import select
 import subprocess
 import sys
@@ -91,27 +92,30 @@ def test_direct_shim_dispatch_imports_no_command_only_modules(tmp_path: Path) ->
 
 
 def test_inbox_watch_imports_no_heavy_modules(tmp_path: Path) -> None:
+    # stderr stays binary and is read straight off the fd with os.read(). A text pipe pulls a whole
+    # burst of lines into a user-space buffer, select() then reports the pipe empty although the
+    # marker line is sitting in that buffer, and communicate() drops the buffer when it reads the fd.
     process = subprocess.Popen(
         [sys.executable, "-X", "importtime", "-m", "pitwall", "agents", "inbox", "--watch"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
-        text=True,
         env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)},
     )
-    stderr_lines: list[str] = []
+    stderr_bytes = bytearray()
     try:
         assert process.stderr is not None
-        deadline = time.monotonic() + 20
+        stderr_fd = process.stderr.fileno()
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
-            ready, _, _ = select.select([process.stderr], [], [], 0.1)
+            ready, _, _ = select.select([stderr_fd], [], [], 0.1)
             if not ready:
                 continue
-            line = process.stderr.readline()
-            if not line:
+            chunk = os.read(stderr_fd, 65536)
+            if not chunk:
                 break
-            stderr_lines.append(line)
-            if "| pitwall.agents.ask_watch" in line:
+            stderr_bytes += chunk
+            if b"| pitwall.agents.ask_watch" in stderr_bytes:
                 break
     finally:
         # The watcher runs until signalled. A loaded machine can delay its SIGTERM exit, so
@@ -124,8 +128,8 @@ def test_inbox_watch_imports_no_heavy_modules(tmp_path: Path) -> None:
         except subprocess.TimeoutExpired:
             process.kill()
             _, remaining = process.communicate()
-        stderr_lines.append(remaining)
-    stderr = "".join(stderr_lines)
+        stderr_bytes += remaining
+    stderr = bytes(stderr_bytes).decode("utf-8", errors="replace")
     modules = {
         line.rsplit("|", 1)[1].strip()
         for line in stderr.splitlines()
