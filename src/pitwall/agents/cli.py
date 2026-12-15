@@ -459,6 +459,185 @@ def _outcomes(args: argparse.Namespace) -> int:
     return 0
 
 
+# sysexits.h: an input file was missing, unreadable or malformed. The adaptive gate returns it for
+# a report or an audit document it cannot read; never EX_CONFIG, which names a route problem.
+_EX_DATAERR = 65
+
+
+def _explain_adaptive_record(
+    spec: str,
+    config: Mapping[str, Any],
+    trace: Mapping[str, Any],
+    task_class: str | None,
+) -> dict[str, Any] | None:
+    """The adaptive decision for a group that opted in, or none for every other spec.
+
+    A group without an ``adaptive`` table, a single route and an unknown spec return
+    none, so explain output stays byte-identical. The call writes no file.
+    """
+
+    groups = config.get("groups")
+    if not isinstance(groups, Mapping):
+        return None
+    from .profiles_resolve import explain_adaptive, parse_spec
+
+    try:
+        name, _override = parse_spec(spec)
+    except UsageError:
+        return None
+    block = groups.get(name)
+    if not isinstance(block, Mapping) or not isinstance(block.get("adaptive"), Mapping):
+        return None
+    return explain_adaptive(
+        spec,
+        env=os.environ,
+        config=config,
+        trace=trace,
+        task_class_argument=task_class,
+    )
+
+
+def _print_adaptive_status(document: Mapping[str, Any]) -> None:
+    """Text form of :func:`adaptive.status_document`."""
+
+    line = f"switch: {document['switch']}"
+    if document.get("override") is True:
+        line += " (overridden off by PITWALL_AGENTS_ADAPTIVE)"
+    print(line)
+    groups = document.get("groups")
+    if isinstance(groups, list) and groups:
+        for group in groups:
+            classes = group.get("classes") if isinstance(group, Mapping) else None
+            names = ",".join(str(item) for item in classes) if isinstance(classes, list) else ""
+            cohort = group.get("cohortPercent") if isinstance(group, Mapping) else None
+            shown = cohort if isinstance(cohort, int) and not isinstance(cohort, bool) else "-"
+            group_name = group.get("group") if isinstance(group, Mapping) else None
+            print(f"group {group_name}: classes {names} cohort {shown}%")
+    else:
+        print("no opted-in groups")
+    verdicts = document.get("verdicts")
+    if isinstance(verdicts, Mapping) and verdicts:
+        for name, verdict in verdicts.items():
+            if not isinstance(verdict, Mapping):
+                continue
+            revision = verdict.get("policyRevision")
+            short = revision[:12] if isinstance(revision, str) and revision else "-"
+            decision_id = verdict.get("decisionId") or "-"
+            print(f"class {name}: {verdict.get('verdict')} {decision_id} {short}")
+    else:
+        error = document.get("decisionsError")
+        if isinstance(error, str) and error:
+            print(f"decisions: unreadable ({error})")
+        else:
+            print("no decisions")
+
+
+def _adaptive_switch(args: argparse.Namespace) -> int:
+    """``status``, ``enable`` and ``disable``. ``adaptive`` is imported here, not at startup.
+
+    ``disable`` writes the switch and reads neither the profiles file nor the decision
+    store. ``enable`` reads only the decision store, for the promotion note. ``status``
+    still needs the profiles file, so it can list opted-in groups.
+    """
+
+    from . import adaptive
+
+    if args.adaptive_command == "disable":
+        try:
+            adaptive.set_switch(os.environ, "off")
+        except (OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        print("adaptive switch: off")
+        return 0
+    if args.adaptive_command == "enable":
+        try:
+            adaptive.set_switch(os.environ, "on")
+        except (OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        print("adaptive switch: on")
+        if not adaptive.store_has_promotion(os.environ):
+            print("note: no class is promoted; every group keeps configured order")
+        return 0
+    try:
+        _registry, config, _home = _routes_context()
+    except (ProfilesError, RegistryError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return EX_CONFIG
+    document = adaptive.status_document(os.environ, config)
+    if args.json_output:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        _print_adaptive_status(document)
+    return 0
+
+
+def _adaptive(args: argparse.Namespace) -> int:
+    """Judge an evaluation report, read the store, or set the switch.
+
+    ``adaptive`` and ``adaptive_gate`` are imported inside the branch that needs them.
+    """
+
+    if args.adaptive_command in {"status", "enable", "disable"}:
+        return _adaptive_switch(args)
+    from . import adaptive_gate
+    from .run_store import utc_now
+
+    if args.adaptive_command == "decisions":
+        try:
+            records = adaptive_gate.load_decisions(os.environ)
+        except adaptive_gate.AdaptiveStoreError as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        current = adaptive_gate.current_verdicts(os.environ, records)
+        if args.json_output:
+            print(
+                json.dumps(
+                    {
+                        "current": [decision.to_record() for decision in current.values()],
+                        "records": len(records),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            for decision in current.values():
+                print(adaptive_gate.format_decision(decision))
+            print(f"records={len(records)}")
+        return 0
+    try:
+        report, report_digest = adaptive_gate.read_document(args.report)
+        audit, audit_digest = (
+            (None, None) if args.audit is None else adaptive_gate.read_document(args.audit)
+        )
+        decisions = adaptive_gate.evaluate_report(
+            report,
+            audit,
+            report_digest=report_digest,
+            audit_digest=audit_digest,
+            now=utc_now(),
+        )
+    except adaptive_gate.AdaptiveStoreError as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return _EX_DATAERR
+    if args.json_output:
+        print(
+            json.dumps([decision.to_record() for decision in decisions], indent=2, sort_keys=True)
+        )
+    else:
+        for decision in decisions:
+            print(adaptive_gate.format_decision(decision))
+    if args.record:
+        try:
+            adaptive_gate.record_decisions(os.environ, decisions)
+        except (adaptive_gate.AdaptiveStoreError, OSError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
 def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     """Resolve an omitted id from the current checkout's ``pitwall-agents/`` branch.
 
@@ -1834,8 +2013,8 @@ def _routes_resolve(
     if observe and not explain_output:
         print("pitwall agents profiles resolve: --observe requires --explain", file=sys.stderr)
         return 64
-    if task_class is not None and not observe:
-        print("pitwall agents profiles resolve: --task-class requires --observe", file=sys.stderr)
+    if task_class is not None and not explain_output:
+        print("pitwall agents profiles resolve: --task-class requires --explain", file=sys.stderr)
         return 64
     if explain_output:
         from . import policy as _policy
@@ -1882,6 +2061,7 @@ def _routes_resolve(
                 # observation mode, and says so in one line. An exception raised without a message
                 # is named by its class, so the line never comes out empty.
                 observation_error = str(exc) or type(exc).__name__
+        adaptive_record = _explain_adaptive_record(spec, config, trace, task_class)
         if json_output:
             document: dict[str, Any] = dict(trace)
             if observe:
@@ -1890,6 +2070,8 @@ def _routes_resolve(
                     if observation_error is not None
                     else observation
                 )
+            if adaptive_record is not None:
+                document["adaptive"] = adaptive_record
             print(json.dumps(document, indent=2, sort_keys=True))
         else:
             sys.stdout.write(route_explain.render_explain_text(trace))
@@ -1899,6 +2081,10 @@ def _routes_resolve(
                 from .profiles_resolve import render_observation_text
 
                 sys.stdout.write(render_observation_text(observation))
+            if adaptive_record is not None:
+                from .profiles_resolve import render_adaptive_text
+
+                sys.stdout.write(render_adaptive_text(adaptive_record))
         return 0
     from .profiles_resolve import resolve_profile
 
@@ -3171,6 +3357,63 @@ def _add_outcome_commands(subparsers: Any) -> None:
     )
 
 
+def _add_adaptive_commands(subparsers: Any) -> None:
+    adaptive = subparsers.add_parser(
+        "adaptive",
+        help="Judge an evaluation report, read the verdicts, and turn adaptive order on or off.",
+    )
+    adaptive_commands = adaptive.add_subparsers(dest="adaptive_command", required=True)
+    gate = adaptive_commands.add_parser(
+        "gate", help="Judge each held-out class of an evaluation report; write nothing by default."
+    )
+    gate.add_argument(
+        "--report",
+        type=Path,
+        required=True,
+        metavar="PATH",
+        help="The evaluation report (report.json, protocol v1).",
+    )
+    gate.add_argument(
+        "--audit",
+        type=Path,
+        metavar="PATH",
+        help="The audit document; without it every class is held as unaudited.",
+    )
+    gate.add_argument(
+        "--record", action="store_true", help="Append each decision to the decision store."
+    )
+    gate.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the decisions as JSON."
+    )
+    decisions = adaptive_commands.add_parser(
+        "decisions", help="Print the current verdict of each class and count the records."
+    )
+    decisions.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Print the current decision records and the record count as JSON.",
+    )
+    status = adaptive_commands.add_parser(
+        "status",
+        help="Show the switch, the opted-in groups and the current verdict of each class.",
+    )
+    status.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Print the status document as JSON.",
+    )
+    adaptive_commands.add_parser(
+        "enable",
+        help="Turn the adaptive switch on. Writes only the switch file.",
+    )
+    adaptive_commands.add_parser(
+        "disable",
+        help="Turn the adaptive switch off. Writes only the switch file.",
+    )
+
+
 def _add_doctor_commands(subparsers: Any) -> None:
     doctor = subparsers.add_parser(
         "doctor", help="Check the installation, harness CLIs, profiles, and channel; read-only."
@@ -3312,7 +3555,10 @@ def _add_routes_commands(subparsers: Any) -> None:
         "--task-class",
         dest="task_class",
         choices=_OUTCOME_CLASSES,
-        help="Task class the --observe recommendation reads evidence for; default PITWALL_AGENTS_TASK_CLASS, else other.",
+        help=(
+            "With --explain, the task class for the observation and the adaptive decision. "
+            "Default PITWALL_AGENTS_TASK_CLASS, else other."
+        ),
     )
     routes_probe = routes_commands.add_parser("probe", help="Probe a profile's endpoint.")
     routes_probe.add_argument("name")
@@ -3457,6 +3703,7 @@ def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     _add_dispatch_commands(subparsers)
     _add_run_commands(subparsers)
     _add_outcome_commands(subparsers)
+    _add_adaptive_commands(subparsers)
     _add_worktree_commands(subparsers)
     _add_shell_init_command(subparsers)
     _add_completion_command(subparsers)
@@ -3639,6 +3886,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "outcomes":
         return _outcomes(args)
+    if args.command == "adaptive":
+        return _adaptive(args)
     if args.runs_command == "list":
         return _runs_list(args.json_output)
     if args.runs_command == "path":

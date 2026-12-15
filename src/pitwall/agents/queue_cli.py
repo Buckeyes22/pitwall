@@ -38,6 +38,7 @@ _SETTABLE = (
     "dependsOn",
     "mode",
     "route",
+    "taskClass",
     "gates",
     "merge",
     "maxFixRounds",

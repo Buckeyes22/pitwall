@@ -11,7 +11,7 @@ harness registered.
 ## Install
 
 ```bash
-uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a4/pitwall-0.3.0a4-py3-none-any.whl
+uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a5/pitwall-0.3.0a5-py3-none-any.whl
 pitwall agents install
 ```
 
@@ -43,6 +43,10 @@ see the [migration guide](../operator/agents-migration.md).
 - [`outcomes.md`](outcomes.md) and [`evaluation.md`](evaluation.md): independent outcome labels
   for finished runs, and the offline fixture suite that compares routing policies.
 - [`evaluation-report-v1.md`](evaluation-report-v1.md): the Release 3 evaluation report for
+  fixture suite v1.
+- [`adaptive.md`](adaptive.md): opt-in adaptive member order, the comparison and safety
+  gate, and the switch.
+- [`adaptive-decision-v1.md`](adaptive-decision-v1.md): the Release 4 gate decision for
   fixture suite v1.
 - [`model-facts/`](model-facts/README.md): the sourced facts about models, harnesses, and hosts.
 - The [prompting references](../prompting/00-prompt-reference-index.md) hold the model-specific

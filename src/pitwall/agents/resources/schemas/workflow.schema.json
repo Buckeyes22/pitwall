@@ -87,6 +87,20 @@
       "properties": {
         "route": { "$ref": "#/$defs/route" },
         "mode": { "enum": ["read", "write"] },
+        "taskClass": {
+          "type": "string",
+          "enum": [
+            "code-repair",
+            "review-planted-defect",
+            "extraction",
+            "constrained-edit",
+            "tool-use",
+            "ambiguous",
+            "multi-step",
+            "impossible",
+            "other"
+          ]
+        },
         "expect": { "enum": ["answer", "change", "no-change", "transport"] },
         "strictIdentity": { "type": "boolean" },
         "requireVerification": { "type": "boolean" },

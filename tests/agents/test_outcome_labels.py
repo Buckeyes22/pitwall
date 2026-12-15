@@ -715,6 +715,54 @@ def test_correction_keeps_the_rejection_reason_of_the_label(tmp_path: Path) -> N
     assert _entry(env, run)["reason"] == "minor nits"
 
 
+def test_a_repeated_correction_is_refused_and_the_original_value_is_accepted(
+    tmp_path: Path,
+) -> None:
+    env = _env(tmp_path)
+    run = _run(tmp_path)
+    label = _label(env, run)  # difficulty defaults to "unknown"
+
+    outcome_labels.record_correction(env, label["labelId"], difficulty="high", now=LATER)
+    assert _entry(env, run)["difficulty"] == "high"
+
+    before = outcome_labels.labels_path(env).read_bytes()
+    with pytest.raises(
+        outcome_labels.OutcomeError, match="a correction must change at least one label field"
+    ):
+        outcome_labels.record_correction(env, label["labelId"], difficulty="high", now=LATER)
+    assert outcome_labels.labels_path(env).read_bytes() == before
+
+    # Correcting back to the original value must be accepted.
+    outcome_labels.record_correction(env, label["labelId"], difficulty="unknown", now=LATER)
+    assert outcome_labels.current_view(env)["outcomes"][0]["difficulty"] == "unknown"
+
+
+def test_a_correction_that_changes_one_of_two_named_fields_is_accepted(
+    tmp_path: Path,
+) -> None:
+    env = _env(tmp_path)
+    run = _run(tmp_path)
+    label = _label(env, run, difficulty="medium", fix_rounds=1)
+
+    correction = outcome_labels.record_correction(
+        env, label["labelId"], difficulty="medium", fix_rounds=2, now=LATER
+    )
+    assert correction["difficulty"] == "medium"
+    assert correction["fixRounds"] == 2
+    entry = outcome_labels.current_view(env)["outcomes"][0]
+    assert (entry["difficulty"], entry["fixRounds"]) == ("medium", 2)
+
+    # Repeating the same two-field correction is refused.
+    before = outcome_labels.labels_path(env).read_bytes()
+    with pytest.raises(
+        outcome_labels.OutcomeError, match="a correction must change at least one label field"
+    ):
+        outcome_labels.record_correction(
+            env, label["labelId"], difficulty="medium", fix_rounds=2, now=LATER
+        )
+    assert outcome_labels.labels_path(env).read_bytes() == before
+
+
 def test_reversal_requires_a_label_and_a_known_reason(tmp_path: Path) -> None:
     env = _env(tmp_path)
     run = _run(tmp_path)

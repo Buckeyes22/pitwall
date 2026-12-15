@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -1072,6 +1072,272 @@ def render_observation_text(observation: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _adaptive_error(members: Sequence[str]) -> dict[str, Any]:
+    """The record a failed adaptation leaves: configured order, reason ``error``."""
+
+    configured = [str(member) for member in members]
+    return {
+        "applied": False,
+        "reason": "error",
+        "decisionId": None,
+        "policyRevision": None,
+        "cohortPercent": None,
+        "configuredOrder": configured,
+        "appliedOrder": list(configured),
+        "recommenderReasons": [],
+    }
+
+
+def _placeholder_members(members: Sequence[str]) -> list[str]:
+    """Names that carry nothing from the member specs. Used when redaction itself fails."""
+
+    return [f"member-{index}" for index in range(1, len(members) + 1)]
+
+
+def _redacted_error_or_placeholders(
+    members: Sequence[str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+) -> dict[str, Any]:
+    """An ``error`` record. Raw member specs are never copied if redaction fails."""
+
+    try:
+        return _redact_adaptive_record(_adaptive_error(members), members, trace, redact)
+    except Exception:  # reason: redaction failing must not copy raw member specs
+        return _adaptive_error(_placeholder_members(members))
+
+
+def _adaptive_decision_or_fallback(
+    group_name: str,
+    members: Sequence[str],
+    *,
+    group_id: str,
+    config: Mapping[str, Any],
+    env: Mapping[str, str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+) -> dict[str, Any]:
+    """The adaptive decision, or an error record when it cannot be built."""
+
+    try:
+        return _adaptive_members(
+            group_name,
+            members,
+            group_id=group_id,
+            config=config,
+            env=env,
+            trace=trace,
+            redact=redact,
+        )[0]
+    except Exception:  # reason: a group decision still records that adaptation failed
+        return _redacted_error_or_placeholders(members, trace, redact)
+
+
+def _mark_not_dispatched(record: Mapping[str, Any]) -> dict[str, Any]:
+    """No member was attempted: keep the decision, and do not claim an order was applied."""
+
+    stamped = dict(record)
+    configured = [str(item) for item in stamped.get("configuredOrder") or []]
+    stamped["configuredOrder"] = configured
+    stamped["applied"] = False
+    stamped["reason"] = "not-dispatched"
+    stamped["appliedOrder"] = list(configured)
+    return stamped
+
+
+def _group_adaptive(config: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
+    groups = config.get("groups")
+    if not isinstance(groups, Mapping):
+        return None
+    block = groups.get(name)
+    if not isinstance(block, Mapping):
+        return None
+    table = block.get("adaptive")
+    return table if isinstance(table, Mapping) else None
+
+
+def _adaptive_names(
+    members: Sequence[str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+) -> dict[str, str]:
+    """Route names as the decision file shows them: the trace's, else redacted specs."""
+
+    names = {member: redact(member) for member in members}
+    raw = trace.get("candidates") if isinstance(trace, Mapping) else None
+    if not isinstance(raw, list) or len(raw) != len(members):
+        return names
+    for member, candidate in zip(members, raw, strict=True):
+        if isinstance(candidate, Mapping):
+            route = candidate.get("route")
+            if isinstance(route, str) and route:
+                names[member] = route
+    return names
+
+
+def _redact_adaptive_record(
+    record: Mapping[str, Any],
+    members: Sequence[str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+) -> dict[str, Any]:
+    names = _adaptive_names(members, trace, redact)
+    redacted = dict(record)
+    redacted["configuredOrder"] = [
+        names.get(str(item), redact(str(item))) for item in record["configuredOrder"]
+    ]
+    redacted["appliedOrder"] = [
+        names.get(str(item), redact(str(item))) for item in record["appliedOrder"]
+    ]
+    return redacted
+
+
+def _adaptive_members(
+    group_name: str,
+    members: Sequence[str],
+    *,
+    group_id: str,
+    config: Mapping[str, Any],
+    env: Mapping[str, str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+    task_class_argument: str | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """The redacted adaptive record and the raw order the member loop walks.
+
+    A group with no adaptive table is decided without loading the recommender.
+    A trace that does not line up with the members raises, and the caller keeps
+    configured order.
+    """
+
+    from . import adaptive as adaptive_order
+
+    configured = [str(member) for member in members]
+    table = _group_adaptive(config, group_name)
+    if table is None:
+        record = adaptive_order.decide_order(
+            group=group_name,
+            group_id=group_id,
+            members=configured,
+            eligible=[],
+            adaptive_config=None,
+            task_class=None,
+            env=env,
+            identities={},
+        )
+        return _redact_adaptive_record(record, configured, trace, redact), list(configured)
+
+    raw = trace.get("candidates") if isinstance(trace, Mapping) else None
+    if not isinstance(raw, list) or len(raw) != len(configured):
+        raise ValueError("adaptive trace does not match the group members")
+    candidates = [item for item in raw if isinstance(item, Mapping)]
+    if len(candidates) != len(configured):
+        raise ValueError("adaptive trace does not match the group members")
+    eligible: list[str] = []
+    identities: dict[str, tuple[str | None, str | None]] = {}
+    for member, candidate in zip(configured, candidates, strict=True):
+        harness = candidate.get("harness")
+        model = candidate.get("model")
+        identities[member] = (
+            harness if isinstance(harness, str) and harness else None,
+            model if isinstance(model, str) and model else None,
+        )
+        if candidate.get("eligible") is True:
+            eligible.append(member)
+    record = adaptive_order.decide_order(
+        group=group_name,
+        group_id=group_id,
+        members=configured,
+        eligible=eligible,
+        adaptive_config=table,
+        task_class=observation_task_class(env, argument=task_class_argument),
+        env=env,
+        identities=identities,
+    )
+    order = [str(item) for item in record["appliedOrder"]]
+    if len(order) != len(configured) or set(order) != set(configured):
+        raise ValueError("adaptive order is not a permutation of the members")
+    return _redact_adaptive_record(record, configured, trace, redact), order
+
+
+def explain_adaptive(
+    spec_or_group: str,
+    *,
+    env: Mapping[str, str],
+    config: Mapping[str, Any],
+    trace: Mapping[str, Any],
+    task_class_argument: str | None = None,
+    group_id: str | None = None,
+) -> dict[str, Any]:
+    """The adaptive decision that follows an ``explain`` trace. Writes no file.
+
+    A live dispatch hashes its group id, which is the dispatch UUID. Explain has
+    no dispatch, so it uses ``group_id`` when the caller passes one and otherwise
+    the group name. The same id is the same cohort decision.
+    """
+
+    from . import route_explain
+
+    try:
+        name, _override = parse_spec(spec_or_group)
+    except UsageError:
+        name = spec_or_group
+    groups = config.get("groups") if isinstance(config, Mapping) else None
+    block = groups.get(name) if isinstance(groups, Mapping) else None
+    if isinstance(block, Mapping) and isinstance(block.get("members"), list):
+        members = [str(member) for member in block["members"]]
+    else:
+        members = [spec_or_group]
+    dispatch_id = group_id if isinstance(group_id, str) and group_id else str(name)
+    captured: Any = None
+    try:
+        registry = load_registry()
+        captured = route_explain._collect_redaction_context(
+            route_explain._normalize_config(config, registry), env
+        )
+    except Exception:  # reason: explain still returns a record when redaction context fails
+        captured = None
+
+    def redact(route: str) -> str:
+        if captured is None:
+            return route
+        return str(route_explain._redact_route_name(route, captured))
+
+    try:
+        record, _order = _adaptive_members(
+            str(name),
+            members,
+            group_id=dispatch_id,
+            config=config,
+            env=env,
+            trace=trace,
+            redact=redact,
+            task_class_argument=task_class_argument,
+        )
+    except Exception:  # reason: explain reports the error record and writes nothing
+        return _redact_adaptive_record(_adaptive_error(members), members, trace, redact)
+    return record
+
+
+def render_adaptive_text(record: Mapping[str, Any]) -> str:
+    """Render an adaptive record as the section that follows an ``explain`` trace."""
+
+    cohort = record.get("cohortPercent")
+    reasons = record.get("recommenderReasons") or []
+    configured = [str(item) for item in record.get("configuredOrder") or []]
+    applied = [str(item) for item in record.get("appliedOrder") or []]
+    lines = [
+        f"adaptive: applied={'yes' if record.get('applied') else 'no'} "
+        f"reason={record.get('reason')} cohortPercent={'-' if cohort is None else cohort}",
+        f"  configured: {', '.join(configured) or '-'}",
+        f"  applied: {', '.join(applied) or '-'}",
+        f"  decisionId={record.get('decisionId') or '-'} "
+        f"policyRevision={record.get('policyRevision') or '-'}",
+        f"  recommender: {', '.join(str(item) for item in reasons) or '-'}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def _dispatch_group(
     name: str,
     members: list[str],
@@ -1117,6 +1383,10 @@ def _dispatch_group(
     initial_snap: Any = None
     initial_scope_state: dict[str, Any] | None = None
     redact_ctx: Any = None
+    # ``members`` stays the configured list the observation pairs with the trace.
+    # ``ordered`` is the list the loop walks. A failure leaves it configured.
+    ordered: list[str] = list(members)
+    adaptive_record: dict[str, Any] | None = None
 
     def _redaction_context() -> Any:
         nonlocal redact_ctx
@@ -1202,6 +1472,21 @@ def _dispatch_group(
                 group_doc["snapshot"] = snap_doc
             if initial_scope_state is not None:
                 group_doc["scopeState"] = initial_scope_state
+            if adaptive_record is None:
+                # The member loop never started. Do not record an order as applied.
+                group_doc["adaptive"] = _mark_not_dispatched(
+                    _adaptive_decision_or_fallback(
+                        name,
+                        members,
+                        group_id=path.stem,
+                        config=config,
+                        env=env,
+                        trace=initial_trace,
+                        redact=_redact_route,
+                    )
+                )
+            else:
+                group_doc["adaptive"] = adaptive_record
             if initial_trace is not None and env.get(OBSERVE_ENV_VAR) == "1":
                 # Observation mode records what the recommender would choose next to the
                 # member that ran; it never changes routing. The recommender is imported here,
@@ -1217,7 +1502,7 @@ def _dispatch_group(
                         chosen=(
                             None
                             if chosen_member is None
-                            else members[int(chosen_member["position"]) - 1]
+                            else ordered[int(chosen_member["position"]) - 1]
                         ),
                         task_class=observation_task_class(env),
                     )
@@ -1288,13 +1573,26 @@ def _dispatch_group(
             return finish(EX_CONFIG, "policy-refused")
     else:
         _capture_group_snapshot(None, None)
+    try:
+        adaptive_record, ordered = _adaptive_members(
+            name,
+            members,
+            group_id=path.stem,
+            config=config,
+            env=env,
+            trace=initial_trace,
+            redact=_redact_route,
+        )
+    except Exception:  # reason: adaptation must leave configured order when it fails
+        ordered = list(members)
+        adaptive_record = _redacted_error_or_placeholders(members, initial_trace, _redact_route)
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
     policy_refusals: list[tuple[str, str]] = []
     code = rests.REST_EXIT
     active.begin("resolution")
     clock_used = False
-    for position, member in enumerate(members, 1):
+    for position, member in enumerate(ordered, 1):
         if clock_used:
             # The previous member already wrote its timing record. This attempt
             # gets a new entry and a rusage baseline taken after that member.

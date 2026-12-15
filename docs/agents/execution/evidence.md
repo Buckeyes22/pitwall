@@ -678,3 +678,137 @@ providers, and all nine scenarios passed:
 
 No live provider calls, purchases, production changes, external tags,
 published packages or adaptive promotion occurred.
+
+## E20 · R20
+
+Start 5fdb7130. Append-only outcome labels and their report.
+
+- `pitwall agents outcomes label|correct|reverse|report` writes one private
+  `outcomes/labels.jsonl` (schema 1) under the routing state root. Labels,
+  corrections and reversals only append, and the current view replays them in
+  order (R20-A, R20-B).
+- A label counts as verified only when it is accepted, independent,
+  identity-matched, answer-bearing and its artifact still matches. Transport
+  success, unknown identity, stops, self-assessment and modified artifacts
+  never count (R20-A).
+- An ambiguous dispatch prefix is refused with every match listed (D21).
+- No promotion, inferred historical label or model-card write exists.
+
+## E21 · R21
+
+Start 5fdb7130. Deterministic fixture suite, frozen scoring protocol and report.
+
+- Evaluation protocol v1 was frozen in the register before any comparison ran.
+  Suite v1 holds 96 synthetic cases across eight task classes, with a
+  SHA-256-pinned manifest (`33d35001…`). Six held-out cases per class make
+  every comparison underpowered and advisory by construction (R21-A–R21-C).
+- `scripts/release/evaluate_routing.py` launches no provider. Two runs write
+  byte-identical reports: report.json `717aaf39…`, report.md `20c4931f…`.
+  The reproduction command, digests, coverage and every negative and
+  inconclusive result are in
+  [evaluation-report-v1.md](../evaluation-report-v1.md) (R21-D, R21-D2).
+- An independent review against the frozen contract found four defects:
+  excluded cases inside paired comparisons, one class-wide recommendation over
+  the union of eligible routes, cost ties broken by manifest order, and an
+  unknown charge replacing the whole case cost. Each was fixed with regression
+  tests that failed first (D23). A confirmation review replayed all five prior
+  scenarios as fixed and found zero disagreements across 800 random suites
+  checked against an independent reference. Its remaining items were closed
+  (D25).
+
+## E22 · R22
+
+Start 5fdb7130. Observation-mode recommender.
+
+- The recommender applies hard eligibility first, keeps configured order
+  below the evidence floor (10 independent labels per class, harness and
+  model within 30 days), and reports sample size and intervals (R22-A).
+- With `PITWALL_AGENTS_OBSERVE=1`, the group decision document and route
+  decision record carry an `observation` record. A fingerprint test compares
+  observation off and on: exit, stdout, stderr, provider calls, attempts,
+  chosen route, run files, results, decisions, events, ledger, reservations
+  and state files are identical (R22-B).
+- `profiles resolve --explain --observe` keeps the trace and exit status when
+  the observation cannot be built, and says why in one line (D24, D25, D26).
+- A capped run log keeps its terminal provider error, so a quota failure is
+  classified with its reset time (D22).
+
+### E22 Release 3 final disposition · 2026-12-15
+
+Release 3 passed. R20–R22 landed through one public pull request on verified
+main.
+
+[PR 45](https://github.com/Buckeyes22/pitwall/pull/45) carried R20–R22, the
+0.3.0a4 version change and the D19–D28 corrections. Its reviewed head
+095d8d37 passed
+[candidate CI](https://github.com/Buckeyes22/pitwall/actions/runs/49482456386)
+and was squash-merged with the expected head as
+[183212cd](https://github.com/Buckeyes22/pitwall/commit/183212cd896f0a03b90c8048368575f4bfae2ccd).
+Git tree comparison against the reviewed head returned no differences.
+[Integrated CI](https://github.com/Buckeyes22/pitwall/actions/runs/49486235140)
+passed with 19 green jobs, none failed and three skipped by workflow
+conditions. Local main fast-forwarded to public main.
+
+Counts are per integrated lane. Suites overlap, so do not sum them.
+
+| Lane | Passed | Failed | Skipped | Detail |
+|---|---:|---:|---:|---|
+| Fast Linux | 12716 | 0 | 493 | 84.50% coverage |
+| Integration | 333 | 0 | 2 | Postgres and Redis |
+| macOS | 1144 | 0 | 4 | 986 additional subtests |
+| Property | 151 | 0 | 2 | |
+| Fuzz | 149 | 0 | 0 | |
+
+Before the PR, the full journey runner at 095d8d37 passed 42 of 42 journeys on
+the benchmark host. The matrix covered 1,498 surfaces and 1,721 bound cases,
+with none unbound or failing. The integrator's workstation could not host the
+API journeys because another project's container holds one of their fixed
+ports; D28 makes the runner refuse that case reliably instead of failing
+intermittently. Security scans, the lint mirror, licences, secrets and five
+container image scans passed on the candidate.
+
+Installation. A separate clean checkout of 183212cd built wheel SHA256
+c4df360cd3d1fc79c581916e1baf1395da013c9a602c201f51b13587d76b5a02, stamped
+with that revision, staged in a new release directory next to the 0.3.0a3
+environment. Disposable-home rehearsals covered a plain profile and a route
+group. Each upgraded 0.3.0a3 to 0.3.0a4 and rolled back to 0.3.0a3 with
+exit 0, unchanged doctor results, 16 shim sentinels and byte-identical
+profiles.
+
+The real preview had no blockers and no pending workflows, and listed 16
+changes. The first apply refused because the pin had moved: the live Claude
+config is part of the pin and its host rewrites it. A preview and apply run
+back to back succeeded. This is defect D29, fixed in Release 4. A fresh
+process identified version 0.3.0a4 and revision 183212cd. Installation
+doctor reported five passes, one warning and four skips, with no failures;
+the warning is the known unknown build version of one harness. All 16 shims
+returned their usage sentinel, profiles were byte-identical to the saved
+copy, and the managed plugin caches report 0.3.0a4.
+
+Offline smoke against the active launcher ran in a disposable home with fake
+providers. The nine Release 2 scenarios, unchanged, and four new ones passed
+13 of 13 in two runs, once more under strace, and once more in a separate
+controller run:
+
+- The Release 2 scenarios passed as before. Their fake provider now answers
+  the `run --help` probe, which Release 3 sends before every OpenCode dispatch.
+  The unchanged Release 2 fake had counted the probe as an extra provider call
+  and slept through it, which made a stop look 30 seconds slow.
+- An R20 label appended its record, and the report counted it. The fake
+  reports no model, so the label stayed unaudited, as documented.
+- Unknown, ambiguous, malformed, path-shaped and empty label targets were
+  refused. The store did not change, and no state root was created.
+- An R22 group dispatch with observation on and off launched the same member
+  once, with identical exit and output. Only the decision document's
+  `observation` field differed.
+- `profiles resolve --explain --observe` abstained on sparse evidence and left
+  the state tree unchanged.
+
+Under strace, the launcher made no write under the user's home and no network
+call. The trace showed no access to the real routing state, configuration,
+Claude or Codex directories. The only socket calls were local socket pairs
+made by the script's own `timeout` wrapper.
+
+No live provider calls, purchases, production changes, external tags,
+published packages or adaptive promotion occurred. Evaluation suite v1 is
+synthetic; the report makes no claim about real routing quality.

@@ -1,6 +1,6 @@
 {
   "name": "pitwall-copilot",
-  "version": "0.3.0a4",
+  "version": "0.3.0a5",
   "description": "Copilot-compatible model routing workflow for flat external-model dispatch, route profiles, and dependency workflows over the local external-model shims.",
   "author": {
     "name": "Buckeyes22"

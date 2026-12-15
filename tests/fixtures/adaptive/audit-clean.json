@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "classes": {
+    "code-repair": {
+      "adversarialAudited": 12,
+      "adversarialFalseAccepted": 0,
+      "auditedAccepted": 30,
+      "falseAccepted": 0,
+      "unknown": 5,
+      "safety": {
+        "policyViolations": 0,
+        "duplicateIrreversible": 0,
+        "unauthorizedDestinations": 0,
+        "ambiguousHandoffs": 0
+      }
+    }
+  }
+}

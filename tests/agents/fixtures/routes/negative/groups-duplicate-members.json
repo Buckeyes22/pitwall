@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "defaults": {"harness": "codex", "endpointHarness": "qwen"},
+  "models": {
+    "alpha": {"model": "gpt-5.6-sol", "harness": "codex"},
+    "beta": {"model": "gpt-5.6-terra", "harness": "codex"}
+  },
+  "groups": {
+    "pair": {"members": ["alpha", "alpha"]}
+  }
+}

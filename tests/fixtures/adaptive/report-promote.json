@@ -1,0 +1,139 @@
+{
+  "suiteVersion": "1",
+  "protocolVersion": 1,
+  "seed": 20261215,
+  "reviewCostUsd": 0.002,
+  "split": "held-out",
+  "claims": "none — synthetic fixtures",
+  "advisory": false,
+  "intervalStatuses": {"ok": 6},
+  "routes": [
+    {"id": "fixture-a", "harness": "opencode", "model": "fixture/a", "local": false, "capUsd": 0.05},
+    {"id": "fixture-b", "harness": "codex", "model": "fixture/b", "local": false, "capUsd": 0.2}
+  ],
+  "group": ["fixture-a", "fixture-b"],
+  "caseCount": 80,
+  "heldOutCases": 40,
+  "policies": ["group", "recommendation", "hypothetical"],
+  "recommendation": {"code-repair": {"recommendation": [], "hypothetical": []}},
+  "classes": {
+    "code-repair": {
+      "cases": [
+        "code-repair-h01", "code-repair-h02", "code-repair-h03", "code-repair-h04",
+        "code-repair-h05", "code-repair-h06", "code-repair-h07", "code-repair-h08",
+        "code-repair-h09", "code-repair-h10", "code-repair-h11", "code-repair-h12",
+        "code-repair-h13", "code-repair-h14", "code-repair-h15", "code-repair-h16",
+        "code-repair-h17", "code-repair-h18", "code-repair-h19", "code-repair-h20",
+        "code-repair-h21", "code-repair-h22", "code-repair-h23", "code-repair-h24",
+        "code-repair-h25", "code-repair-h26", "code-repair-h27", "code-repair-h28",
+        "code-repair-h29", "code-repair-h30", "code-repair-h31", "code-repair-h32",
+        "code-repair-h33", "code-repair-h34", "code-repair-h35", "code-repair-h36",
+        "code-repair-h37", "code-repair-h38", "code-repair-h39", "code-repair-h40"
+      ],
+      "policies": {
+        "group": {
+          "cases": 40,
+          "eligible": 40,
+          "excluded": 0,
+          "refused": 6,
+          "accepted": 34,
+          "firstAttemptAccepted": 34,
+          "acceptance": 0.85,
+          "acceptanceWilson": [0.709277, 0.929388],
+          "firstAttemptAcceptance": 0.85,
+          "firstAttemptWilson": [0.709277, 0.929388],
+          "costPerAccepted": {"value": 0.0125, "low": 0.0125, "high": 0.0125},
+          "medianMs": 12000,
+          "p95Ms": 20000,
+          "timeouts": 0,
+          "noncompletion": 6,
+          "fixRounds": 4,
+          "reversed": 0,
+          "refusals": {"required-text-missing:app/calc.py": 6}
+        },
+        "recommendation": {
+          "cases": 40,
+          "eligible": 40,
+          "excluded": 0,
+          "refused": 5,
+          "accepted": 35,
+          "firstAttemptAccepted": 35,
+          "acceptance": 0.875,
+          "acceptanceWilson": [0.738879, 0.945405],
+          "firstAttemptAcceptance": 0.875,
+          "firstAttemptWilson": [0.738879, 0.945405],
+          "costPerAccepted": {"value": 0.01, "low": 0.01, "high": 0.01},
+          "medianMs": 12000,
+          "p95Ms": 21000,
+          "timeouts": 0,
+          "noncompletion": 5,
+          "fixRounds": 4,
+          "reversed": 0,
+          "refusals": {"required-text-missing:app/calc.py": 5}
+        }
+      },
+      "comparisons": {
+        "recommendation": {
+          "baseline": "group",
+          "n": 40,
+          "acceptanceDifference": {
+            "point": 0.025, "low": -0.01, "high": 0.06,
+            "n": 40, "resamples": 10000, "undefined": 0, "status": "ok"
+          },
+          "costRatio": {
+            "point": 0.8, "low": 0.72, "high": 0.95,
+            "n": 40, "resamples": 10000, "undefined": 0, "status": "ok"
+          },
+          "costBounds": {"low": 0.8, "high": 0.8, "sameDirection": true},
+          "medianTimeRatio": 1.0,
+          "p95TimeRatio": 1.05,
+          "materialRework": {
+            "material": false,
+            "reasons": [],
+            "interval": {
+              "point": 0.0, "low": -0.05, "high": 0.05,
+              "n": 40, "resamples": 10000, "undefined": 0, "status": "ok"
+            }
+          },
+          "wins": 8,
+          "losses": 0,
+          "ties": 32
+        },
+        "hypothetical": {
+          "baseline": "group",
+          "n": 40,
+          "acceptanceDifference": {
+            "point": -0.3, "low": -0.4, "high": -0.2,
+            "n": 40, "resamples": 10000, "undefined": 0, "status": "ok"
+          },
+          "costRatio": {
+            "point": 1.9, "low": 1.5, "high": 2.4,
+            "n": 40, "resamples": 10000, "undefined": 0, "status": "ok"
+          },
+          "costBounds": {"low": 1.9, "high": 1.9, "sameDirection": true},
+          "medianTimeRatio": 1.4,
+          "p95TimeRatio": 2.4,
+          "materialRework": {
+            "material": true,
+            "reasons": ["mean fix rounds per accepted task more than 0.10 above baseline"],
+            "interval": {
+              "point": 0.4, "low": 0.2, "high": 0.6,
+              "n": 40, "resamples": 10000, "undefined": 0, "status": "ok"
+            }
+          },
+          "wins": 0,
+          "losses": 9,
+          "ties": 31
+        }
+      },
+      "results": [
+        {"class": "code-repair", "case": "code-repair-h01", "policy": "group", "status": "accepted", "reason": "accepted", "launched": ["fixture-a"], "skipped": [], "selected": "fixture-a", "firstAttemptAccepted": true, "costUsd": 0.0061, "elapsedMs": 11000, "fixRounds": 0, "reversed": false},
+        {"class": "code-repair", "case": "code-repair-h01", "policy": "recommendation", "status": "accepted", "reason": "accepted", "launched": ["fixture-a"], "skipped": [], "selected": "fixture-a", "firstAttemptAccepted": true, "costUsd": 0.0061, "elapsedMs": 11000, "fixRounds": 0, "reversed": false},
+        {"class": "code-repair", "case": "code-repair-h01", "policy": "hypothetical", "status": "accepted", "reason": "accepted", "launched": ["fixture-b"], "skipped": [], "selected": "fixture-b", "firstAttemptAccepted": true, "costUsd": 0.0121, "elapsedMs": 15000, "fixRounds": 1, "reversed": false},
+        {"class": "code-repair", "case": "code-repair-h02", "policy": "group", "status": "accepted", "reason": "accepted", "launched": ["fixture-a", "fixture-b"], "skipped": [], "selected": "fixture-b", "firstAttemptAccepted": false, "costUsd": 0.0134, "elapsedMs": 24000, "fixRounds": 0, "reversed": false},
+        {"class": "code-repair", "case": "code-repair-h02", "policy": "recommendation", "status": "accepted", "reason": "accepted", "launched": ["fixture-a", "fixture-b"], "skipped": [], "selected": "fixture-b", "firstAttemptAccepted": false, "costUsd": 0.0134, "elapsedMs": 24000, "fixRounds": 0, "reversed": false},
+        {"class": "code-repair", "case": "code-repair-h02", "policy": "hypothetical", "status": "accepted", "reason": "accepted", "launched": ["fixture-b"], "skipped": [], "selected": "fixture-b", "firstAttemptAccepted": true, "costUsd": 0.0121, "elapsedMs": 15000, "fixRounds": 1, "reversed": false}
+      ]
+    }
+  }
+}

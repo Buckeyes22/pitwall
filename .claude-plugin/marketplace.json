@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "pitwall",
-      "version": "0.3.0a4",
+      "version": "0.3.0a5",
       "source": "./plugins/claude",
       "description": "Pitwall Agent Routing for Claude Code with flat dispatch, route profiles, and dependency-ordered workflows over local model CLI shims."
     }

@@ -1621,11 +1621,8 @@ def test_observe_and_task_class_require_explain_and_each_other(
 
     assert cli.main(["profiles", "resolve", MEMBERS[0], "--observe"]) == 64
     assert "--observe requires --explain" in capsys.readouterr().err
-    assert (
-        cli.main(["profiles", "resolve", MEMBERS[0], "--explain", "--task-class", "extraction"])
-        == 64
-    )
-    assert "--task-class requires --observe" in capsys.readouterr().err
+    assert cli.main(["profiles", "resolve", MEMBERS[0], "--task-class", "extraction"]) == 64
+    assert "--task-class requires --explain" in capsys.readouterr().err
     # The class is a choice, as it is for `outcomes label --class`: an unknown one is a usage error.
     with pytest.raises(SystemExit) as raised:
         cli.main(

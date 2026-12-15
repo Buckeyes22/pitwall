@@ -374,6 +374,40 @@ def entry_harness(
     return find_vendor_harness(registry, str(entry["model"])) or str(defaults["harness"])
 
 
+def _validate_group_adaptive(table: Any, field: str) -> dict[str, Any]:
+    """The normalized ``adaptive`` table: known classes, and a cohort of 1 to 20."""
+
+    from .outcome_labels import TASK_CLASSES
+
+    _require(isinstance(table, dict), f"{field}.adaptive must be an object")
+    unknown = sorted(set(table) - {"classes", "cohortPercent"})
+    if unknown:
+        raise ProfilesError(f"{field}.adaptive: unknown key {unknown[0]!r}")
+    classes = table.get("classes")
+    classes_message = f"{field}.adaptive.classes must list one or more task classes"
+    _require(
+        isinstance(classes, list)
+        and bool(classes)
+        and all(isinstance(item, str) and item for item in classes),
+        classes_message,
+    )
+    _require(len(set(classes)) == len(classes), f"{field}.adaptive.classes must be unique")
+    for item in classes:
+        _require(
+            item in TASK_CLASSES,
+            f"{field}.adaptive.classes has unknown task class {item!r}",
+        )
+    if "cohortPercent" in table:
+        cohort = table["cohortPercent"]
+        _require(
+            isinstance(cohort, int) and not isinstance(cohort, bool) and 1 <= cohort <= 20,
+            f"{field}.adaptive.cohortPercent must be an integer from 1 to 20",
+        )
+    else:
+        cohort = 10
+    return {"classes": list(classes), "cohortPercent": cohort}
+
+
 def validate_profiles(data: Any, *, registry: Mapping[str, Any]) -> dict[str, Any]:
     _require(isinstance(data, dict), "agents.profiles must be a table")
     _require(data.get("schemaVersion", 1) == 1, "agents.profiles schemaVersion must be 1")
@@ -663,7 +697,7 @@ def validate_profiles(data: Any, *, registry: Mapping[str, Any]) -> dict[str, An
         _require(group_name not in normalized_models, f"{field}: the name is already a route")
         block = raw_groups[group_name]
         _require(isinstance(block, dict), f"{field} must be an object")
-        unknown = sorted(set(block) - {"members"})
+        unknown = sorted(set(block) - {"members", "adaptive"})
         if unknown:
             raise ProfilesError(f"{field}: unknown key {unknown[0]!r}")
         members = block.get("members")
@@ -675,7 +709,10 @@ def validate_profiles(data: Any, *, registry: Mapping[str, Any]) -> dict[str, An
         _require(2 <= len(members) <= 8 and len(set(members)) == len(members), members_message)
         for member in members:
             _require(member in normalized_models, f"{field}: unknown route {member!r}")
-        normalized_groups[group_name] = {"members": list(members)}
+        normalized_group: dict[str, Any] = {"members": list(members)}
+        if "adaptive" in block:
+            normalized_group["adaptive"] = _validate_group_adaptive(block["adaptive"], field)
+        normalized_groups[group_name] = normalized_group
     normalized_document = {
         "schemaVersion": 1,
         "defaults": defaults,

@@ -127,6 +127,10 @@ One attempt is the default, so retries are disabled unless configured. Usage/con
 
 Each task may declare an optional `policy` object (`schemaVersion: 1`, plus any of `providers`, `routes`, `locality`, `maxAttempts`, `maxElapsedMs`, `maxConcurrency`, `tokens`, `spendUsd`). Invalid policy documents are rejected at load time before any run directory is created. When set, every attempt, retry, fix round, and resume shares the scope `workflow/<workflowId>/<taskId>` across launches via `PITWALL_AGENTS_POLICY_SCOPE` and `PITWALL_AGENTS_POLICY_FILE`, and auto-answers are evaluated read-only against the policy before calling `autoAnswer`.
 
+## Task class
+
+A task may set optional `taskClass` to one of `code-repair`, `review-planted-defect`, `extraction`, `constrained-edit`, `tool-use`, `ambiguous`, `multi-step`, `impossible`, or `other`. Load refuses any other value with the same kind of message as an unknown task key. When the key is set, the dispatch environment receives `PITWALL_AGENTS_TASK_CLASS` set to that class, replacing a value inherited from the runner. When the key is unset, that environment is left unchanged. Observation mode and [adaptive ordering](adaptive.md) read the variable as they do for a direct dispatch.
+
 ## Verified delivery, fix rounds, and merge
 
 A task with `gates` or `merge` takes the delivery path instead of the plain verification path; a task with neither is unchanged. The runtime commits the finished worktree, runs the maintainer's `quick` gates on that exact commit, records commit-bound evidence, repeats with bounded fix rounds when a gate is red, and optionally merges the result onto an integration branch. `runs land` is the only step that moves the base branch. See [verified delivery](delivery.md) for the commit, gate, evidence, fix-round, integration-branch, land, and push-guard contracts and their stated limits.

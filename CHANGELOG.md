@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0a5] - 2026-12-15
+
+### Agent Routing adaptive ordering
+
+- Opt a route group into adaptive member order with an `adaptive` table (`classes`,
+  `cohortPercent`). The order changes only when the switch is on, the task class was
+  promoted by gate v1, the dispatch falls in the cohort, and the outcome-label recommender
+  ranks the eligible members. Configured order stays the default and the fallback.
+  `PROMOTE` means the class is eligible for explicit opt-in. Nothing is enrolled on its
+  own. See `docs/agents/adaptive.md`.
+- Judge an evaluation report with `pitwall agents adaptive gate`. Each held-out class is
+  `PROMOTE` or `HOLD`. The Release 4 decision on fixture suite v1 is `HOLD` for every
+  class. `adaptive enable` and `adaptive disable` are the switch, and disable writes only
+  the switch file. See `docs/agents/adaptive-decision-v1.md`.
+
+### Fixed
+
+- An installation upgrade no longer pins a host config it does not write (D29). Claude
+  Code rewrites its own config whenever it runs, so pinning an unchanged channel made a
+  reviewed preview stale before it could be applied. The pin covers the files the upgrade
+  writes, and the manifest. A config that needs a retarget is one of those files, so a
+  change there still moves the pin.
+- An outcome correction that changes no label field is refused (D30). Naming only fields
+  that keep their current values, after the store normalizes them, exits 1 with
+  `a correction must change at least one label field` and appends nothing. See
+  `docs/agents/outcomes.md`.
+- `routes.schema.json` now accepts route groups and their `adaptive` table. Groups
+  shipped earlier without a schema entry, so a profiles document with a group failed
+  schema validation.
+- An OpenCode route with an effort now passes it the way the installed OpenCode accepts.
+  OpenCode 2.4 removed `--variant` and takes `provider/model#variant`. The shim reads
+  `run --help` and translates, and older OpenCode builds keep the flag (D31).
+
 ## [0.3.0a4] - 2026-12-15
 
 ### Agent Routing evaluation

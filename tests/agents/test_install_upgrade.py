@@ -295,6 +295,116 @@ def test_repeat_upgrade_leaves_shared_channel_files_untouched(staged) -> None:
     assert snapshot() == prior
 
 
+def _register_claude_channel(sandbox: ShimSandbox, loc: InstallLocations, command: str) -> Path:
+    """A user-scope ``.claude.json`` that carries the pitwall channel entry.
+
+    The file is a host's own: the upgrade only rewrites the channel entry, and
+    only when the entry names the command the manifest recorded.
+    """
+    claude = sandbox.home / ".claude.json"
+    entry = upgrade.mcp.render_entry("claude", command)
+    config = {"user": {"token": "fixture-private"}, "mcpServers": {"pitwall-channel": entry}}
+    claude.write_bytes(json.dumps(config, indent=3).encode() + b"\r\n")
+    manifest = json.loads(loc.manifest.read_bytes())
+    manifest["mcpRegistrations"]["claude"] = {
+        "path": str(claude),
+        "created": True,
+        "backup": None,
+        "installedSha256": upgrade._hash(b""),
+    }
+    loc.manifest.write_text(json.dumps(manifest))
+    return claude
+
+
+def _second_candidate(sandbox: ShimSandbox, candidate: Path) -> Path:
+    """A staged wheel the upgrade can switch to, separate from the active CLI."""
+    second = sandbox.root / "newer/bin/pitwall"
+    second.parent.mkdir(parents=True)
+    shutil.copy2(candidate, second)
+    return second
+
+
+def test_unwritten_host_config_does_not_stale_the_pin(staged) -> None:
+    """A host config the upgrade does not write may change under it.
+
+    Claude Code rewrites ``~/.claude.json`` whenever it runs, so pinning a
+    channel that needs no retarget made every reviewed preview go stale
+    before it could be applied.
+    """
+    sandbox, env, launcher, candidate, loc = staged
+    first = upgrade.upgrade(env, candidate)
+    assert not first["blockers"], first["blockers"]
+    upgrade.upgrade(env, candidate, apply=first["sha256"])
+    # The manifest now names the launcher, so a channel entry that already
+    # names the launcher needs no retarget and the file is never written.
+    claude = _register_claude_channel(sandbox, loc, str(launcher))
+    second = _second_candidate(sandbox, candidate)
+    preview = upgrade.upgrade(env, second)
+    assert not preview["blockers"], preview["blockers"]
+    assert str(claude) not in preview["changes"]
+    pin = preview["sha256"]
+    # The host rewrites its own config while the operator reviews the preview.
+    data = json.loads(claude.read_bytes())
+    data["recentSession"] = {"id": "unrelated"}
+    claude.write_bytes(json.dumps(data, indent=3).encode() + b"\r\n")
+    upgrade.upgrade(env, second, apply=pin)
+    assert launcher.resolve() == second
+
+
+def test_changed_host_config_needing_a_retarget_refuses(staged) -> None:
+    """A channel entry that no longer names the managed command is not retargeted."""
+    sandbox, env, launcher, candidate, loc = staged
+    first = upgrade.upgrade(env, candidate)
+    assert not first["blockers"], first["blockers"]
+    upgrade.upgrade(env, candidate, apply=first["sha256"])
+    claude = _register_claude_channel(sandbox, loc, str(launcher))
+    second = _second_candidate(sandbox, candidate)
+    preview = upgrade.upgrade(env, second)
+    assert not preview["blockers"], preview["blockers"]
+    pin = preview["sha256"]
+    data = json.loads(claude.read_bytes())
+    data["mcpServers"]["pitwall-channel"]["command"] = str(sandbox.root / "old/bin/pitwall")
+    claude.write_bytes(json.dumps(data, indent=3).encode() + b"\r\n")
+    with pytest.raises(InstallationError, match="preview"):
+        upgrade.upgrade(env, second, apply=pin)
+    assert launcher.resolve() == candidate
+
+
+def test_written_file_changed_after_the_preview_refuses(staged) -> None:
+    _, env, _, candidate, loc = staged
+    missing = loc.plugins / "copilot/plugin.json"
+    missing.unlink()
+    preview = upgrade.upgrade(env, candidate)
+    assert not preview["blockers"], preview["blockers"]
+    assert str(missing) in preview["changes"]
+    missing.write_bytes(b"# edited after the preview\n")
+    with pytest.raises(InstallationError, match="preview"):
+        upgrade.upgrade(env, candidate, apply=preview["sha256"])
+
+
+def test_edited_profiles_refuse(staged) -> None:
+    _, env, _, candidate, _ = staged
+    preview = upgrade.upgrade(env, candidate)
+    assert not preview["blockers"], preview["blockers"]
+    profiles = profiles_path(env)
+    profiles.write_bytes(profiles.read_bytes() + b"\n")
+    with pytest.raises(InstallationError, match="preview"):
+        upgrade.upgrade(env, candidate, apply=preview["sha256"])
+
+
+def test_changed_launcher_target_refuses(staged) -> None:
+    sandbox, env, launcher, candidate, _ = staged
+    preview = upgrade.upgrade(env, candidate)
+    assert not preview["blockers"], preview["blockers"]
+    other = sandbox.root / "other/bin/pitwall"
+    other.parent.mkdir(parents=True)
+    shutil.copy2(launcher.resolve(), other)
+    launcher.unlink()
+    launcher.symlink_to(other)
+    with pytest.raises(InstallationError, match="preview"):
+        upgrade.upgrade(env, candidate, apply=preview["sha256"])
+
+
 @pytest.mark.parametrize("host", upgrade.mcp.CHANNEL_HARNESSES)
 def test_retarget_only_one_unchanged_channel(tmp_path: Path, host: str) -> None:
     env = {"HOME": str(tmp_path)}

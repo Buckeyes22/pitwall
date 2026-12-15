@@ -35,11 +35,108 @@ _PRIVATE_SERVER_FLAG = "--standalone"
 _SERVER_FLAGS = ("--standalone", "--server", "--attach")
 # The flag as `run --help` lists it, not a longer name such as `--standalone-dir`.
 _ADVERTISED_STANDALONE = re.compile(r"(?<![\w-])--standalone(?![\w-])")
+# `--variant` as its own flag. A `#variant` mention, or a longer name such as
+# `--variant-dir`, is not the flag v2.4.3 removed.
+_VARIANT_FLAG = "--variant"
+_ADVERTISED_VARIANT = re.compile(r"(?<![\w-])--variant(?![\w-])")
+_ADVERTISED_MODEL = re.compile(r"(?<![\w-])--model(?![\w-])")
+# The form `--model` documents on v2.4.3. The bare substring `#variant` is not it.
+_MODEL_VARIANT_FORM = re.compile(r"(?<![\w/])provider/model#variant(?![\w-])")
+_EFFORT_FORM_FLAG = "--variant"
+_EFFORT_FORM_HASH = "#variant"
+_MODEL_OPTIONS = ("-m", "--model")
 
 
 def _names_server(argument: str) -> bool:
     """True for ``--standalone``, ``--server``, ``--attach`` and their ``flag=value`` forms."""
     return any(argument == flag or argument.startswith(f"{flag}=") for flag in _SERVER_FLAGS)
+
+
+def _help_effort_forms(help_text: str) -> tuple[bool, bool]:
+    """Whether help advertises the ``--variant`` flag and the ``#variant`` model form."""
+    flag = _ADVERTISED_VARIANT.search(help_text) is not None
+    model_form = (
+        _ADVERTISED_MODEL.search(help_text) is not None
+        and _MODEL_VARIANT_FORM.search(help_text) is not None
+    )
+    return flag, model_form
+
+
+def _without_variant(arguments: list[str]) -> tuple[list[str], str | None]:
+    """Drop ``--variant VALUE`` and ``--variant=VALUE``. The last value wins."""
+    kept: list[str] = []
+    value: str | None = None
+    found = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == _VARIANT_FLAG and index + 1 < len(arguments):
+            value = arguments[index + 1]
+            found = True
+            index += 2
+            continue
+        if argument.startswith(f"{_VARIANT_FLAG}="):
+            value = argument.removeprefix(f"{_VARIANT_FLAG}=")
+            found = True
+            index += 1
+            continue
+        kept.append(argument)
+        index += 1
+    return kept, value if found else None
+
+
+def _with_variant(model: str, value: str) -> str:
+    """Append ``#value`` unless ``model`` already carries an explicit ``#...`` suffix.
+
+    The explicit suffix wins: ``provider/model#x`` stays that text, and the
+    effort flag is dropped rather than appended a second time.
+    """
+    if "#" in model:
+        return model
+    return f"{model}#{value}"
+
+
+def _suffix_last_model(arguments: list[str], value: str) -> list[str]:
+    """Suffix the last ``-m`` or ``--model`` value. Earlier values stay as written."""
+    chosen: int | None = None
+    inline = False
+    for index, argument in enumerate(arguments):
+        if argument in _MODEL_OPTIONS and index + 1 < len(arguments):
+            chosen = index + 1
+            inline = False
+        elif any(argument.startswith(f"{flag}=") for flag in _MODEL_OPTIONS):
+            chosen = index
+            inline = True
+    if chosen is None:
+        return arguments
+    rewritten = list(arguments)
+    current = rewritten[chosen]
+    if inline:
+        flag, raw = current.split("=", 1)
+        rewritten[chosen] = f"{flag}={_with_variant(raw, value)}"
+    else:
+        rewritten[chosen] = _with_variant(current, value)
+    return rewritten
+
+
+def _record_effort_form(discovered: dict[str, str], help_text: str, arguments: list[str]) -> None:
+    """Record which effort form this opencode accepts when the argv asks for one.
+
+    Empty help, and help that advertises neither form, records nothing: prepare
+    then leaves the argv as the caller wrote it.
+    """
+    _, variant_value = _without_variant(arguments)
+    if variant_value is None:
+        return
+    flag, model_form = _help_effort_forms(help_text)
+    if flag:
+        discovered["variantFlag"] = _VARIANT_FLAG
+    if model_form:
+        discovered["modelVariant"] = "provider/model#variant"
+    if flag:
+        discovered["effortForm"] = _EFFORT_FORM_FLAG
+    elif model_form:
+        discovered["effortForm"] = _EFFORT_FORM_HASH
 
 
 class OpenCodeAdapter(HarnessAdapter):
@@ -212,6 +309,9 @@ class OpenCodeAdapter(HarnessAdapter):
         return ParsedOutput(encode_answer_parts(texts, join_newline=True), usage)
 
     def workflow_args(self, model: str, effort: str | None, prompt_path: Path) -> list[str]:
+        # Registry form. prepare folds `--variant` into `model#effort` when this
+        # opencode's help no longer advertises the flag. Keeping the flag here
+        # means an older build, and a probe that did not run, stay unchanged.
         args = [model, str(prompt_path)]
         if effort is not None:
             args.extend(["--variant", effort])
@@ -248,9 +348,11 @@ class OpenCodeAdapter(HarnessAdapter):
         binary: str,
         env: Mapping[str, str],
     ) -> dict[str, str]:
-        # One probe in every mode answers both questions from the same help text:
-        # which permission flag this opencode accepts (unrestricted only), and whether
-        # it can keep a private server per run. A probe that cannot run answers neither.
+        # One probe in every mode answers from the same help text: which permission
+        # flag this opencode accepts (unrestricted only), whether it can keep a
+        # private server per run, and which effort form it accepts (`--variant`,
+        # or `--model` as `provider/model#variant`). A probe that cannot run
+        # answers none of them.
         try:
             result = run_bounded_capture(
                 [binary, "run", "--help"],
@@ -271,6 +373,7 @@ class OpenCodeAdapter(HarnessAdapter):
             _names_server(argument) for argument in request.extra_args
         ):
             discovered["privateServer"] = _PRIVATE_SERVER_FLAG
+        _record_effort_form(discovered, help_text, list(request.extra_args))
         return discovered
 
     def policy_profile(
@@ -300,14 +403,26 @@ class OpenCodeAdapter(HarnessAdapter):
             child_env.setdefault("OPENCODE_ENABLE_TELEMETRY", "1")
             child_env.setdefault("OPENCODE_OTLP_PROTOCOL", "http/protobuf")
             child_env.setdefault("OPENCODE_RESOURCE_ATTRIBUTES", "service.name=opencode")
+        model = request.model
+        extra = list(request.extra_args)
+        if preflight_data.get("effortForm") == _EFFORT_FORM_HASH:
+            extra, variant_value = _without_variant(extra)
+            if variant_value is not None:
+                # The argv uses either the positional model (emitted as `-m`) or
+                # an explicit `-m`/`--model` value. Suffix whichever one the child
+                # actually receives. An explicit `#...` on that model is kept.
+                if request.has_model_override:
+                    extra = _suffix_last_model(extra, variant_value)
+                else:
+                    model = _with_variant(model, variant_value)
         args = ["run", "--format", "json"]
         if not request.has_model_override:
-            args.extend(["-m", request.model])
+            args.extend(["-m", model])
         private_server = preflight_data.get("privateServer")
         if private_server:
             args.append(private_server)
         permission_flag = preflight_data.get("permissionFlag")
         if permission_flag:
             args.append(permission_flag)
-        args.extend(request.extra_args)
+        args.extend(extra)
         return PreparedCommand([binary, *args], child_env, prompt, self.sanitize_args(args))
