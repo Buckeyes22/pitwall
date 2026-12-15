@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from pitwall.agents import adaptive, profiles, queue_runner
+from pitwall.agents import adaptive, profiles, queue_runner, route_explain
 from pitwall.agents.paths import state_root
 from pitwall.agents.queue_runner import _normalize_queue, _runtime_config, run_queue
 from pitwall.agents.registry import load_registry
@@ -331,3 +331,46 @@ def test_a_run_uses_the_applied_member_and_copies_the_record_onto_the_group_resu
     document = json.loads(Path(task["groupResultPath"]).read_text(encoding="utf-8"))
     assert document["adaptive"]["appliedOrder"] == ["b", "a"]
     assert document["adaptive"]["reason"] == "applied"
+
+
+def test_a_redaction_failure_stores_consistent_placeholders(
+    fixture: QueueFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A redaction exception stores member-N names, the same N in both orders."""
+
+    members = ["route-alpha", "route-beta"]
+
+    def reverse(**kwargs: Any) -> dict[str, Any]:
+        configured = [str(member) for member in kwargs["members"]]
+        return _record(configured=configured, applied_order=list(reversed(configured)))
+
+    def explode(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("redaction context failed")
+
+    monkeypatch.setattr(adaptive, "decide_order", reverse)
+    monkeypatch.setattr(route_explain, "_collect_redaction_context", explode)
+    write_profiles(
+        Path(fixture.env["PITWALL_AGENTS_PROFILES"]),
+        {
+            "models": {
+                name: {"model": f"example/{name}", "harness": "opencode"} for name in members
+            },
+            "groups": {"g": {"members": members, "adaptive": dict(TABLE)}},
+        },
+    )
+    fixture.store.add([queue_task(title="grouped", mode="read", route={"group": "g"})])
+    document = fixture.store.read()
+    _normalize_queue(
+        fixture.store,
+        fixture.repo,
+        document,
+        _runtime_config(fixture.store, None),
+        load_registry(),
+    )
+
+    saved = fixture.store.read()["tasks"][0]["adaptive"]
+    dumped = json.dumps(saved)
+    assert saved["configuredOrder"] == ["member-1", "member-2"]
+    assert saved["appliedOrder"] == ["member-2", "member-1"]
+    for name in members:
+        assert name not in dumped

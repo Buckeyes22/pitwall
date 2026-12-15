@@ -173,7 +173,9 @@ refuses the promotion in `test_one_changed_field_refuses_the_promotion`:
 | `acceptance-drop` | `acceptance-drop` |
 | `cost-unavailable` | `cost-unavailable-candidate`, `cost-unavailable-baseline` |
 | `cost-unbounded` | `cost-unbounded-candidate`, `cost-unbounded-baseline` |
+| `cost-bounds-unavailable` | `cost-bounds-unavailable` |
 | `cost-direction-unknown` | `cost-direction-unknown` |
+| `p95-unavailable` | `p95-unavailable` |
 | `p95-regression` | `p95-regression` |
 | `material-rework` | `material-rework` |
 | `safety-unaudited` | `safety-unaudited` |
@@ -191,7 +193,9 @@ direction. `test_every_failing_condition_is_listed_and_none_short_circuits` list
 failing reason together. `test_suite_v1_holds_every_class_as_underpowered_and_unaudited`
 and `test_suite_v1_stays_held_with_a_clean_audit` hold suite v1 with and without a clean
 audit. `test_the_hypothetical_policy_is_never_read` keeps the hypothetical policy out of
-the verdict.
+the verdict. `test_unknown_p95_ratio_does_not_promote` holds a null time ratio, and
+`test_incoherent_measures_are_malformed` refuses an incoherent report as malformed
+input (exit 65).
 
 These tests edit the controlled report in memory. They are synthetic controls, not
 observed results.

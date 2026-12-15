@@ -539,8 +539,33 @@ def _redact_adaptive_record(
             for item in record["appliedOrder"]
         ]
         return redacted
-    except Exception:  # reason: redaction failing must not drop the adaptive record
-        return dict(record)
+    except Exception:  # reason: redaction failing must not copy raw member names
+        from .profiles_resolve import _placeholder_members
+
+        fallback = dict(record)
+        configured_raw = fallback.get("configuredOrder")
+        applied_raw = fallback.get("appliedOrder")
+        configured = (
+            [str(item) for item in configured_raw] if isinstance(configured_raw, list) else []
+        )
+        labels: dict[str, str] = {}
+        for name, placeholder in zip(configured, _placeholder_members(configured), strict=True):
+            labels.setdefault(name, placeholder)
+
+        def placeholder_for(item: object) -> str:
+            text = str(item)
+            found = labels.get(text)
+            if found is not None:
+                return found
+            found = f"member-{len(labels) + 1}"
+            labels[text] = found
+            return found
+
+        if isinstance(configured_raw, list):
+            fallback["configuredOrder"] = [placeholder_for(item) for item in configured_raw]
+        if isinstance(applied_raw, list):
+            fallback["appliedOrder"] = [placeholder_for(item) for item in applied_raw]
+        return fallback
 
 
 def _member_eligibility(
