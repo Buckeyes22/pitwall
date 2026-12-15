@@ -141,3 +141,31 @@ nothing and passes your flags through as given. An explicit `--standalone` is pa
 opencode-shim.sh provider/model prompt.md                               # private server
 opencode-shim.sh provider/model prompt.md --server http://127.0.0.1:4096 # your server
 ```
+
+## Effort
+
+A route or a workflow task with an effort reaches opencode as `--variant <value>`
+(the registry effort is a harness flag whose key is `--variant`). opencode v2.4.3
+removed that flag. `opencode run --help` now documents `--model` as
+`provider/model#variant`, and `opencode run --variant` exits with
+`Unrecognized flag: --variant`.
+
+The same single `run --help` probe records two facts from that text. It records
+whether `--variant` is advertised as its own flag, matched the way `--standalone`
+is matched, so a `#variant` mention or a longer name such as `--variant-dir` does
+not count. It records whether `--model` documents the `provider/model#variant`
+form. When the argv carries `--variant <value>` or `--variant=<value>` and the
+flag is gone but that model form is documented, Pitwall drops the flag and appends
+`#<value>` to the model argument the argv uses: the positional model, which the
+shim passes on as `-m`, or an explicit `-m`/`--model` value. A model that already
+contains `#...` keeps that text and the flag is still dropped, so `provider/model#x`
+does not become `provider/model#x#high`. When the argv carries a variant,
+preflight stores each fact the help supports (`variantFlag` is `--variant`,
+`modelVariant` is `provider/model#variant`) and stores the form that will run in
+`effortForm` (`#variant` or `--variant`). The run record's `arguments` list that
+form: the suffixed model and no `--variant`, or the flag left as it was.
+
+When `--variant` is advertised, the flag is passed through. When the probe cannot
+run, or the help advertises neither form, the arguments stay as given, so an older
+opencode that still accepts `--variant` keeps working. Workflow tasks still place
+`--variant` on the shim argv; `prepare` applies this rule before the child starts.
