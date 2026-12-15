@@ -321,6 +321,11 @@ held-out cases per class, so every class is underpowered and every report is adv
 Markdown page lists every policy, class and case, including losses, ties, unavailable and
 inconclusive rows.
 
+The comparison and safety gate reads a report from this suite and judges each held-out
+class on its own. A class that passes every condition is eligible for explicit opt-in to
+adaptive ordering, and the gate enrolls nothing by itself. Suite v1 promotes no class. See
+[Adaptive ordering](adaptive.md#the-gate) and the [Release 4 decision report](adaptive-decision-v1.md).
+
 ## Run it
 
 ```bash

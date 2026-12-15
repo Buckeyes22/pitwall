@@ -190,9 +190,35 @@ Validation rules:
 - `members` is a list of 2 to 8 unique route names, in the order they are tried;
 - every member names an existing route in `[agents.profiles.models]`;
 - a member is a plain route name: no `@harness` override and no other group name;
-- a group table has no key other than `members`.
+- a group table has no key other than `members` and `adaptive`.
 
 `route-shim.sh` runs a group end to end, and a queue task's `route` may name a group: the queue picks the first free member itself and fails over between members (see [Route groups in the queue](queue.md#route-groups-in-the-queue)). `pitwall agents` commands, managed dispatch, and workflows still resolve one route and refuse a group name. A group fed its prompt on stdin (`-`) is refused with exit `64`, because the prompt cannot be replayed for a second member. See below for fail-over.
+
+### Adaptive ordering
+
+A group may name the task classes for which it will accept an adaptive member order. The
+order changes only when that class was promoted, the switch is on, and the dispatch falls
+in the cohort. Otherwise the members run in the order `members` lists. Reservations, rests
+and failover run on whichever order was chosen. See [Adaptive ordering](adaptive.md).
+
+```toml
+[agents.profiles.groups.repair]
+members = ["alpha", "beta"]
+
+[agents.profiles.groups.repair.adaptive]
+classes = ["code-repair"]
+cohortPercent = 20
+```
+
+`classes` is a non-empty list of unique task classes ([the outcome-label classes](outcomes.md)).
+`cohortPercent` is an integer from 1 to 20 and defaults to 10. Any other key is refused.
+`adaptive status` prints a group that carries the table:
+
+```text
+switch: off
+group repair: classes code-repair cohort 20%
+no decisions
+```
 
 ### Fail-over
 

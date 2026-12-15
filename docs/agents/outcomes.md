@@ -92,7 +92,9 @@ The store is append-only. Every record is a new line, and no line is rewritten o
 record is a `label`, a `correction` or a `reversal`:
 
 - A **correction** changes fields of an earlier label, named by its label id. The label keeps
-  its id and its binding. A correction that changes nothing is refused.
+  its id and its binding. A correction must change at least one label field. A named field
+  counts only when its value, normalized as the store normalizes it, differs from the value
+  the label already holds. Otherwise the correction is refused and nothing is appended.
 - A **retraction** is a correction that takes a label back. The label leaves the current
   view. When the dispatch had an earlier label, that label applies again.
 - A **reversal** records a rollback, a regression or reopened work for a labelled dispatch.
@@ -171,7 +173,9 @@ pitwall agents outcomes correct <label-id> --verdict rejected --reason "tests st
 
 Every field option of `label` can be given. `--retract` takes the label back instead and
 prints `<label-id> retracted`; it cannot be combined with a field. With neither `--retract`
-nor a field the command exits `2` and writes nothing.
+nor a field the command exits `2` and writes nothing. A correction whose fields all keep
+their current normalized values exits `1`, prints
+`pitwall agents: a correction must change at least one label field`, and appends nothing.
 
 ### `outcomes reverse`
 

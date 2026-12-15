@@ -44,6 +44,10 @@ see the [migration guide](../operator/agents-migration.md).
   for finished runs, and the offline fixture suite that compares routing policies.
 - [`evaluation-report-v1.md`](evaluation-report-v1.md): the Release 3 evaluation report for
   fixture suite v1.
+- [`adaptive.md`](adaptive.md): opt-in adaptive member order, the comparison and safety
+  gate, and the switch.
+- [`adaptive-decision-v1.md`](adaptive-decision-v1.md): the Release 4 gate decision for
+  fixture suite v1.
 - [`model-facts/`](model-facts/README.md): the sourced facts about models, harnesses, and hosts.
 - The [prompting references](../prompting/00-prompt-reference-index.md) hold the model-specific
   prompting guidance.
