@@ -69,6 +69,47 @@ def _groups(parser: bytes) -> bool | str:
     return UNKNOWN
 
 
+def _adaptive_groups(parser: bytes) -> bool | str:
+    # The group-key allowlist is the literal set subtracted from ``set(block)``.
+    # Read it without importing the other build or running a PATH candidate.
+    try:
+        for node in ast.walk(ast.parse(parser.decode("utf-8"))):
+            if not (
+                isinstance(node, ast.BinOp)
+                and isinstance(node.op, ast.Sub)
+                and isinstance(node.right, ast.Set)
+                and isinstance(node.left, ast.Call)
+                and isinstance(node.left.func, ast.Name)
+                and node.left.func.id == "set"
+                and len(node.left.args) == 1
+                and not node.left.keywords
+                and isinstance(node.left.args[0], ast.Name)
+                and node.left.args[0].id == "block"
+            ):
+                continue
+            fields = {
+                item.value
+                for item in node.right.elts
+                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+            }
+            if len(fields) != len(node.right.elts):
+                continue
+            if "adaptive" in fields:
+                return True
+            if "members" in fields:
+                return False
+    except ValueError, SyntaxError, RecursionError:
+        pass
+    return UNKNOWN
+
+
+def _adaptive_configured(parsed: Mapping[str, Any]) -> bool:
+    groups = parsed.get("groups")
+    if not isinstance(groups, dict):
+        return False
+    return any(isinstance(block, dict) and "adaptive" in block for block in groups.values())
+
+
 def _identity(package: Path) -> dict[str, Any]:
     stamp = _read(package / "REVISION").strip()
     parser = _read(package / "agents/profiles.py")
@@ -80,6 +121,7 @@ def _identity(package: Path) -> dict[str, Any]:
         "registrySha256": _digest(registry),
         "parserSha256": _digest(parser),
         "routeGroups": _groups(parser),
+        "adaptiveGroups": _adaptive_groups(parser),
     }
 
 
@@ -228,18 +270,27 @@ def inspect_build(env: Mapping[str, str]) -> tuple[dict[str, Any], list[str], bo
     if active and active != running:
         warnings.append("PATH build differs from running build")
     config = profiles_path(env)
+    grouped: bool | str
+    adaptive: bool | str
     try:
-        grouped: bool | str = (
-            "groups" in profiles_toml.parse(config.read_text(encoding="utf-8"))
-            if config.exists()
-            else False
-        )
+        if config.exists():
+            parsed = profiles_toml.parse(config.read_text(encoding="utf-8"))
+            grouped = "groups" in parsed
+            adaptive = _adaptive_configured(parsed)
+        else:
+            grouped = False
+            adaptive = False
     except OSError, ValueError:
         grouped = UNKNOWN
+        adaptive = UNKNOWN
         warnings.append("cannot determine profile requirements")
-    incompatible = grouped is True and active.get("routeGroups") is False
+    incompatible = (grouped is True and active.get("routeGroups") is False) or (
+        adaptive is True and active.get("adaptiveGroups") is False
+    )
     if grouped is True and active.get("routeGroups", UNKNOWN) == UNKNOWN:
         warnings.append("PATH group support unknown")
+    if adaptive is True and active.get("adaptiveGroups", UNKNOWN) == UNKNOWN:
+        warnings.append("PATH adaptive group support unknown")
     details = {
         **running,
         "packageVersion": __version__ if __version__ != "0+unknown" else UNKNOWN,
@@ -257,6 +308,7 @@ def inspect_build(env: Mapping[str, str]) -> tuple[dict[str, Any], list[str], bo
         "routeShim": str(shim),
         "shimTarget": commands[0] if canonical and commands else UNKNOWN,
         "groupsConfigured": grouped,
+        "adaptiveConfigured": adaptive,
         "plugins": plugins,
         "warnings": warnings,
     }

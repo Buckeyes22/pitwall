@@ -200,6 +200,9 @@ Check `build.pathBuild`, `build.shimTarget`, the three plugin inventories,
 `shims`, `pendingWorkflows`, `changes` and `blockers`. A group-aware candidate
 can repair a known older PATH parser. Keep a private copy of your profiles
 without the groups table for use with that older parser after rollback.
+When a group has an `adaptive` table and the PATH parser rejects that key,
+the preview warns to remove the tables, or set `PITWALL_AGENTS_PROFILES` to
+a copy without them, before rolling back below 0.3.0a5.
 The preview validates the candidate's installed RECORD hashes and profiles.
 A missing managed plugin file can be restored. Unknown local changes,
 duplicate Pitwall caches, broken launcher links and unfinished workflows block

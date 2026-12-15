@@ -21,7 +21,7 @@ from pitwall.agents.installation import (
 )
 
 
-def candidate(prefix: Path, *, groups: bool) -> Path:
+def candidate(prefix: Path, *, groups: bool, adaptive: bool | None = None) -> Path:
     command = prefix / "bin/pitwall"
     command.parent.mkdir(parents=True)
     command.write_text(f"#!/bin/sh\ntouch '{prefix}/executed'\n")
@@ -31,9 +31,11 @@ def candidate(prefix: Path, *, groups: bool) -> Path:
     fields = ["models", "endpoints", "harnesses", "defaults", "pitwall", "schemaVersion"]
     if groups:
         fields.append("groups")
-    (package / "agents/profiles.py").write_text(
-        "known_sections = {" + ", ".join(map(repr, fields)) + "}"
-    )
+    source = "known_sections = {" + ", ".join(map(repr, fields)) + "}\n"
+    if adaptive is not None:
+        keys = ["members", "adaptive"] if adaptive else ["members"]
+        source += "unknown = set(block) - {" + ", ".join(map(repr, keys)) + "}\n"
+    (package / "agents/profiles.py").write_text(source)
     (package / "REVISION").write_text(("f" if groups else "a") * 40)
     return command
 
@@ -76,6 +78,77 @@ def test_old_path_parser_rejects_even_plain_routes_until_groups_removed(tmp_path
     assert upgraded.status != "FAIL"
     assert upgraded.details and upgraded.details["pathBuild"]["routeGroups"] is True
     assert upgraded.details["pathBuild"]["parserSha256"] != details["pathBuild"]["parserSha256"]
+    assert not list(tmp_path.rglob("executed"))
+
+
+def test_adaptive_group_parser_and_configured_profiles(tmp_path: Path) -> None:
+    """A PATH parser's group-key allowlist is read from source, and the profiles file reports the table."""
+    profiles = tmp_path / "profiles.toml"
+    plain = '[agents.profiles.models.a]\nmodel = "a"\n'
+    grouped = plain + '[agents.profiles.groups.g]\nmembers = ["a", "b"]\n'
+    opted = (
+        grouped
+        + '[agents.profiles.groups.g.adaptive]\nclasses = ["code-repair"]\ncohortPercent = 20\n'
+    )
+    old = candidate(tmp_path / "a4", groups=True, adaptive=False)
+    current = candidate(tmp_path / "a5", groups=True, adaptive=True)
+    unrecognized = candidate(tmp_path / "other", groups=True)
+
+    def check(command: Path, text: str):
+        profiles.write_text(text)
+        return doctor._check_build(
+            {
+                "HOME": str(tmp_path),
+                "PITWALL_AGENTS_PROFILES": str(profiles),
+                "PATH": str(command.parent),
+            }
+        )
+
+    lacking = check(old, opted)
+    assert lacking.status == "FAIL"
+    assert lacking.details
+    assert lacking.details["adaptiveGroups"] is True
+    assert lacking.details["pathBuild"]["adaptiveGroups"] is False
+    assert lacking.details["pathBuild"]["routeGroups"] is True
+    assert lacking.details["adaptiveConfigured"] is True
+    assert "adaptive table" in lacking.summary
+    assert lacking.remediation and "adaptive tables" in lacking.remediation
+
+    supported = check(current, opted)
+    assert supported.status != "FAIL"
+    assert supported.details
+    assert supported.details["pathBuild"]["adaptiveGroups"] is True
+    assert supported.details["adaptiveConfigured"] is True
+    assert "PATH adaptive group support unknown" not in supported.summary
+
+    unknown = check(unrecognized, opted)
+    assert unknown.status == "WARN"
+    assert unknown.details
+    assert unknown.details["pathBuild"]["adaptiveGroups"] == UNKNOWN
+    assert unknown.details["adaptiveConfigured"] is True
+    assert "PATH adaptive group support unknown" in unknown.summary
+
+    absent = check(old, grouped)
+    assert absent.status != "FAIL"
+    assert absent.details
+    assert absent.details["adaptiveConfigured"] is False
+    assert "adaptive table" not in absent.summary
+
+    no_groups = check(old, plain)
+    assert no_groups.details
+    assert no_groups.details["adaptiveConfigured"] is False
+
+    profiles.write_text("[\n")
+    broken = doctor._check_build(
+        {
+            "HOME": str(tmp_path),
+            "PITWALL_AGENTS_PROFILES": str(profiles),
+            "PATH": str(old.parent),
+        }
+    )
+    assert broken.details
+    assert broken.details["adaptiveConfigured"] == UNKNOWN
+    assert broken.status != "FAIL"
     assert not list(tmp_path.rglob("executed"))
 
 

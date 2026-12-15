@@ -132,6 +132,44 @@ def test_rehearsal(staged, groups: bool) -> None:
     assert result.returncode == 0, result.stderr
 
 
+_ADAPTIVE_ROLLBACK_WARNING = (
+    "the previous parser rejects a group's adaptive table; remove the adaptive tables, "
+    "or set PITWALL_AGENTS_PROFILES to a copy without them, before rollback"
+)
+
+
+def _write_path_parser(launcher: Path, source: str) -> None:
+    package = launcher.resolve().parent.parent / "src/pitwall/agents"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "profiles.py").write_text(source)
+
+
+def test_preview_warns_only_when_the_path_parser_rejects_adaptive(staged) -> None:
+    """The rollback preview warns only when an adaptive table meets a parser that rejects it."""
+    from tests.agents.profiles_fixture import write_profiles
+
+    _, env, launcher, candidate, _ = staged
+    older = 'known_sections = {"models", "schemaVersion", "groups"}\nunknown = set(block) - {"members"}\n'
+    newer = (
+        'known_sections = {"models", "schemaVersion", "groups"}\n'
+        'unknown = set(block) - {"members", "adaptive"}\n'
+    )
+    for source, opted, warned in ((older, True, True), (older, False, False), (newer, True, False)):
+        _write_path_parser(launcher, source)
+        data = routes()
+        if opted:
+            data["groups"]["cheap-read"]["adaptive"] = {
+                "classes": ["code-repair"],
+                "cohortPercent": 20,
+            }
+        write_profiles(profiles_path(env), data)
+        preview = upgrade.upgrade(env, candidate)
+        warnings = preview["build"]["warnings"]
+        assert preview["build"]["pathBuild"]["adaptiveGroups"] is (source == newer)
+        assert preview["build"]["adaptiveConfigured"] is opted
+        assert warnings.count(_ADAPTIVE_ROLLBACK_WARNING) == (1 if warned else 0)
+
+
 def test_partial_install_restores_prior_state(staged, monkeypatch: pytest.MonkeyPatch) -> None:
     _, env, launcher, candidate, loc = staged
     old = launcher.resolve()

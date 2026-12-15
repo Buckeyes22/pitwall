@@ -2693,8 +2693,27 @@ def _artifact_plugin_skips(registry: Mapping[str, Any]) -> list[DoctorCheck]:
 def _check_build(env: Mapping[str, str]) -> DoctorCheck:
     details, warnings, incompatible = inspect_build(env)
     summary = f"pitwall {details['packageVersion']} revision {details['buildRevision']} via {details['executable']}"
-    if incompatible:
+    path = details["pathBuild"] if isinstance(details.get("pathBuild"), dict) else {}
+    groups_rejected = details.get("groupsConfigured") is True and path.get("routeGroups") is False
+    adaptive_rejected = (
+        details.get("adaptiveConfigured") is True and path.get("adaptiveGroups") is False
+    )
+    # A parser that rejects groups also rejects an adaptive table. Keep the
+    # groups remediation when both apply; it removes the tables with the group.
+    if groups_rejected or (incompatible and not adaptive_rejected):
         summary += " • PATH parser rejects [agents.profiles.groups], including for plain routes"
+        remediation = (
+            "Use a group-capable pitwall first on PATH, or set PITWALL_AGENTS_PROFILES to a copy "
+            "without [agents.profiles.groups] and its subtables, then retry a plain profile."
+        )
+    elif adaptive_rejected:
+        summary += " • PATH parser rejects a group's adaptive table, including for plain routes"
+        remediation = (
+            "Use a pitwall that accepts a group's adaptive table first on PATH, or set "
+            "PITWALL_AGENTS_PROFILES to a copy without the adaptive tables, then retry."
+        )
+    else:
+        remediation = None
     if warnings:
         summary += " • " + ", ".join(warnings)
     return DoctorCheck(
@@ -2703,12 +2722,7 @@ def _check_build(env: Mapping[str, str]) -> DoctorCheck:
         status="FAIL" if incompatible else "WARN" if warnings else "PASS",
         summary=summary,
         details=details,
-        remediation=(
-            "Use a group-capable pitwall first on PATH, or set PITWALL_AGENTS_PROFILES to a copy "
-            "without [agents.profiles.groups] and its subtables, then retry a plain profile."
-            if incompatible
-            else None
-        ),
+        remediation=remediation,
     )
 
 
