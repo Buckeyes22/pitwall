@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0a5] - 2026-12-15
+
 ### Agent Routing adaptive ordering
 
 - Opt a route group into adaptive member order with an `adaptive` table (`classes`,
@@ -31,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that keep their current values, after the store normalizes them, exits 1 with
   `a correction must change at least one label field` and appends nothing. See
   `docs/agents/outcomes.md`.
+- `routes.schema.json` now accepts route groups and their `adaptive` table. Groups
+  shipped earlier without a schema entry, so a profiles document with a group failed
+  schema validation.
+- An OpenCode route with an effort now passes it the way the installed OpenCode accepts.
+  OpenCode 2.4 removed `--variant` and takes `provider/model#variant`. The shim reads
+  `run --help` and translates, and older OpenCode builds keep the flag (D31).
 
 ## [0.3.0a4] - 2026-12-15
 

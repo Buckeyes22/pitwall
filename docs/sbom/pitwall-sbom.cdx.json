@@ -14,9 +14,9 @@
     ],
     "component": {
       "type": "library",
-      "bom-ref": "pitwall-1@0.3.0a4",
+      "bom-ref": "pitwall-1@0.3.0a5",
       "name": "pitwall",
-      "version": "0.3.0a4",
+      "version": "0.3.0a5",
       "properties": [
         {
           "name": "uv:package:is_project_root",

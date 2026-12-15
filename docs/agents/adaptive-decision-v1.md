@@ -75,6 +75,8 @@ ids. The verdicts and the measures are fixed by the report and the gate.
 | review-planted-defect | HOLD | `f296654e-4de9-499f-863e-fc73e540443d` | 0.0105 |
 | tool-use | HOLD | `5c73f7bd-0f82-4bbc-8c78-32a95c12b03d` | 0.02044 |
 
+`decisionId` and `decidedAt` are new on every `--record` run, while the policy revision and every verdict and reason are reproducible from the same report.
+
 Shared by every row:
 
 | Field | Value |
