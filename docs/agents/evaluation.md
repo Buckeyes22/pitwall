@@ -237,23 +237,35 @@ spend limit, are not simulated.
 |---|---|---|
 | `fixed` | the configured group | none |
 | `group` (baseline) | the configured group | on `failed` and `timeout` |
-| `recommendation` | the recommender's order, or the configured order when it abstains | on `failed` and `timeout` |
+| `recommendation` | the recommender's order of that case's eligible routes, or those routes in configured order when it abstains | on `failed` and `timeout` |
 | `hypothetical` | the same, from the hypothetical recommender; reported apart | on `failed` and `timeout` |
 
 Rules, applied in order to one case:
 
-- A member the case's policy refuses is skipped: it consumes no prompt and no charge, and
-  the report records the refusal code.
+- Hard eligibility comes first. The recommendation and the hypothetical order are computed
+  over that case's eligible routes only, listed in the group's configured order. A route
+  the case's policy refuses is not in that list, so it cannot make the case abstain and it
+  does not appear in the order.
+- A member the case's policy refuses is skipped when the order still names it (`fixed` and
+  `group` walk the whole group): it consumes no prompt and no charge, and the report
+  records the refusal code.
 - An eligible member is launched. An `answer` or `abstained` attempt is selected and the
   case ends. A `failed` or `timeout` attempt fails over when the policy allows it.
 - A selected answer that fails the rubric ends the case as refused. A bad answer never
   fails over.
-- A case with no eligible member is excluded and reported with every route's reason.
+- A case with no eligible member is excluded and reported with every route's reason. It is
+  counted in `excluded` and it is left out of every paired comparison: wins, losses, ties,
+  acceptance difference, cost ratio, time ratios, material rework, pair counts and interval
+  status. A refused, abandoned or unresolved case that does have an eligible candidate stays
+  in the paired denominator.
 
 Cost, time and rework of a case:
 
 - Cost is every launched charge plus the review cost for each answered or abstaining
-  attempt. One unknown charge makes the cost unknown.
+  attempt. One unknown charge makes the point cost unknown. Bounds move only those unknown
+  attempt charges: low at zero, high at that route's declared `capUsd`. Known charges and
+  the review cost stay in the numerator. If any unknown attempt's route declares no cap,
+  the high bound is unavailable.
 - Time is the elapsed time through the selected attempt. An unaccepted case is a
   noncompletion with no time.
 - Fix rounds and reversals come from the selected attempt and count only when it was
@@ -283,7 +295,7 @@ Per policy, per class and overall:
 | `accepted`, `firstAttemptAccepted` | counts |
 | `acceptance`, `acceptanceWilson` | accepted over eligible, with the Wilson 95% interval |
 | `firstAttemptAcceptance`, `firstAttemptWilson` | the same for first-attempt acceptance |
-| `costPerAccepted` | `value`, and the bounds `low` (unknown at zero) and `high` (unknown at the largest route cap) |
+| `costPerAccepted` | `value`, and the bounds `low` (each unknown attempt charge at zero) and `high` (each unknown attempt charge at that route's declared cap; unavailable when a route declares none) |
 | `medianMs`, `p95Ms` | nearest-rank time to acceptance over accepted cases |
 | `timeouts` | cases in which a launched attempt timed out |
 | `fixRounds`, `reversed` | rework on accepted cases |
@@ -291,10 +303,15 @@ Per policy, per class and overall:
 
 Each other policy is compared with `group` on the same cases, all through `outcome_stats`:
 `acceptanceDifference` and `costRatio` as paired bootstrap intervals with their status,
-`costBounds` (unknown charges at zero and at the largest route cap), `medianTimeRatio`,
-`p95TimeRatio`, `materialRework`, and `wins`, `losses`, `ties` with the per-case verdict. A
-verdict is by acceptance first and then by cost; a pair whose costs are not both known is a
-tie.
+`costBounds` (unknown attempt charges at zero and at that route's declared cap, with known
+charges and review cost kept in both), `medianTimeRatio`, `p95TimeRatio`, `materialRework`,
+and `wins`, `losses`, `ties` with the per-case verdict. The bounds are computed per case and
+aggregated the same way as the point cost: the sum of the bounded case costs divided by the
+number of accepted cases, then candidate divided by baseline. `sameDirection` is true only
+when both ratios are strictly below 1 or both are strictly above 1. Otherwise cost is
+unavailable for that comparison and there is no cost win. A pair whose point costs are not
+both known is a tie, so an unknown charge never becomes a cost win on its own. Excluded
+cases are not pairs. A verdict is by acceptance first and then by cost.
 
 The acceptance difference reads first-attempt acceptance. The cost ratio, the time ratios,
 the cost bounds and material rework read the final acceptance.
@@ -406,10 +423,25 @@ A recommender fills the `Recommender` protocol:
 def order(self, task_class, eligible, observations) -> RecommendationResult: ...
 ```
 
-`eligible` holds the routes that are eligible on at least one held-out case of the class,
-in manifest order, and `observations` holds that class's tuning observations. Unless the
-result abstains, its `order` must name every eligible route exactly once. An abstention
-leaves the configured order standing and reports the result's `reasons`.
+`eligible` is one held-out case's routes that pass hard eligibility, in the group's
+configured order, never the class-wide union and never manifest order. `observations` holds
+that class's tuning observations. The recommender is called once per distinct eligible set,
+in the order the held-out cases first show that set. Unless the result abstains, its
+`order` must name every route in that set exactly once. An abstention leaves that set's
+configured order standing and reports the result's `reasons`. A route outside the set is
+not a reason to abstain and is not part of the applied order.
+
+The class's `recommendation` and `hypothetical` entries are one record per distinct
+eligible set, in that same first-appearance order:
+
+```json
+{"eligible": ["fixture-b", "fixture-a"], "cases": ["extraction-21"], "order": ["fixture-b", "fixture-a"], "abstained": false, "reasons": ["ranked-by-cost-per-accepted"]}
+```
+
+`eligible` is the set that was ranked, `cases` the held-out ids that share it, and `order`
+the order that was applied. `abstained` and `reasons` are the recommender's result. An
+empty eligible set is not given to the recommender: its order is empty, `abstained` is
+true and `reasons` is empty, and those cases are excluded from the paired comparisons.
 
 Until an observation recommender exists, `default_recommenders` fills both slots with
 `ConfiguredOrder`, which abstains with the reason `no-recommender`, so the `recommendation`
@@ -449,9 +481,10 @@ abstention leaves the configured order standing.
   `unknown-price`. An unknown charge is never read as zero, and a route with no accepted fresh
   row has no cost per accepted attempt.
 - **Proposal.** Otherwise `eligible` is sorted by cost per accepted attempt (every fresh
-  attempt's charge over the accepted ones), ascending, with ties keeping the configured order.
-  The reasons are `ranked-by-cost-per-accepted`, plus `order-unchanged` when the order equals
-  `eligible`.
+  attempt's charge over the accepted ones), ascending. A tie keeps the order of `eligible`.
+  The evaluator passes that list in the group's configured order, so a tie keeps the
+  configured order rather than the manifest order. The reasons are
+  `ranked-by-cost-per-accepted`, plus `order-unchanged` when the order equals `eligible`.
 
 `explain(task_class, eligible, observations)` returns the comparison `order` used: the
 configured and the proposed order, whether it abstained and why, the floor and the age limit,

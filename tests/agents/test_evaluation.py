@@ -452,15 +452,20 @@ def _case(
     )
 
 
-def _suite(*cases: Case, review_cost_usd: float = 0.002) -> Suite:
+def _suite(
+    *cases: Case,
+    review_cost_usd: float = 0.002,
+    routes: tuple[Route, ...] = ROUTES,
+    group: tuple[str, ...] = GROUP,
+) -> Suite:
     return Suite(
         path=Path("suite"),
         suite_version="1",
         protocol_version=1,
         seed=20261214,
         review_cost_usd=review_cost_usd,
-        routes=ROUTES,
-        group=GROUP,
+        routes=routes,
+        group=group,
         cases=cases,
     )
 
@@ -1364,11 +1369,15 @@ def test_evaluate_compares_policies_on_held_out_cases_with_the_two_acceptances()
     assert report["classes"]["extraction"]["cases"] == ["extraction-02"]
     assert report["recommendation"] == {
         "extraction": {
-            "recommendation": {
-                "abstained": False,
-                "reasons": [],
-                "order": ["fixture-c", "fixture-b", "fixture-a"],
-            }
+            "recommendation": [
+                {
+                    "eligible": list(ROUTE_IDS),
+                    "cases": ["extraction-02"],
+                    "order": ["fixture-c", "fixture-b", "fixture-a"],
+                    "abstained": False,
+                    "reasons": [],
+                }
+            ]
         }
     }
 
@@ -1458,11 +1467,15 @@ def test_evaluate_falls_back_to_the_configured_order_when_the_recommender_abstai
     held_out = _failover_case()
     abstaining = Recorder(abstain=True)
     report = evaluate(_suite(held_out), recommender=abstaining)
-    assert report["recommendation"]["extraction"]["recommendation"] == {
-        "abstained": True,
-        "reasons": ["evidence-floor"],
-        "order": list(GROUP),
-    }
+    assert report["recommendation"]["extraction"]["recommendation"] == [
+        {
+            "eligible": list(GROUP),
+            "cases": ["extraction-02"],
+            "order": list(GROUP),
+            "abstained": True,
+            "reasons": ["evidence-floor"],
+        }
+    ]
     rows = report["overall"]["results"]
     by_policy = {row["policy"]: row for row in rows}
     assert by_policy["recommendation"] == {**by_policy["group"], "policy": "recommendation"}
@@ -1499,7 +1512,7 @@ def test_evaluate_refuses_a_recommendation_that_is_not_the_eligible_set(
         evaluate(_suite(_failover_case()), recommender=Recorder(order))
 
 
-def test_evaluate_passes_the_class_eligible_union_and_applies_policy_skips_per_case() -> None:
+def test_evaluate_ranks_each_case_on_its_own_eligible_routes() -> None:
     narrow = _case(
         "extraction",
         _json({"ok": True}),
@@ -1514,30 +1527,48 @@ def test_evaluate_passes_the_class_eligible_union_and_applies_policy_skips_per_c
     wide = _case("extraction", _json({"ok": True}), policy=None, number=12)
     recommender = Recorder()
     report = evaluate(_suite(narrow, wide), recommender=recommender)
-    assert recommender.calls[0][1] == ROUTE_IDS
-    # The recommended order is c, b, a. On the narrow case c fails, b is refused by the
-    # case's policy and is skipped without a charge, and a answers.
+    # Distinct eligible sets, in first appearance: the narrow case never hands fixture-b over.
+    assert [call[1] for call in recommender.calls] == [
+        ("fixture-a", "fixture-c"),
+        ROUTE_IDS,
+    ]
+    records = report["recommendation"]["extraction"]["recommendation"]
+    assert records == [
+        {
+            "eligible": ["fixture-a", "fixture-c"],
+            "cases": ["extraction-11"],
+            "order": ["fixture-c", "fixture-a"],
+            "abstained": False,
+            "reasons": [],
+        },
+        {
+            "eligible": list(ROUTE_IDS),
+            "cases": ["extraction-12"],
+            "order": ["fixture-c", "fixture-b", "fixture-a"],
+            "abstained": False,
+            "reasons": [],
+        },
+    ]
     row = next(
         item
         for item in report["classes"]["extraction"]["results"]
         if item["case"] == "extraction-11" and item["policy"] == "recommendation"
     )
+    # fixture-c fails and fixture-a answers. fixture-b is not eligible, so it is not launched
+    # and it is not a skip inside this order.
     assert row["launched"] == ["fixture-c", "fixture-a"]
-    assert row["skipped"] == [{"route": "fixture-b", "reason": "policy.route_not_allowed"}]
+    assert row["skipped"] == []
     assert (row["costUsd"], row["firstAttemptAccepted"], row["status"]) == (
         0.012,
         False,
         "accepted",
     )
     only = evaluate(_suite(narrow), recommender=recommender)
-    assert recommender.calls[1][1] == ("fixture-a", "fixture-c")
-    assert only["recommendation"]["extraction"]["recommendation"]["order"] == [
-        "fixture-c",
-        "fixture-a",
-    ]
+    assert recommender.calls[-1][1] == ("fixture-a", "fixture-c")
+    assert only["recommendation"]["extraction"]["recommendation"] == [records[0]]
 
 
-def test_evaluate_keeps_an_excluded_case_in_the_denominator_with_its_reason() -> None:
+def test_evaluate_reports_an_excluded_case_and_leaves_it_out_of_paired_comparisons() -> None:
     nowhere = _failover_case(parse_policy({"schemaVersion": 1, "routes": ["fixture-d"]}))
     report = evaluate(_suite(nowhere), recommender=Recorder())
     for _name, summary in report["overall"]["policies"].items():
@@ -1546,16 +1577,23 @@ def test_evaluate_keeps_an_excluded_case_in_the_denominator_with_its_reason() ->
         assert summary["acceptanceWilson"] is None
         assert summary["costPerAccepted"] == {"value": None, "low": None, "high": None}
     assert report["overall"]["results"][0]["status"] == "excluded"
+    assert report["overall"]["results"][0]["reason"] == "excluded"
     assert report["overall"]["results"][0]["skipped"] == [
         {"route": route_id, "reason": "policy.route_not_allowed"} for route_id in ROUTE_IDS
     ]
     verdict = report["overall"]["comparisons"]["recommendation"]
-    assert (verdict["n"], verdict["wins"], verdict["losses"], verdict["ties"]) == (1, 0, 0, 1)
+    assert (verdict["n"], verdict["wins"], verdict["losses"], verdict["ties"]) == (0, 0, 0, 0)
+    assert verdict["perCase"] == {}
+    assert verdict["acceptanceDifference"] is None
+    assert verdict["costRatio"] is None
+    assert verdict["materialRework"] is None
+    assert verdict["medianTimeRatio"] is None
+    assert verdict["p95TimeRatio"] is None
     markdown = render_markdown(report)
     assert "excluded" in markdown and "policy.route_not_allowed" in markdown
 
 
-def test_evaluate_bounds_an_unknown_charge_at_zero_and_at_the_largest_route_cap() -> None:
+def test_evaluate_keeps_known_charges_and_review_cost_when_bounding_an_unknown_charge() -> None:
     cases = tuple(
         _case(
             "extraction",
@@ -1572,15 +1610,297 @@ def test_evaluate_bounds_an_unknown_charge_at_zero_and_at_the_largest_route_cap(
     report = evaluate(_suite(*cases), recommender=Recorder())
     group = _policy_rows(report, "group")
     assert group["accepted"] == 2
-    # An unknown charge makes the whole case cost unknown: outcome_stats puts that case at 0
-    # for the lower bound and at the largest declared route cap (fixture-b's 0.20) for the upper.
-    assert group["costPerAccepted"] == {"value": None, "low": 0.006, "high": 0.106}
+    # Case 21 launches fixture-a (cap 0.05) with an unknown charge and pays the 0.002 review.
+    # Case 22 costs 0.012. The unknown charge is the only part that moves between the bounds.
+    assert group["costPerAccepted"] == {"value": None, "low": 0.007, "high": 0.032}
     fixed = report["overall"]["comparisons"]["fixed"]
-    # The point is unavailable; only the resamples that draw the unknown-charge case are undefined.
     assert (fixed["costRatio"]["status"], fixed["costRatio"]["point"]) == ("unavailable", None)
     assert 0 < fixed["costRatio"]["undefined"] < RESAMPLES
     assert fixed["costBounds"] == {"low": 1.0, "high": 1.0, "sameDirection": False}
     assert fixed["perCase"] == {"extraction-21": "tie", "extraction-22": "tie"}
+
+
+def _yes_attempts(**charges: float | None) -> dict[str, Attempt]:
+    return {
+        route_id: _attempt(answer='{"ok": true}', charge=charges.get(route_id, 0.01))
+        for route_id in ROUTE_IDS
+    }
+
+
+def test_excluded_cases_do_not_dilute_the_acceptance_difference() -> None:
+    """Finding 1: two eligible pairs differ by -1; two ineligible cases stay out of the pair count."""
+    good = _yes_attempts(**{"fixture-a": 0.01, "fixture-b": 0.01, "fixture-c": 0.01})
+    good["fixture-c"] = _attempt(answer='{"ok": false}', charge=0.01)
+    nowhere = parse_policy({"schemaVersion": 1, "routes": ["not-a-route"]})
+    held = [
+        _case("extraction", _json({"ok": True}), good, number=1),
+        _case("extraction", _json({"ok": True}), good, number=2),
+        _case("extraction", _json({"ok": True}), good, policy=nowhere, number=3),
+        _case("extraction", _json({"ok": True}), good, policy=nowhere, number=4),
+    ]
+    # Reversing the eligible routes launches fixture-c first. An empty eligible set stays empty.
+    report = evaluate(_suite(*held), recommender=Recorder())
+    base = report["overall"]["policies"]["group"]
+    cand = report["overall"]["policies"]["recommendation"]
+    assert (base["firstAttemptAcceptance"], cand["firstAttemptAcceptance"]) == (1.0, 0.0)
+    assert (base["eligible"], base["excluded"]) == (2, 2)
+    diff = report["overall"]["comparisons"]["recommendation"]["acceptanceDifference"]
+    assert (diff["n"], diff["point"], diff["status"]) == (2, -1.0, "underpowered")
+    assert report["overall"]["comparisons"]["recommendation"]["perCase"].keys() == {
+        "extraction-01",
+        "extraction-02",
+    }
+
+
+def test_an_excluded_case_cannot_promote_an_underpowered_comparison() -> None:
+    """Finding 1: 29 eligible pairs stay underpowered; the excluded pair is not the 30th."""
+    eligible = [
+        _case("extraction", _json({"ok": True}), _yes_attempts(), number=index)
+        for index in range(1, 30)
+    ]
+    excluded = _case(
+        "extraction",
+        _json({"ok": True}),
+        _yes_attempts(),
+        policy=parse_policy({"schemaVersion": 1, "routes": ["not-a-route"]}),
+        number=30,
+    )
+    report = evaluate(_suite(*eligible, excluded), recommender=Recorder())
+    diff = report["overall"]["comparisons"]["recommendation"]["acceptanceDifference"]
+    assert report["overall"]["policies"]["group"]["eligible"] == 29
+    assert (diff["n"], diff["status"], diff["point"]) == (29, "underpowered", 0.0)
+    assert "extraction-30" not in report["overall"]["comparisons"]["recommendation"]["perCase"]
+
+
+def test_a_refused_case_with_an_eligible_candidate_stays_in_the_paired_denominator() -> None:
+    refused = _case(
+        "extraction",
+        _json({"ok": True}),
+        {
+            "fixture-a": _attempt("failed", charge=0.01),
+            "fixture-b": _attempt("timeout", charge=0.02),
+            "fixture-c": _attempt("failed", charge=0.0),
+        },
+        number=1,
+    )
+    excluded = _case(
+        "extraction",
+        _json({"ok": True}),
+        policy=parse_policy({"schemaVersion": 1, "routes": ["fixture-d"]}),
+        number=2,
+    )
+    report = evaluate(_suite(refused, excluded), recommender=Recorder())
+    summary = report["overall"]["policies"]["group"]
+    assert (
+        summary["eligible"],
+        summary["excluded"],
+        summary["refused"],
+        summary["acceptance"],
+    ) == (
+        1,
+        1,
+        1,
+        0.0,
+    )
+    verdict = report["overall"]["comparisons"]["recommendation"]
+    assert verdict["n"] == 1
+    assert verdict["perCase"] == {"extraction-01": "tie"}
+    assert verdict["acceptanceDifference"]["n"] == 1
+
+
+def test_a_refused_route_cannot_abstain_a_case_whose_own_routes_can_be_ranked() -> None:
+    """Finding 2: unknown price on a route the case refuses does not keep the configured order."""
+    tuning = [
+        _case(
+            "extraction",
+            _json({"ok": True}),
+            {
+                "fixture-a": _attempt(answer='{"ok": true}', charge=0.05),
+                "fixture-b": _attempt(answer='{"ok": true}', charge=0.01),
+                "fixture-c": _attempt(answer='{"ok": true}', charge=None),
+            },
+            split="tuning",
+            number=number,
+        )
+        for number in range(1, 11)
+    ]
+    narrow_policy = parse_policy({"schemaVersion": 1, "routes": ["fixture-a", "fixture-b"]})
+    narrow = _case(
+        "extraction",
+        _json({"ok": True}),
+        {
+            "fixture-a": _attempt(answer='{"ok": true}', charge=0.05),
+            "fixture-b": _attempt(answer='{"ok": true}', charge=0.01),
+            "fixture-c": _attempt(answer='{"ok": true}', charge=None),
+        },
+        policy=narrow_policy,
+        number=21,
+    )
+    wide = _case(
+        "extraction",
+        _json({"ok": True}),
+        {
+            "fixture-a": _attempt(answer='{"ok": true}', charge=0.05),
+            "fixture-b": _attempt(answer='{"ok": true}', charge=0.01),
+            "fixture-c": _attempt(answer='{"ok": true}', charge=0.0),
+        },
+        number=22,
+    )
+    recommender = ObservationRecommender()
+    hypothetical = ObservationRecommender()
+    report = evaluate(
+        _suite(*tuning, narrow, wide), recommender=recommender, hypothetical=hypothetical
+    )
+    assert report["recommendation"]["extraction"]["recommendation"] == [
+        {
+            "eligible": ["fixture-a", "fixture-b"],
+            "cases": ["extraction-21"],
+            "order": ["fixture-b", "fixture-a"],
+            "abstained": False,
+            "reasons": ["ranked-by-cost-per-accepted"],
+        },
+        {
+            "eligible": list(ROUTE_IDS),
+            "cases": ["extraction-22"],
+            "order": list(ROUTE_IDS),
+            "abstained": True,
+            "reasons": ["unknown-price"],
+        },
+    ]
+    assert (
+        report["recommendation"]["extraction"]["hypothetical"]
+        == (report["recommendation"]["extraction"]["recommendation"])
+    )
+    row = next(
+        item
+        for item in report["classes"]["extraction"]["results"]
+        if item["case"] == "extraction-21" and item["policy"] == "recommendation"
+    )
+    assert row["launched"] == ["fixture-b"]
+    assert row["selected"] == "fixture-b"
+    assert row["costUsd"] == 0.012
+    assert row["skipped"] == []
+
+
+def test_a_cost_tie_keeps_the_configured_group_order() -> None:
+    """Finding 3: the eligible list is the group order, so a tie does not follow the manifest."""
+    routes = (
+        Route("fixture-a", "opencode", "fixture/a", False, 0.05),
+        Route("fixture-b", "codex", "fixture/b", False, 0.20),
+    )
+    attempts = {
+        "fixture-a": _attempt(answer='{"ok": true}', charge=0.01),
+        "fixture-b": _attempt(answer='{"ok": true}', charge=0.01),
+    }
+    cases = [
+        _case("extraction", _json({"ok": True}), attempts, split="tuning", number=number)
+        for number in range(1, 11)
+    ]
+    cases.append(_case("extraction", _json({"ok": True}), attempts, number=21))
+    report = evaluate(
+        _suite(*cases, routes=routes, group=("fixture-b", "fixture-a")),
+        recommender=ObservationRecommender(),
+    )
+    assert report["recommendation"]["extraction"]["recommendation"] == [
+        {
+            "eligible": ["fixture-b", "fixture-a"],
+            "cases": ["extraction-21"],
+            "order": ["fixture-b", "fixture-a"],
+            "abstained": False,
+            "reasons": ["ranked-by-cost-per-accepted", "order-unchanged"],
+        }
+    ]
+    selected = {
+        item["policy"]: item["selected"]
+        for item in report["classes"]["extraction"]["results"]
+        if item["case"] == "extraction-21"
+    }
+    assert selected == {"fixed": "fixture-b", "group": "fixture-b", "recommendation": "fixture-b"}
+
+
+def test_unknown_attempt_charges_are_bounded_at_that_routes_cap() -> None:
+    """Finding 4: known charges and review stay; the unknown charge uses its own cap.
+
+    The low ratio is 0.2 and the high ratio is 1.1, so the bounds straddle 1 and there is
+    no cost win. A second comparison stays below 1 at the unknown route's own cap even
+    though another route in the suite is capped at 1.
+    """
+    straddling = (
+        Route("fixture-a", "opencode", "fixture/a", False, 0.05),
+        Route("fixture-b", "codex", "fixture/b", False, 0.09),
+        Route("fixture-c", "qwen", "fixture/c", True, 0.0),
+    )
+    held = _case(
+        "extraction",
+        _json({"ok": True}),
+        {
+            "fixture-a": _attempt(answer='{"ok": true}', charge=0.08),
+            "fixture-b": _attempt(answer='{"ok": true}', charge=None),
+            "fixture-c": _attempt(answer='{"ok": false}', charge=0.0),
+        },
+        number=1,
+    )
+    report = evaluate(
+        _suite(held, routes=straddling, review_cost_usd=0.02),
+        recommender=Recorder(("fixture-b", "fixture-a", "fixture-c")),
+    )
+    bounds = report["overall"]["comparisons"]["recommendation"]["costBounds"]
+    assert bounds == {"low": 0.2, "high": 1.1, "sameDirection": False}
+    verdict = report["overall"]["comparisons"]["recommendation"]
+    assert (verdict["wins"], verdict["losses"], verdict["ties"]) == (0, 0, 1)
+    assert report["overall"]["policies"]["recommendation"]["costPerAccepted"] == {
+        "value": None,
+        "low": 0.02,
+        "high": 0.11,
+    }
+
+    cheap_cap = (
+        Route("fixture-a", "opencode", "fixture/a", False, 1.0),
+        Route("fixture-b", "codex", "fixture/b", False, 0.05),
+    )
+    cheap = _case(
+        "extraction",
+        _json({"ok": True}),
+        {
+            "fixture-a": _attempt(answer='{"ok": true}', charge=0.098),
+            "fixture-b": _attempt(answer='{"ok": true}', charge=None),
+        },
+        number=2,
+    )
+    cheap_report = evaluate(
+        _suite(cheap, routes=cheap_cap, group=("fixture-a", "fixture-b")),
+        recommender=Recorder(("fixture-b", "fixture-a")),
+    )
+    assert cheap_report["overall"]["comparisons"]["recommendation"]["costBounds"] == {
+        "low": 0.02,
+        "high": 0.52,
+        "sameDirection": True,
+    }
+
+
+def test_a_missing_route_cap_makes_the_high_bound_unavailable_and_blocks_a_cost_win() -> None:
+    routes = (
+        Route("fixture-a", "opencode", "fixture/a", False, 0.05),
+        Route("fixture-b", "codex", "fixture/b", False, None),
+    )
+    held = _case(
+        "extraction",
+        _json({"ok": True}),
+        {
+            "fixture-a": _attempt(answer='{"ok": true}', charge=0.08),
+            "fixture-b": _attempt(answer='{"ok": true}', charge=None),
+        },
+        number=1,
+    )
+    report = evaluate(
+        _suite(held, routes=routes, group=("fixture-a", "fixture-b"), review_cost_usd=0.02),
+        recommender=Recorder(("fixture-b", "fixture-a")),
+    )
+    bounds = report["overall"]["comparisons"]["recommendation"]["costBounds"]
+    assert bounds["high"] is None
+    assert bounds["sameDirection"] is False
+    assert report["overall"]["comparisons"]["recommendation"]["wins"] == 0
+    assert report["overall"]["policies"]["recommendation"]["costPerAccepted"]["high"] is None
 
 
 def test_evaluate_gives_wilson_intervals_and_rework_from_the_selected_attempts() -> None:
@@ -1936,8 +2256,17 @@ def test_main_abstains_on_sparse_evidence_in_every_class_and_reports_the_hypothe
         slots = report["recommendation"][task_class]
         assert list(slots) == ["recommendation", "hypothetical"]
         observed = slots["recommendation"]
-        assert (observed["abstained"], observed["order"]) == (True, report["group"])
-        assert "sparse-evidence" in observed["reasons"]
+        assert isinstance(observed, list) and observed
+        seen: list[str] = []
+        for record in observed:
+            assert record["abstained"] is True
+            assert record["order"] == record["eligible"]
+            assert record["eligible"] == [
+                route for route in report["group"] if route in record["eligible"]
+            ]
+            assert "sparse-evidence" in record["reasons"]
+            seen.extend(record["cases"])
+        assert sorted(seen) == sorted(block["cases"])
         # An abstention leaves the configured order standing, so the rows equal the baseline.
         assert block["policies"]["recommendation"] == block["policies"]["group"]
         # The hypothetical slot is reported apart from the policy that would be used.

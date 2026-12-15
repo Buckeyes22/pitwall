@@ -17698,8 +17698,8 @@
     {
       "surface_id": "ops:script:scripts/release/evaluate_routing.py",
       "framework": "pytest",
-      "source": "tests/agents/test_evaluation.py:1957",
-      "test_source_sha256": "5dba1daee14b360c4cc72645f2e1d74a0f7e52b60e5193a80346e6e862edddd5",
+      "source": "tests/agents/test_evaluation.py:2286",
+      "test_source_sha256": "b03db49c1661067d759131ee56eeaa49841a261243a10e973e2991f453683516",
       "reviewed_oracle": "the offline evaluation script exits 0 and writes report.json and report.md under --out; the report covers the 8 held-out fixture cases and claims nothing because the fixtures are synthetic",
       "proof_lane": "hermetic",
       "limits": "hermetic fixtures and loopback fakes; no paid provider or live RunPod call",

@@ -118,7 +118,7 @@ class Route:
     harness: str
     model: str
     local: bool
-    cap_usd: float
+    cap_usd: float | None
 
 
 @dataclass(frozen=True)
@@ -265,9 +265,12 @@ class CaseResult:
     """One policy's simulated result on one case.
 
     ``cost_usd`` is every launched charge plus the review cost for each answered or abstaining
-    attempt, or ``None`` when a launched charge is unknown. ``elapsed_ms`` runs through the
-    selected attempt. ``reason`` is the refusal code of an unaccepted result. ``fix_rounds``
-    and ``reversed`` come from the selected attempt and count only when it was accepted.
+    attempt, or ``None`` when a launched charge is unknown. ``known_usd`` is that same sum
+    with each unknown attempt charge left out, and ``unknown_caps`` is one declared cap per
+    unknown attempt charge (``None`` when that route declares none). ``elapsed_ms`` runs
+    through the selected attempt. ``reason`` is the refusal code of an unaccepted result.
+    ``fix_rounds`` and ``reversed`` come from the selected attempt and count only when it
+    was accepted.
     """
 
     case_id: str
@@ -284,6 +287,8 @@ class CaseResult:
     elapsed_ms: int
     fix_rounds: int
     reversed: bool
+    known_usd: float | None = None
+    unknown_caps: tuple[float | None, ...] = ()
 
     @property
     def launched(self) -> tuple[str, ...]:
@@ -300,13 +305,21 @@ class CaseResult:
         if first_attempt:
             first = self.launches[0].attempt if self.launches else None
             if not self.first_attempt_accepted or first is None:
-                return outcome_stats.Outcome(accepted=False, cost=self.cost_usd, elapsed_ms=None)
+                return outcome_stats.Outcome(
+                    accepted=False,
+                    cost=self.cost_usd,
+                    elapsed_ms=None,
+                    known_usd=self.known_usd,
+                    unknown_caps=self.unknown_caps,
+                )
             return outcome_stats.Outcome(
                 accepted=True,
                 cost=self.cost_usd,
                 elapsed_ms=first.elapsed_ms,
                 fix_rounds=first.fix_rounds,
                 reversed=first.reversed,
+                known_usd=self.known_usd,
+                unknown_caps=self.unknown_caps,
             )
         return outcome_stats.Outcome(
             accepted=self.accepted,
@@ -314,6 +327,8 @@ class CaseResult:
             elapsed_ms=self.elapsed_ms if self.accepted else None,
             fix_rounds=self.fix_rounds,
             reversed=self.reversed,
+            known_usd=self.known_usd,
+            unknown_caps=self.unknown_caps,
         )
 
 
@@ -1019,18 +1034,36 @@ def eligible_routes(suite: Suite, case: Case) -> list[tuple[str, policy.Decision
     ]
 
 
-def _cost(launches: Sequence[Launch], review_cost: float) -> float | None:
-    """Every launched charge plus the review cost for each answered attempt; ``None`` if unknown."""
-    parts: list[float] = []
+def _cost_parts(
+    launches: Sequence[Launch], review_cost: float, caps: Mapping[str, float | None]
+) -> tuple[float | None, float, tuple[float | None, ...]]:
+    """Point cost, the known portion, and one cap per unknown attempt charge.
+
+    The known portion is every known charge plus the review cost of each answered or
+    abstaining attempt. An unknown charge contributes its route's declared cap, or ``None``
+    when that route declares none. The point cost is ``None`` when any charge is unknown.
+    """
+    known_parts: list[float] = []
+    unknown_caps: list[float | None] = []
     reviewed = 0
     for launch in launches:
         charge = launch.attempt.charge_usd
         if charge is None:
-            return None
-        parts.append(charge)
+            unknown_caps.append(caps.get(launch.route))
+        else:
+            known_parts.append(charge)
         if launch.attempt.outcome in ANSWERED:
             reviewed += 1
-    return math.fsum([*parts, review_cost * reviewed])
+    known = math.fsum([*known_parts, review_cost * reviewed])
+    if unknown_caps:
+        return None, known, tuple(unknown_caps)
+    return known, known, ()
+
+
+def _cost(launches: Sequence[Launch], review_cost: float) -> float | None:
+    """Every launched charge plus the review cost for each answered attempt; ``None`` if unknown."""
+    point, _known, _unknown = _cost_parts(launches, review_cost, {})
+    return point
 
 
 def simulate(suite: Suite, case: Case, order: Sequence[str], *, failover: bool) -> CaseResult:
@@ -1067,6 +1100,8 @@ def simulate(suite: Suite, case: Case, order: Sequence[str], *, failover: bool) 
         accepted, reason = score(case, selected)
     else:
         accepted, reason = False, "excluded" if excluded else launches[-1].attempt.outcome
+    caps = {route.id: route.cap_usd for route in suite.routes}
+    point, known, unknown_caps = _cost_parts(launches, suite.review_cost_usd, caps)
     return CaseResult(
         case_id=case.id,
         task_class=case.task_class,
@@ -1078,8 +1113,10 @@ def simulate(suite: Suite, case: Case, order: Sequence[str], *, failover: bool) 
         reason=reason,
         excluded=excluded,
         first_attempt_accepted=bool(launches) and score(case, launches[0].attempt)[0],
-        cost_usd=_cost(launches, suite.review_cost_usd),
+        cost_usd=point,
         elapsed_ms=sum(launch.attempt.elapsed_ms for launch in launches),
+        known_usd=known,
+        unknown_caps=unknown_caps,
         fix_rounds=selected.fix_rounds if selected is not None and accepted else 0,
         reversed=selected is not None and accepted and selected.reversed,
     )
@@ -1112,8 +1149,6 @@ def observations_from_tuning(suite: Suite) -> list[Observation]:
 
 # --- Evaluation -----------------------------------------------------------------------------
 
-_Plan = tuple[tuple[str, ...], bool]
-
 
 def _policy_names(sources: Mapping[str, Recommender]) -> tuple[str, ...]:
     """The compared policies in protocol order: the two configured ones, then the recommenders."""
@@ -1125,28 +1160,45 @@ def _suite_classes(suite: Suite) -> list[str]:
     return [task_class for task_class in TASK_CLASSES if task_class in present]
 
 
-def _eligible(suite: Suite, cases: Sequence[Case]) -> list[str]:
-    """Routes eligible on at least one of *cases*, in manifest order."""
-    allowed: set[str] = set()
+def _case_eligible(suite: Suite, case: Case) -> tuple[str, ...]:
+    """Routes this case's policy allows, in the group's configured order."""
+    decisions = dict(eligible_routes(suite, case))
+    eligible: list[str] = []
+    for route_id in suite.group:
+        if route_id not in decisions:
+            continue
+        decision = decisions[route_id]
+        if decision is None or decision.allowed:
+            eligible.append(route_id)
+    return tuple(eligible)
+
+
+def _eligible_sets(suite: Suite, cases: Sequence[Case]) -> list[tuple[tuple[str, ...], list[Case]]]:
+    """Distinct eligible sets in the order the held-out cases first show them."""
+    grouped: dict[tuple[str, ...], list[Case]] = {}
+    order: list[tuple[str, ...]] = []
     for case in cases:
-        for route_id, decision in eligible_routes(suite, case):
-            if decision is None or decision.allowed:
-                allowed.add(route_id)
-    return [route.id for route in suite.routes if route.id in allowed]
+        eligible = _case_eligible(suite, case)
+        bucket = grouped.get(eligible)
+        if bucket is None:
+            bucket = []
+            grouped[eligible] = bucket
+            order.append(eligible)
+        bucket.append(case)
+    return [(eligible, grouped[eligible]) for eligible in order]
 
 
-def _recommendation(
+def _applied_order(
     source: Recommender,
-    configured: Sequence[str],
     task_class: str,
     eligible: Sequence[str],
     observations: Sequence[Observation],
-) -> tuple[_Plan, dict[str, Any]]:
-    """Apply one recommender to one class; an abstention leaves the configured order standing."""
+) -> tuple[tuple[str, ...], bool, list[str]]:
+    """Rank one eligible set. An abstention keeps that set's configured order."""
     result = source.order(task_class, eligible, observations)
     abstained = bool(result.abstained)
     if abstained:
-        applied = tuple(configured)
+        applied = tuple(eligible)
     else:
         applied = tuple(result.order)
         if sorted(applied) != sorted(eligible):
@@ -1154,11 +1206,7 @@ def _recommendation(
                 f"class {task_class!r}: the recommender's order must name each eligible route "
                 f"exactly once: eligible {list(eligible)}, recommended {list(applied)}"
             )
-    return (applied, True), {
-        "abstained": abstained,
-        "reasons": [str(reason) for reason in result.reasons],
-        "order": list(applied),
-    }
+    return applied, abstained, [str(reason) for reason in result.reasons]
 
 
 def _plans(
@@ -1167,17 +1215,55 @@ def _plans(
     cases: Sequence[Case],
     observations: Sequence[Observation],
     sources: Mapping[str, Recommender],
-) -> dict[str, tuple[_Plan, dict[str, Any] | None]]:
-    """The order and failover flag of every policy for one class's held-out *cases*."""
-    eligible = _eligible(suite, cases)
+) -> tuple[dict[str, dict[str, tuple[str, ...]]], dict[str, bool], dict[str, list[dict[str, Any]]]]:
+    """Per-case orders, failover flags, and one recommendation record per eligible set."""
+    sets = _eligible_sets(suite, cases)
     class_observations = [item for item in observations if item.task_class == task_class]
-    plans: dict[str, tuple[_Plan, dict[str, Any] | None]] = {
-        "fixed": ((suite.group, False), None),
-        "group": ((suite.group, True), None),
+    orders: dict[str, dict[str, tuple[str, ...]]] = {
+        "fixed": {case.id: suite.group for case in cases},
+        "group": {case.id: suite.group for case in cases},
     }
-    for name, source in sources.items():
-        plans[name] = _recommendation(source, suite.group, task_class, eligible, class_observations)
-    return {name: plans[name] for name in _policy_names(sources)}
+    failover = {"fixed": False, "group": True}
+    records: dict[str, list[dict[str, Any]]] = {}
+    for name in _policy_names(sources):
+        source = sources.get(name)
+        if source is None:
+            continue
+        policy_orders: dict[str, tuple[str, ...]] = {}
+        policy_records: list[dict[str, Any]] = []
+        for eligible, members in sets:
+            # Nothing to rank: a refused route must not be offered as a candidate.
+            applied: tuple[str, ...]
+            abstained: bool
+            reasons: list[str]
+            if not eligible:
+                applied = ()
+                abstained = True
+                reasons = []
+            else:
+                applied, abstained, reasons = _applied_order(
+                    source, task_class, eligible, class_observations
+                )
+            policy_records.append(
+                {
+                    "eligible": list(eligible),
+                    "cases": [case.id for case in members],
+                    "order": list(applied),
+                    "abstained": abstained,
+                    "reasons": reasons,
+                }
+            )
+            for case in members:
+                policy_orders[case.id] = applied
+        orders[name] = policy_orders
+        failover[name] = True
+        records[name] = policy_records
+    names = _policy_names(sources)
+    return (
+        {name: orders[name] for name in names},
+        {name: failover[name] for name in names},
+        records,
+    )
 
 
 def _rate(accepted: int, eligible: int) -> float | None:
@@ -1188,7 +1274,7 @@ def _interval_json(interval: outcome_stats.Interval | None) -> dict[str, Any] | 
     return None if interval is None else dataclasses.asdict(interval)
 
 
-def _summary(results: Sequence[CaseResult], cap: float) -> dict[str, Any]:
+def _summary(results: Sequence[CaseResult]) -> dict[str, Any]:
     """Counts, rates with Wilson intervals, cost bounds, time, timeouts and rework for one policy."""
     eligible = [result for result in results if not result.excluded]
     accepted = [result for result in eligible if result.accepted]
@@ -1216,8 +1302,8 @@ def _summary(results: Sequence[CaseResult], cap: float) -> dict[str, Any]:
         "firstAttemptWilson": None if first_wilson is None else list(first_wilson),
         "costPerAccepted": {
             "value": outcome_stats.cost_per_accepted(final),
-            "low": outcome_stats.cost_per_accepted(final, unknown_as=0.0),
-            "high": outcome_stats.cost_per_accepted(final, unknown_as=cap),
+            "low": outcome_stats.bounded_cost_per_accepted(final, high=False),
+            "high": outcome_stats.bounded_cost_per_accepted(final, high=True),
         },
         "medianMs": outcome_stats.percentile(times, 50),
         "p95Ms": outcome_stats.percentile(times, 95),
@@ -1257,10 +1343,29 @@ def _bootstrap(
     return outcome_stats.paired_bootstrap(baseline, candidate, statistic, seed=seed)
 
 
+def _paired(
+    baseline: Sequence[CaseResult], candidate: Sequence[CaseResult]
+) -> tuple[list[CaseResult], list[CaseResult]]:
+    """Drop held-out cases with no eligible candidate. Refused cases stay in the pair."""
+    kept_base: list[CaseResult] = []
+    kept_candidate: list[CaseResult] = []
+    for base, other in zip(baseline, candidate, strict=True):
+        if base.excluded or other.excluded:
+            continue
+        kept_base.append(base)
+        kept_candidate.append(other)
+    return kept_base, kept_candidate
+
+
 def _comparison(
-    baseline: Sequence[CaseResult], candidate: Sequence[CaseResult], cap: float, seed: int
+    baseline: Sequence[CaseResult], candidate: Sequence[CaseResult], seed: int
 ) -> tuple[dict[str, Any], list[outcome_stats.Interval]]:
-    """Paired comparison against the baseline with the frozen bootstrap and its status."""
+    """Paired comparison against the baseline with the frozen bootstrap and its status.
+
+    A case with no eligible candidate is counted elsewhere as excluded and is not a pair:
+    it changes no win, loss, tie, ratio, rework figure or interval status.
+    """
+    baseline, candidate = _paired(baseline, candidate)
     baseline_first = [result.to_outcome(first_attempt=True) for result in baseline]
     candidate_first = [result.to_outcome(first_attempt=True) for result in candidate]
     baseline_final = [result.to_outcome() for result in baseline]
@@ -1281,7 +1386,7 @@ def _comparison(
             "n": len(baseline),
             "acceptanceDifference": _interval_json(acceptance),
             "costRatio": _interval_json(cost),
-            "costBounds": outcome_stats.cost_bounds(baseline_final, candidate_final, cap=cap),
+            "costBounds": outcome_stats.cost_bounds(baseline_final, candidate_final),
             "medianTimeRatio": outcome_stats.median_time_ratio(baseline_final, candidate_final),
             "p95TimeRatio": outcome_stats.p95_time_ratio(baseline_final, candidate_final),
             "materialRework": rework,
@@ -1317,7 +1422,7 @@ def _case_row(policy: str, result: CaseResult) -> dict[str, Any]:
 
 
 def _block(
-    results: Mapping[str, Sequence[CaseResult]], cap: float, seed: int
+    results: Mapping[str, Sequence[CaseResult]], seed: int
 ) -> tuple[dict[str, Any], list[outcome_stats.Interval]]:
     """Per-policy summaries, comparisons against the baseline and per-case rows."""
     comparisons: dict[str, Any] = {}
@@ -1325,7 +1430,7 @@ def _block(
     for name, rows in results.items():
         if name == BASELINE:
             continue
-        comparisons[name], found = _comparison(results[BASELINE], rows, cap, seed)
+        comparisons[name], found = _comparison(results[BASELINE], rows, seed)
         intervals.extend(found)
     names = list(results)
     case_rows = [
@@ -1335,7 +1440,7 @@ def _block(
     ]
     return (
         {
-            "policies": {name: _summary(policy_rows, cap) for name, policy_rows in results.items()},
+            "policies": {name: _summary(policy_rows) for name, policy_rows in results.items()},
             "comparisons": comparisons,
             "results": case_rows,
         },
@@ -1377,7 +1482,6 @@ def evaluate(
     sources: dict[str, Recommender] = {"recommendation": recommender}
     if hypothetical is not None:
         sources["hypothetical"] = hypothetical
-    cap = max((route.cap_usd for route in suite.routes), default=0.0)
     classes: dict[str, Any] = {}
     recommendations: dict[str, Any] = {}
     # Every policy keeps its row even when a split holds no cases, so the shape is stable.
@@ -1387,18 +1491,21 @@ def evaluate(
         cases = [case for case in held_out if case.task_class == task_class]
         if not cases:
             continue
-        plans = _plans(suite, task_class, cases, observations, sources)
+        orders, failover, records = _plans(suite, task_class, cases, observations, sources)
         results = {
-            name: [simulate(suite, case, plan[0], failover=plan[1]) for case in cases]
-            for name, (plan, _info) in plans.items()
+            name: [
+                simulate(suite, case, orders[name][case.id], failover=failover[name])
+                for case in cases
+            ]
+            for name in orders
         }
-        block, found = _block(results, cap, suite.seed)
+        block, found = _block(results, suite.seed)
         intervals.extend(found)
         classes[task_class] = {"cases": [case.id for case in cases], **block}
-        recommendations[task_class] = {name: info for name, (_plan, info) in plans.items() if info}
+        recommendations[task_class] = records
         for name, rows in results.items():
             pooled[name].extend(rows)
-    overall, found = _block(pooled, cap, suite.seed)
+    overall, found = _block(pooled, suite.seed)
     intervals.extend(found)
     statuses = Counter(interval.status for interval in intervals)
     report: dict[str, Any] = {
@@ -1697,17 +1804,28 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     add("")
     lines.extend(
         _table(
-            ("Class", "Policy", "Abstained", "Reasons", "Order applied"),
+            (
+                "Class",
+                "Policy",
+                "Abstained",
+                "Reasons",
+                "Order applied",
+                "Eligible",
+                "Cases",
+            ),
             [
                 [
                     task_class,
                     name,
-                    "yes" if info["abstained"] else "no",
-                    "; ".join(info["reasons"]) or "-",
-                    " -> ".join(info["order"]) or "-",
+                    "yes" if record["abstained"] else "no",
+                    "; ".join(record["reasons"]) or "-",
+                    " -> ".join(record["order"]) or "-",
+                    " -> ".join(record["eligible"]) or "-",
+                    ", ".join(record["cases"]) or "-",
                 ]
                 for task_class, by_policy in report["recommendation"].items()
-                for name, info in by_policy.items()
+                for name, records in by_policy.items()
+                for record in records
             ],
         )
     )
@@ -1756,6 +1874,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         results = block["results"]
         for index in range(0, len(results), len(policies)):
             row = results[index]
+            if not names or row["case"] not in comparisons[names[0]]["perCase"]:
+                continue
             verdicts = (comparisons[name]["perCase"][row["case"]] for name in names)
             verdict_rows.append([task_class, row["case"], *verdicts])
     lines.extend(_table(("Class", "Case", *names), verdict_rows))

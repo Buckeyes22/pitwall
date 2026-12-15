@@ -49,6 +49,8 @@ def case(
     elapsed_ms: int | None = 100,
     fix_rounds: int = 0,
     reversed_acceptance: bool = False,
+    known_usd: float | None = None,
+    unknown_caps: tuple[float | None, ...] = (),
 ) -> Outcome:
     return Outcome(
         accepted=accepted,
@@ -56,7 +58,16 @@ def case(
         elapsed_ms=elapsed_ms,
         fix_rounds=fix_rounds,
         reversed=reversed_acceptance,
+        known_usd=known_usd,
+        unknown_caps=unknown_caps,
     )
+
+
+def wholly_unknown(
+    cap: float | None, *, accepted: bool = True, elapsed_ms: int | None = 100
+) -> Outcome:
+    """One case whose only charge is unknown, bounded by that charge's own cap."""
+    return case(None, accepted=accepted, elapsed_ms=elapsed_ms, known_usd=0.0, unknown_caps=(cap,))
 
 
 def varying_costs(count: int) -> tuple[list[Outcome], list[Outcome]]:
@@ -261,7 +272,7 @@ def test_cost_per_accepted_counts_every_attempt_in_the_numerator() -> None:
     outcomes = [
         case(cost=4.0),
         case(cost=1.0, accepted=False),
-        case(cost=None, accepted=False),
+        case(None, accepted=False, known_usd=0.0, unknown_caps=(None,)),
         case(cost=1.0, accepted=False),
     ]
     assert cost_per_accepted(outcomes) is None
@@ -280,7 +291,7 @@ def test_cost_ratio_is_candidate_over_baseline_per_accepted_task() -> None:
     assert cost_ratio(baseline, [case(accepted=False)]) is None
     assert cost_ratio([case(accepted=False)], candidate) is None
     assert cost_ratio([case(cost=0.0)], candidate) is None
-    assert cost_ratio(baseline, [case(cost=None)]) is None
+    assert cost_ratio(baseline, [wholly_unknown(None)]) is None
 
 
 def test_acceptance_difference_is_candidate_minus_baseline() -> None:
@@ -318,10 +329,38 @@ def test_fix_round_difference_is_the_mean_over_accepted_tasks_and_is_exact() -> 
     assert fix_round_difference(baseline, [case(accepted=False)]) is None
 
 
+def test_outcome_rejects_an_unknown_cost_that_does_not_name_its_parts() -> None:
+    with pytest.raises(ValueError, match="known_usd"):
+        Outcome(accepted=True, cost=None, elapsed_ms=100)
+    with pytest.raises(ValueError, match="known_usd"):
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.0)
+    with pytest.raises(ValueError, match="known_usd"):
+        Outcome(accepted=True, cost=None, elapsed_ms=100, unknown_caps=(1.0,))
+    with pytest.raises(ValueError, match="known_usd"):
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=None, unknown_caps=(1.0,))
+    built = Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.0, unknown_caps=(1.0,))
+    assert built.known_usd == 0.0
+    assert cost_per_accepted([built]) is None
+
+
+def test_outcome_rejects_parts_that_contradict_a_known_cost() -> None:
+    with pytest.raises(ValueError, match="known_usd"):
+        Outcome(accepted=True, cost=1.0, elapsed_ms=100, known_usd=0.5)
+    with pytest.raises(ValueError, match="unknown_caps"):
+        Outcome(accepted=True, cost=1.0, elapsed_ms=100, unknown_caps=(0.2,))
+    with pytest.raises(ValueError, match="unknown_caps"):
+        Outcome(accepted=True, cost=1.0, elapsed_ms=100, known_usd=1.0, unknown_caps=(0.2,))
+    restated = Outcome(accepted=True, cost=1.0, elapsed_ms=100, known_usd=1.0, unknown_caps=())
+    assert restated.cost == 1.0
+    omitted = Outcome(accepted=True, cost=1.0, elapsed_ms=100)
+    assert omitted.known_usd is None
+    assert omitted.unknown_caps == ()
+
+
 def test_cost_bounds_agree_below_one_while_the_unknown_charge_stays_cheap() -> None:
     baseline = [case(cost=10.0) for _ in range(10)]
-    candidate = [case(cost=1.0) for _ in range(9)] + [case(cost=None)]
-    bounds = cost_bounds(baseline, candidate, cap=5.0)
+    candidate = [case(cost=1.0) for _ in range(9)] + [wholly_unknown(5.0)]
+    bounds = cost_bounds(baseline, candidate)
     assert set(bounds) == {"low", "high", "sameDirection"}
     assert isinstance(bounds, dict)
     assert bounds["low"] == pytest.approx(0.09)
@@ -331,8 +370,8 @@ def test_cost_bounds_agree_below_one_while_the_unknown_charge_stays_cheap() -> N
 
 def test_cost_bounds_disagree_once_the_cap_could_exceed_the_baseline() -> None:
     baseline = [case(cost=10.0) for _ in range(10)]
-    candidate = [case(cost=1.0) for _ in range(9)] + [case(cost=None)]
-    bounds = cost_bounds(baseline, candidate, cap=100.0)
+    candidate = [case(cost=1.0) for _ in range(9)] + [wholly_unknown(100.0)]
+    bounds = cost_bounds(baseline, candidate)
     assert bounds["low"] == pytest.approx(0.09)
     assert bounds["high"] == pytest.approx(1.09)
     assert bounds["sameDirection"] is False
@@ -340,35 +379,100 @@ def test_cost_bounds_disagree_once_the_cap_could_exceed_the_baseline() -> None:
 
 def test_cost_bounds_agree_above_one_and_never_cross_over_a_known_ratio() -> None:
     baseline = [case(cost=10.0) for _ in range(10)]
-    expensive = [case(cost=20.0) for _ in range(9)] + [case(cost=None)]
-    bounds = cost_bounds(baseline, expensive, cap=5.0)
+    expensive = [case(cost=20.0) for _ in range(9)] + [wholly_unknown(5.0)]
+    bounds = cost_bounds(baseline, expensive)
     assert bounds["low"] == pytest.approx(1.8)
     assert bounds["high"] == pytest.approx(1.85)
     assert bounds["sameDirection"] is True
 
-    known = cost_bounds(baseline, [case(cost=10.0) for _ in range(10)], cap=5.0)
+    known = cost_bounds(baseline, [case(cost=10.0) for _ in range(10)])
     assert (known["low"], known["high"]) == (1.0, 1.0)
     assert known["sameDirection"] is False
 
 
 def test_cost_bounds_keep_low_at_or_below_high_when_the_baseline_holds_the_unknown() -> None:
     # Here the at-zero evaluation (10 / 0.9) is the larger one.
-    baseline = [case(cost=1.0) for _ in range(9)] + [case(cost=None)]
+    baseline = [case(cost=1.0) for _ in range(9)] + [wholly_unknown(5.0)]
     candidate = [case(cost=10.0) for _ in range(10)]
-    bounds = cost_bounds(baseline, candidate, cap=5.0)
+    bounds = cost_bounds(baseline, candidate)
     assert bounds["low"] == pytest.approx(10 / 1.4)
     assert bounds["high"] == pytest.approx(10 / 0.9)
     assert bounds["sameDirection"] is True
 
 
+def test_cost_bounds_keep_known_charges_and_bound_each_unknown_at_its_own_cap() -> None:
+    baseline = [Outcome(accepted=True, cost=0.10, elapsed_ms=100, known_usd=0.10, unknown_caps=())]
+    candidate = [
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.02, unknown_caps=(0.09,))
+    ]
+    bounds = cost_bounds(baseline, candidate)
+    assert bounds["low"] == pytest.approx(0.2)
+    assert bounds["high"] == pytest.approx(1.1)
+    assert bounds["sameDirection"] is False
+
+    agreed = [
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.002, unknown_caps=(0.05,))
+    ]
+    below = cost_bounds(baseline, agreed)
+    assert below["low"] == pytest.approx(0.02)
+    assert below["high"] == pytest.approx(0.52)
+    assert below["sameDirection"] is True
+
+    # Two unknown charges on one case: the high bound adds each charge's own cap.
+    both = [
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.02, unknown_caps=(0.03, 0.04))
+    ]
+    added = cost_bounds(baseline, both)
+    assert added["low"] == pytest.approx(0.2)
+    assert added["high"] == pytest.approx(0.9)
+    assert added["sameDirection"] is True
+
+
+def test_cost_bounds_are_unavailable_when_an_unknown_charge_has_no_declared_cap() -> None:
+    baseline = [Outcome(accepted=True, cost=0.10, elapsed_ms=100, known_usd=0.10)]
+    candidate = [
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.02, unknown_caps=(None,))
+    ]
+    bounds = cost_bounds(baseline, candidate)
+    assert bounds["low"] == pytest.approx(0.2)
+    assert bounds["high"] is None
+    assert bounds["sameDirection"] is False
+
+    # One missing cap among several makes the high bound unavailable.
+    mixed = [
+        Outcome(accepted=True, cost=None, elapsed_ms=100, known_usd=0.02, unknown_caps=(0.09, None))
+    ]
+    missing = cost_bounds(baseline, mixed)
+    assert missing["low"] == pytest.approx(0.2)
+    assert missing["high"] is None
+    assert missing["sameDirection"] is False
+
+
+def test_cost_bounds_aggregate_per_case_bounds_the_way_the_point_measure_does() -> None:
+    # One accepted known case and one unaccepted case whose only unknown charge is capped.
+    # The unaccepted charge stays in the numerator; one acceptance is the denominator.
+    baseline = [
+        Outcome(accepted=True, cost=0.10, elapsed_ms=100, known_usd=0.10),
+        Outcome(accepted=False, cost=0.0, elapsed_ms=None, known_usd=0.0),
+    ]
+    candidate = [
+        Outcome(accepted=True, cost=0.04, elapsed_ms=100, known_usd=0.04),
+        Outcome(accepted=False, cost=None, elapsed_ms=None, known_usd=0.01, unknown_caps=(0.03,)),
+    ]
+    bounds = cost_bounds(baseline, candidate)
+    assert bounds["low"] == pytest.approx(0.05 / 0.10)
+    assert bounds["high"] == pytest.approx(0.08 / 0.10)
+    assert bounds["sameDirection"] is True
+
+
 def test_cost_bounds_are_unavailable_without_an_accepted_task() -> None:
     candidate = [case(cost=1.0) for _ in range(10)]
-    assert cost_bounds([case(accepted=False) for _ in range(10)], candidate, cap=5.0) == {
+    assert cost_bounds([case(accepted=False) for _ in range(10)], candidate) == {
         "low": None,
         "high": None,
         "sameDirection": False,
     }
-    assert cost_bounds(candidate, [case(accepted=False)], cap=5.0) == {
+    assert cost_bounds(candidate, [case(accepted=False)]) == {
         "low": None,
         "high": None,
         "sameDirection": False,

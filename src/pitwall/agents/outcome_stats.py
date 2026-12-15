@@ -10,7 +10,9 @@ Protocol vocabulary used below:
 * An :class:`Outcome` is one policy's result on one case. ``baseline[i]`` and
   ``candidate[i]`` describe the same case.
 * A missing or unresolved outcome is not accepted and stays in the denominator. An unknown
-  charge is ``cost=None``.
+  charge is ``cost=None``, which must name ``known_usd`` (known charges plus review cost)
+  and one entry of ``unknown_caps`` per unknown attempt charge. Bounds move only those
+  unknown charges: low at zero, high at that charge's own declared cap.
 * Differences are candidate minus baseline; ratios are candidate divided by baseline.
 
 The module imports nothing outside the standard library, so CLI paths can import it cheaply.
@@ -34,6 +36,7 @@ __all__ = [
     "Outcome",
     "ReworkReport",
     "acceptance_difference",
+    "bounded_cost_per_accepted",
     "cost_bounds",
     "cost_per_accepted",
     "cost_ratio",
@@ -100,7 +103,11 @@ def percentile(values: Sequence[float], q: float) -> float | None:
 class Outcome:
     """One policy's result on one case.
 
-    ``cost`` is every charge the policy incurred on the case; ``None`` means unknown.
+    ``cost`` is every charge the policy incurred on the case. ``None`` means a charge is
+    unknown: ``known_usd`` is then required and is the known charges plus review cost, and
+    ``unknown_caps`` must list one declared cap per unknown attempt charge (``None`` inside
+    it means that route declared no cap). A known ``cost`` may repeat itself as
+    ``known_usd`` with an empty ``unknown_caps``; any other parts contradict it.
     ``elapsed_ms`` is the time to acceptance; ``None`` means no acceptance (noncompletion).
     ``fix_rounds`` counts rework and ``reversed`` marks an acceptance that was later undone.
     """
@@ -110,6 +117,18 @@ class Outcome:
     elapsed_ms: int | None
     fix_rounds: int = 0
     reversed: bool = False
+    known_usd: float | None = None
+    unknown_caps: tuple[float | None, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.cost is None:
+            if self.known_usd is None or not self.unknown_caps:
+                raise ValueError("cost=None requires known_usd and a non-empty unknown_caps")
+            return
+        if self.unknown_caps:
+            raise ValueError("unknown_caps contradicts a known cost")
+        if self.known_usd is not None and self.known_usd != self.cost:
+            raise ValueError("known_usd contradicts a known cost")
 
 
 @dataclass(frozen=True)
@@ -131,11 +150,14 @@ class Interval:
 
 
 class CostBounds(TypedDict):
-    """Cost ratio with unknown charges at zero and at the declared cap.
+    """Cost ratio with each unknown attempt charge at zero and at its own declared cap.
 
-    ``low`` and ``high`` are the smaller and the larger of the two evaluations, and both
-    are ``None`` when either could not be evaluated. ``sameDirection`` means both are
-    below 1 or both are above 1, which the protocol requires before any cost claim.
+    When both evaluations exist, ``low`` and ``high`` are the smaller and the larger.
+    ``high`` is ``None`` when an unknown charge has no declared cap; ``low`` is then the
+    zero-substitution ratio, or ``None`` when that ratio cannot be evaluated.
+    ``sameDirection`` is true only when both ratios are strictly below 1 or both are
+    strictly above 1. A ratio of 1, a pair that straddles 1, or a missing high bound
+    claims no cost win.
     """
 
     low: float | None
@@ -337,25 +359,75 @@ def fix_round_difference(baseline: Sequence[Outcome], candidate: Sequence[Outcom
     return (candidate_rounds * base_n - base_rounds * candidate_n) / (candidate_n * base_n)
 
 
-def cost_bounds(
-    baseline: Sequence[Outcome], candidate: Sequence[Outcome], *, cap: float
-) -> CostBounds:
-    """Cost ratio with every unknown charge at zero and again at ``cap``.
+def _bounded_case_cost(outcome: Outcome, *, high: bool) -> float | None:
+    """One case's cost with unknown attempt charges at zero, or at each charge's own cap.
 
-    This is the protocol's missing-data rule for cost. ``low`` and ``high`` are the smaller
-    and the larger of the two evaluations, or both ``None`` when either side has no accepted
-    task or a zero cost under one of the substitutions. ``sameDirection`` is true only when
-    both could be evaluated and both are below 1 or both are above 1; no cost win or loss is
-    claimed otherwise.
+    A known ``cost`` is that case's cost on both bounds. An unknown cost keeps
+    ``known_usd`` and, on the high bound, adds each entry of ``unknown_caps``. The high
+    bound is unavailable when any of those caps is ``None``.
     """
-    at_zero = _cost_ratio(baseline, candidate, 0.0)
-    at_cap = _cost_ratio(baseline, candidate, cap)
+    if outcome.cost is not None:
+        return outcome.cost
+    if not high:
+        return outcome.known_usd
+    if outcome.known_usd is None:
+        return None
+    extras: list[float] = []
+    for item in outcome.unknown_caps:
+        if item is None:
+            return None
+        extras.append(item)
+    return math.fsum((outcome.known_usd, *extras))
+
+
+def bounded_cost_per_accepted(outcomes: Sequence[Outcome], *, high: bool) -> float | None:
+    """Cost per accepted task with unknown attempt charges bounded, summed like the point.
+
+    The numerator is every case's bounded cost, accepted or not, and the denominator is the
+    accepted count. The low bound leaves each unknown charge at zero. The high bound adds
+    that charge's declared cap from ``unknown_caps``. Returns ``None`` when nothing was
+    accepted or a high bound is unavailable.
+    """
+    accepted = sum(1 for outcome in outcomes if outcome.accepted)
+    if not accepted:
+        return None
+    total = 0.0
+    for outcome in outcomes:
+        part = _bounded_case_cost(outcome, high=high)
+        if part is None:
+            return None
+        total += part
+    return total / accepted
+
+
+def _bound_ratio(
+    baseline: Sequence[Outcome],
+    candidate: Sequence[Outcome],
+    *,
+    high: bool,
+) -> float | None:
+    base = bounded_cost_per_accepted(baseline, high=high)
+    cand = bounded_cost_per_accepted(candidate, high=high)
+    if base is None or cand is None or base == 0:
+        return None
+    return cand / base
+
+
+def cost_bounds(baseline: Sequence[Outcome], candidate: Sequence[Outcome]) -> CostBounds:
+    """Cost ratio with unknown attempt charges at zero and at each route's declared cap.
+
+    Known charges and review cost stay in both numerators. The two ratios are aggregated
+    the same way as :func:`cost_per_accepted`: the sum of the bounded case costs divided by
+    the accepted count, then candidate divided by baseline. ``sameDirection`` is true only
+    when both ratios sit strictly on the same side of 1. Otherwise the comparison has no
+    cost win. A missing declared cap leaves ``high`` unavailable.
+    """
+    at_zero = _bound_ratio(baseline, candidate, high=False)
+    at_cap = _bound_ratio(baseline, candidate, high=True)
     if at_zero is None or at_cap is None:
-        low = high = None
-        same_direction = False
-    else:
-        low, high = sorted((at_zero, at_cap))
-        same_direction = (low < 1 and high < 1) or (low > 1 and high > 1)
+        return {"low": None if at_zero is None else at_zero, "high": None, "sameDirection": False}
+    low, high = sorted((at_zero, at_cap))
+    same_direction = (low < 1 and high < 1) or (low > 1 and high > 1)
     return {"low": low, "high": high, "sameDirection": same_direction}
 
 
