@@ -55,7 +55,10 @@ fails before launch. Put a compatible CLI first on PATH. For temporary recovery,
 make a private copy of the configuration, remove the entire groups table and
 its subtables from the copy and set `PITWALL_AGENTS_PROFILES` to its absolute
 path. Rerun the check, then select a plain profile. Unset the override once the
-CLI supports groups. Doctor leaves the original file unchanged.
+CLI supports groups. Doctor leaves the original file unchanged. The check
+fails the same way when the profiles contain a group's `adaptive` table and
+the PATH parser rejects that key; remove the tables from the copy before
+using that build.
 
 ### Channel checks
 

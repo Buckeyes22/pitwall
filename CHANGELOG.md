@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An installation rollback preview warns when the PATH build's parser rejects a group's
+  `adaptive` table. Remove the tables, or set `PITWALL_AGENTS_PROFILES` to a copy without
+  them, before rolling back below 0.3.0a5. The check reads the parser source and does not
+  run the older build. See `docs/agents/install.md`.
+
 ## [0.3.0a5] - 2026-12-15
 
 ### Agent Routing adaptive ordering

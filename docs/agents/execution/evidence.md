@@ -812,3 +812,125 @@ made by the script's own `timeout` wrapper.
 No live provider calls, purchases, production changes, external tags,
 published packages or adaptive promotion occurred. Evaluation suite v1 is
 synthetic; the report makes no claim about real routing quality.
+
+## E23 · R23
+
+Start 183212cd. Opt-in adaptive group order behind comparison gate v1.
+
+- Gate v1 was frozen in the register before any comparison ran.
+  `pitwall agents adaptive gate` applies it to each held-out class of an
+  evaluation report and records PROMOTE or HOLD with the evidence, exact
+  reasons, policy revision, limitations and rollback command in a private,
+  append-only store. A missing measure is a HOLD; an incoherent report is
+  refused as malformed input (R23-A, FIX-A).
+- A group opts in per task class with an `adaptive` table. Order adapts only
+  when the switch is on, the class is opted in and promoted, the dispatch is in
+  the cohort, the recommender does not abstain and identity matches. Only
+  eligible members move, no attempt is added, and every refusal keeps
+  configured order with one stable reason. Shim and queue group dispatches
+  apply the same decision, and workflow and queue tasks carry `taskClass`
+  (R23-B, R23-C, FIX-B, FIX-C).
+- `adaptive disable` and `PITWALL_AGENTS_ADAPTIVE=off` return every group to
+  configured order. Disable writes only the switch file and does not read the
+  profiles or the store (R23-B, FIX-A).
+- Decision: suite v1 (report `717aaf39…`, unchanged from Release 3) is HOLD
+  for all eight classes: `underpowered`, `false-acceptance-unaudited`,
+  `safety-unaudited`, `insufficient-benefit`. A controlled fixture with a
+  clean audit promotes `code-repair`, and one changed field refuses it for
+  each reason. Automatic selection stays disabled; nothing was enrolled
+  ([adaptive-decision-v1.md](../adaptive-decision-v1.md), R23-D).
+- Corrections in the release: D29 (an upgrade pin no longer covers host
+  configs it does not write), D30 (a no-op outcome correction is refused),
+  D31 (OpenCode 2.4 effort as `provider/model#variant`), the route-groups
+  schema entry, and D32 (the upgrade preview warns before a rollback that
+  the previous build rejects a group's `adaptive` table; doctor fails the
+  build check with the remedy).
+- An independent review against the frozen contract returned FAIL: one
+  major finding (a null p95 ratio was promoted) and six minor ones. All seven
+  were fixed with regression tests that failed on their base. Five of the
+  seven unproven suspicions were closed; N3 and N5 are recorded with their
+  reasons in [release-4.md](release-4.md).
+
+### E23 Release 4 final disposition · 2026-12-15
+
+Release 4 passed. R23 landed through one public pull request on verified
+main; D32 and this record follow in the closure pull request.
+
+[PR 46](https://github.com/Buckeyes22/pitwall/pull/46) carried R23, the
+0.3.0a5 version change and the D29–D31 corrections. Its reviewed head
+2fe458da passed
+[candidate CI](https://github.com/Buckeyes22/pitwall/actions/runs/49533477424)
+and was squash-merged with the expected head as
+[34d8f4ff](https://github.com/Buckeyes22/pitwall/commit/34d8f4ff2ea3bf7665181eee501f447947f3202d).
+Git tree comparison against the reviewed head returned no differences.
+[Integrated CI](https://github.com/Buckeyes22/pitwall/actions/runs/49536671707)
+passed with 19 green jobs, none failed and three skipped by workflow
+conditions. Local main fast-forwarded to public main.
+
+Counts are per integrated lane. Suites overlap, so do not sum them.
+
+| Lane | Passed | Failed | Skipped | Detail |
+|---|---:|---:|---:|---|
+| Fast Linux | 13032 | 0 | 493 | 84.67% coverage |
+| Integration | 333 | 0 | 2 | Postgres and Redis |
+| macOS | 1146 | 0 | 4 | 995 additional subtests |
+| Property | 151 | 0 | 2 | |
+| Fuzz | 149 | 0 | 0 | |
+
+Before the PR, the full journey runner at 2fe458da passed 42 of 42 journeys on
+the benchmark host. The matrix covered 1,511 surfaces and 1,734 bound cases,
+with none unbound or failing. Its first run, at an earlier head, failed J36
+and the matrix: the new `adaptive` commands had no CLI journey fixtures, and
+later the CLI journey's binding digests were stale. Both were fixed before the
+PR. Security scans, the lint job, licences, secrets and five container image
+scans passed on the candidate.
+
+Installation. A separate clean checkout of 9bbca0ef (34d8f4ff plus D32)
+built wheel SHA256
+e57f697a50082ccf0166219d8e77f25588a8518f69bf1c4a90cbb68772fed39c, stamped
+with that revision, staged in a new release directory next to the 0.3.0a4
+environment. Disposable-home rehearsals covered a plain profile and an
+opted-in route group. Each upgraded 0.3.0a4 to 0.3.0a5 and rolled back to
+0.3.0a4 with exit 0, unchanged doctor results, 16 shim sentinels and
+byte-identical profiles. The first group rehearsal, on the 34d8f4ff build,
+showed that 0.3.0a4 rejects the `adaptive` table after a rollback while the
+rollback reports success; that is D32. On the 9bbca0ef build the preview
+warns before the rollback with the remedy, and 0.3.0a4 rejects the table
+afterwards exactly as warned.
+
+The real preview had no blockers and no pending workflows, and listed 16
+changes; the live profiles have no `adaptive` table. The first apply
+succeeded with the reviewed pin, which confirms D29 on the host where
+Release 3 needed a second preview. A fresh process identified version
+0.3.0a5 and revision 9bbca0ef. Installation doctor reported five passes,
+one warning and four skips, with no failures. The warning names an
+unmanaged legacy Codex plugin copy outside Pitwall's caches, which this
+program leaves alone, and the separate `mcode` version check. All 16 shims
+returned their usage sentinel, profiles were byte-identical to the saved
+copy, and the managed plugin caches report 0.3.0a5.
+
+Offline smoke against the active launcher ran in a disposable home with fake
+providers. The thirteen Release 3 scenarios, unchanged, and four new ones
+passed 17 of 17 in two runs:
+
+- The gate promotes the controlled fixture with a clean audit, holds it
+  without an audit, holds a null p95 ratio as `p95-unavailable`, refuses a
+  negative ratio with exit 65, and writes nothing without `--record`. One
+  recorded run appended a single record with mode 600 under a 700 directory.
+- The switch is off by default. `enable` and `disable` changed only
+  `switch.json`, and `PITWALL_AGENTS_ADAPTIVE=off` overrides it.
+- An opted-in group with the switch off launched one provider in configured
+  order and recorded `switch-off`; a group without the table recorded
+  `not-opted-in` with configured order.
+- Explain reports `abstained` in the cohort with no labels, `outside-cohort`,
+  `not-opted-in` for a class outside the table, nothing for a group without
+  the table, and `switch-off` after `disable`, and writes nothing.
+
+The suite v1 decision was reproduced after the review corrections: the
+report digest is unchanged and the gate gives the same eight HOLD verdicts
+with the same reasons. The rollback demonstration in the decision report
+left every state file except `adaptive/switch.json` byte-identical.
+
+No live provider calls, purchases, production changes, external tags,
+published packages, enrolment or adaptive promotion occurred. Evaluation
+suite v1 is synthetic; the report makes no claim about real routing quality.

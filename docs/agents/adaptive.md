@@ -184,6 +184,8 @@ invalid. Runs, group results, pending decisions,
 reservations, outcome labels, the ledger and the decision store stay as they were. The
 [decision report](adaptive-decision-v1.md#rollback) records the check: the sha256 of every
 other file under the state root matched before `enable` and after `disable`.
+`adaptive disable` is the rollback for ordering; rolling the installation
+back below 0.3.0a5 also needs the tables removed first.
 
 `PITWALL_AGENTS_ADAPTIVE=off` forces configured order for one invocation. It does not
 change the switch file. While the switch was `on`:

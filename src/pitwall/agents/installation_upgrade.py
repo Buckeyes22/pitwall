@@ -248,6 +248,14 @@ def _prepare(
         details["warnings"].append(
             "the previous parser rejects groups even for plain profiles; set PITWALL_AGENTS_PROFILES to a plain copy before rollback"
         )
+    if (
+        details["adaptiveConfigured"]
+        and isinstance(details["pathBuild"], dict)
+        and details["pathBuild"]["adaptiveGroups"] is False
+    ):
+        details["warnings"].append(
+            "the previous parser rejects a group's adaptive table; remove the adaptive tables, or set PITWALL_AGENTS_PROFILES to a copy without them, before rollback"
+        )
     if report["pendingWorkflows"]:
         problems.append("finish or suspend pending workflows or queues before switching")
     if (
