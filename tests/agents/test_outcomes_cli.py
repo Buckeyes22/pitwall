@@ -204,6 +204,27 @@ def test_correct_amends_retracts_and_refuses_to_change_nothing(
     assert len(after) > len(before)
 
 
+def test_correct_refuses_a_correction_that_changes_nothing(
+    env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = _run(_state(env))
+    label_id = _label(capsys, env, run, "--difficulty", "high", "--minutes", "12")
+    before = outcome_labels.labels_path(env).read_bytes()
+
+    assert cli.main(["outcomes", "correct", label_id, "--difficulty", "high"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "pitwall agents: a correction must change at least one label field\n"
+    assert outcome_labels.labels_path(env).read_bytes() == before
+
+    # --minutes 12.0 parses to the float 12.0; the label holds integer 12; both are the same number.
+    assert cli.main(["outcomes", "correct", label_id, "--minutes", "12.0"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "pitwall agents: a correction must change at least one label field\n"
+    assert outcome_labels.labels_path(env).read_bytes() == before
+
+
 def test_reverse_records_the_reversal(
     env: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:

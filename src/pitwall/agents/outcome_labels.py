@@ -216,6 +216,12 @@ def _validate_fields(values: Mapping[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def _keeps_the_current_value(name: str, current: Any, new: Any) -> bool:
+    """Whether a corrected field keeps the label's current value, normalized as the store does."""
+
+    return bool(_validate_field(name, current) == _validate_field(name, new))
+
+
 def _moment(value: str) -> datetime | None:
     """Parse an ISO-8601 time, treating a missing offset as UTC; ``None`` if invalid."""
 
@@ -437,6 +443,8 @@ def record_correction(
         if not changes:
             raise OutcomeError("a correction must change at least one label field")
         merged = _validate_fields({**{name: label[name] for name in _FIELDS}, **changes})
+        if all(_keeps_the_current_value(name, label[name], merged[name]) for name in changes):
+            raise OutcomeError("a correction must change at least one label field")
         record["retract"] = False
         record.update({name: merged[name] for name in changes})
     append_jsonl(labels_path(env), record)
