@@ -23,8 +23,8 @@ the protocol's own power rule asks for.
 | Review cost | `$0.002` per answered attempt |
 | Split | `held-out`, 48 of 96 cases |
 | `tests/fixtures/evaluation/v1/manifest.json` | `33d35001ab48708e0357cf23a3a31d45ce884359aa434ef7dbd5f59103af4d55` |
-| `/tmp/evaluation-v1/report.json` | `0c913d680ad10118063b06e2cd9a56df5b8f174e9e960e5043d332fabbb56b61` |
-| `/tmp/evaluation-v1/report.md` | `8dc84e4aad3955e054429d697887e6ce3186b6c075ae4eb6ba153f2c2251be7c` |
+| `/tmp/evaluation-v1/report.json` | `717aaf3974930bab7b5d8ad4058b5c5aa3416b941e68a716f867d2419d0ce9d0` |
+| `/tmp/evaluation-v1/report.md` | `20c4931fe25493fd74391d8702144c8822c30c7c52e7b81113d1bb6f8028499a` |
 
 The protocol version is `1` in both the manifest and the report. Any other value is refused by
 the loader. The seed is the seed of every paired bootstrap in the report.
@@ -40,8 +40,8 @@ The command writes `report.json` and `report.md` into the output directory and p
 paths. Their digests are:
 
 ```text
-0c913d680ad10118063b06e2cd9a56df5b8f174e9e960e5043d332fabbb56b61  /tmp/evaluation-v1/report.json
-8dc84e4aad3955e054429d697887e6ce3186b6c075ae4eb6ba153f2c2251be7c  /tmp/evaluation-v1/report.md
+717aaf3974930bab7b5d8ad4058b5c5aa3416b941e68a716f867d2419d0ce9d0  /tmp/evaluation-v1/report.json
+20c4931fe25493fd74391d8702144c8822c30c7c52e7b81113d1bb6f8028499a  /tmp/evaluation-v1/report.md
 ```
 
 A rerun on any host with this checkout writes byte-identical files. The suite bytes, the
@@ -101,8 +101,8 @@ there are 4 reversed attempts, all accepted, and 3 unknown charges, all `fixture
 ### Policy-ineligible route/case pairs, held-out split
 
 11 route/case pairs across the eight held-out cases that carry a policy document are
-refused by policy and skipped without consuming a prompt or a charge. The other 40 held-out
-cases carry no policy document, so every route is eligible for them.
+refused by policy. The other 40 held-out cases carry no policy document, so every route is
+eligible for them.
 
 | Case | Route | Reason |
 |---|---|---|
@@ -118,8 +118,18 @@ cases carry no policy document, so every route is eligible for them.
 | `multi-step-05` | `fixture-a` | policy requires local-only execution; route 'fixture-a' has hosted locality |
 | `multi-step-05` | `fixture-b` | policy requires local-only execution; route 'fixture-b' has hosted locality |
 
+A refused route consumes no prompt and no charge. The `fixed` and `group` rows walk the
+whole group, so they skip a refused route when they reach it: 7 of the 11 pairs, in
+`constrained-edit-01` (2), `constrained-edit-02` (1), `extraction-09` (1), `multi-step-05`
+(2) and `tool-use-04` (1). The other 4 are never reached, because the case ends on the
+first route it launches. The `recommendation` and `hypothetical` rows rank only the routes a
+case may use, so a refused route is not in their order and is never skipped: those rows
+record no skip at all.
+
 No held-out case was excluded. Every class reports 6 eligible cases and 0 excluded, so no
-case lacked an eligible candidate.
+case lacked an eligible candidate. Three held-out cases have exactly one eligible route:
+`constrained-edit-01` and `multi-step-05` can use `fixture-c` only, and `tool-use-04` can
+use `fixture-b` only.
 
 ### Fix rounds
 
@@ -139,8 +149,10 @@ reversed acceptance.
 frozen observation recommender. `hypothetical` uses the same recommender with the evidence
 floor and the age limit dropped; it is reported apart and is never an observed result.
 
-Because the recommender abstained in every class, the `recommendation` policy ran the
-configured order everywhere. Its rows are identical to the baseline's rows.
+The recommender ranks each case over that case's own eligible routes, in configured order.
+The frozen recommender abstained in every class and in every eligible set, so the
+`recommendation` policy ran each case's eligible routes in configured order. Its rows are
+identical to the baseline's rows.
 
 ### Verdicts per case against the baseline
 
@@ -327,10 +339,12 @@ listed in the next section. The report's `advisory` flag is `true` for this reas
 
 - `fixed` vs `group`: 3 losses overall, in `code-repair`, `constrained-edit` and `multi-step`,
   and no wins in any class.
-- `recommendation` vs `group`: no losses and no wins, in any class or overall. It ran the
-  configured order in every class, so it tied every case.
+- `recommendation` vs `group`: no losses and no wins, in any class or overall. The frozen
+  recommender abstained in all 16 eligible sets, so each case ran its own eligible routes in
+  configured order and tied every case.
 - `hypothetical` vs `group`: 13 losses overall, and it won more than it lost only in
-  `constrained-edit` and `impossible`.
+  `constrained-edit` and `impossible`. It abstained in 6 of the 16 eligible sets, and those
+  sets ran their configured order.
   - `code-repair`: `code-repair-06`, `code-repair-01`, `code-repair-04`, `code-repair-12`.
   - `constrained-edit`: `constrained-edit-11`, `constrained-edit-08`.
   - `tool-use`: `tool-use-09`, `tool-use-12`, `tool-use-08`, `tool-use-11`, `tool-use-07`.
@@ -355,6 +369,8 @@ listed in the next section. The report's `advisory` flag is `true` for this reas
 All of them sit in `tool-use` under the `hypothetical` policy, and they share one cause: the
 hypothetical order accepted 0 of the 6 tool-use cases, all 6 refused with
 `tool-sequence-mismatch`, so there is no cost per accepted task and no time to acceptance.
+The 5 cases in the full set ran `fixture-c` -> `fixture-a` -> `fixture-b`, and `tool-use-04`
+ran `fixture-b`.
 
 - Cost ratio: point, low and high are null. Cost bounds: low and high are null, and the
   bounds do not agree in direction.
@@ -362,42 +378,88 @@ hypothetical order accepted 0 of the 6 tool-use cases, all 6 refused with
 - Rework interval: point, low and high are null.
 - The policy's own cost per accepted task, median time and p95 time are null as well.
 
-### Every class where the recommender abstained
+### The frozen recommender's records, per eligible set
 
-The frozen recommender abstained in all eight classes. The configured order
-`fixture-a` -> `fixture-b` -> `fixture-c` therefore stood in every class.
+The recommender is asked for an order per case, over that case's own eligible routes in
+configured order. The report groups the answers into one record per distinct eligible set,
+in the order the held-out cases first show that set. The suite has 16 distinct eligible
+sets over the eight classes.
 
-| Class | Abstained | Reasons | Order applied |
-|---|---|---|---|
-| code-repair | yes | sparse-evidence | fixture-a -> fixture-b -> fixture-c |
-| review-planted-defect | yes | no-acceptance; sparse-evidence | fixture-a -> fixture-b -> fixture-c |
-| extraction | yes | sparse-evidence; unknown-price | fixture-a -> fixture-b -> fixture-c |
-| constrained-edit | yes | sparse-evidence | fixture-a -> fixture-b -> fixture-c |
-| tool-use | yes | sparse-evidence | fixture-a -> fixture-b -> fixture-c |
-| ambiguous | yes | sparse-evidence | fixture-a -> fixture-b -> fixture-c |
-| multi-step | yes | sparse-evidence | fixture-a -> fixture-b -> fixture-c |
-| impossible | yes | sparse-evidence | fixture-a -> fixture-b -> fixture-c |
+| Class | Eligible set | Cases | Order applied | Abstained | Reasons |
+|---|---|---|---|---|---|
+| code-repair | `fixture-a` -> `fixture-b` -> `fixture-c` | `code-repair-06`, `code-repair-01`, `code-repair-09`, `code-repair-04`, `code-repair-12` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence |
+| code-repair | `fixture-a` -> `fixture-b` | `code-repair-11` | `fixture-a` -> `fixture-b` | yes | sparse-evidence |
+| review-planted-defect | `fixture-a` -> `fixture-b` -> `fixture-c` | `review-planted-defect-01`, `review-planted-defect-02`, `review-planted-defect-08`, `review-planted-defect-04`, `review-planted-defect-11` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | no-acceptance; sparse-evidence |
+| review-planted-defect | `fixture-a` -> `fixture-b` | `review-planted-defect-06` | `fixture-a` -> `fixture-b` | yes | sparse-evidence |
+| extraction | `fixture-a` -> `fixture-b` -> `fixture-c` | `extraction-01`, `extraction-07`, `extraction-12`, `extraction-06`, `extraction-10` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence; unknown-price |
+| extraction | `fixture-b` -> `fixture-c` | `extraction-09` | `fixture-b` -> `fixture-c` | yes | sparse-evidence; unknown-price |
+| constrained-edit | `fixture-a` -> `fixture-b` -> `fixture-c` | `constrained-edit-11`, `constrained-edit-04`, `constrained-edit-08`, `constrained-edit-09` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence |
+| constrained-edit | `fixture-b` -> `fixture-c` | `constrained-edit-02` | `fixture-b` -> `fixture-c` | yes | sparse-evidence |
+| constrained-edit | `fixture-c` | `constrained-edit-01` | `fixture-c` | yes | single-candidate; sparse-evidence |
+| tool-use | `fixture-a` -> `fixture-b` -> `fixture-c` | `tool-use-09`, `tool-use-12`, `tool-use-08`, `tool-use-11`, `tool-use-07` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence |
+| tool-use | `fixture-b` | `tool-use-04` | `fixture-b` | yes | single-candidate; sparse-evidence |
+| ambiguous | `fixture-a` -> `fixture-b` -> `fixture-c` | `ambiguous-02`, `ambiguous-06`, `ambiguous-12`, `ambiguous-09`, `ambiguous-05` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence |
+| ambiguous | `fixture-a` -> `fixture-c` | `ambiguous-10` | `fixture-a` -> `fixture-c` | yes | sparse-evidence |
+| multi-step | `fixture-a` -> `fixture-b` -> `fixture-c` | `multi-step-01`, `multi-step-10`, `multi-step-02`, `multi-step-08`, `multi-step-09` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence |
+| multi-step | `fixture-c` | `multi-step-05` | `fixture-c` | yes | single-candidate; sparse-evidence |
+| impossible | `fixture-a` -> `fixture-b` -> `fixture-c` | `impossible-10`, `impossible-11`, `impossible-02`, `impossible-08`, `impossible-01`, `impossible-07` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | sparse-evidence |
 
-The frozen recommender carries an evidence floor of 10 independent labels per task class,
-harness and model, all within 30 days. Each class has 6 tuning cases, so each class has at
-most 6 observations per route and the floor is never met. That is why it abstains in every
-class: the abstention is a property of the suite's size, not a defect in the recommender. It
-is also why the `recommendation` rows repeat the `group` rows exactly.
+The frozen recommender abstained in all 16 sets. It carries an evidence floor of 10
+independent labels per task class, harness and model, all within 30 days, and every route
+has 6 fresh rows, one per tuning case. The floor is never met, so every record carries the
+reason `sparse-evidence`. That abstention is a property of the suite's size, not a defect
+in the recommender. It is also why the `recommendation` rows repeat the `group` rows
+exactly: an abstention leaves the set's configured order standing.
 
-The hypothetical recommender drops the floor and the age limit. It abstained in two classes,
-`review-planted-defect` with the reason `no-acceptance` and `extraction` with the reason
-`unknown-price`, and proposed an order in the other six: `fixture-c` -> `fixture-a` ->
-`fixture-b` in `code-repair`, `constrained-edit`, `tool-use` and `impossible`, and
-`fixture-a` -> `fixture-c` -> `fixture-b` in `ambiguous` and `multi-step`.
+Six records carry a second reason. The three sets with one eligible route, held by
+`constrained-edit-01`, `tool-use-04` and `multi-step-05`, also carry `single-candidate`.
+The two `extraction` records also carry `unknown-price`, because `fixture-b` has two
+tuning attempts with no recorded charge in that class. The `review-planted-defect` record
+for the full set also carries `no-acceptance`, because `fixture-c` has no accepted tuning
+attempt in that class.
+
+### The hypothetical recommender's records, per eligible set
+
+The hypothetical recommender drops the floor and the age limit, so the same 6 tuning rows
+per route count as evidence. It abstained in 6 of the 16 sets and ranked the other 10.
+
+| Class | Eligible set | Cases | Order applied | Abstained | Reasons |
+|---|---|---|---|---|---|
+| code-repair | `fixture-a` -> `fixture-b` -> `fixture-c` | `code-repair-06`, `code-repair-01`, `code-repair-09`, `code-repair-04`, `code-repair-12` | `fixture-c` -> `fixture-a` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+| code-repair | `fixture-a` -> `fixture-b` | `code-repair-11` | `fixture-a` -> `fixture-b` | no | ranked-by-cost-per-accepted; order-unchanged |
+| review-planted-defect | `fixture-a` -> `fixture-b` -> `fixture-c` | `review-planted-defect-01`, `review-planted-defect-02`, `review-planted-defect-08`, `review-planted-defect-04`, `review-planted-defect-11` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | no-acceptance |
+| review-planted-defect | `fixture-a` -> `fixture-b` | `review-planted-defect-06` | `fixture-a` -> `fixture-b` | no | ranked-by-cost-per-accepted; order-unchanged |
+| extraction | `fixture-a` -> `fixture-b` -> `fixture-c` | `extraction-01`, `extraction-07`, `extraction-12`, `extraction-06`, `extraction-10` | `fixture-a` -> `fixture-b` -> `fixture-c` | yes | unknown-price |
+| extraction | `fixture-b` -> `fixture-c` | `extraction-09` | `fixture-b` -> `fixture-c` | yes | unknown-price |
+| constrained-edit | `fixture-a` -> `fixture-b` -> `fixture-c` | `constrained-edit-11`, `constrained-edit-04`, `constrained-edit-08`, `constrained-edit-09` | `fixture-c` -> `fixture-a` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+| constrained-edit | `fixture-b` -> `fixture-c` | `constrained-edit-02` | `fixture-c` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+| constrained-edit | `fixture-c` | `constrained-edit-01` | `fixture-c` | yes | single-candidate |
+| tool-use | `fixture-a` -> `fixture-b` -> `fixture-c` | `tool-use-09`, `tool-use-12`, `tool-use-08`, `tool-use-11`, `tool-use-07` | `fixture-c` -> `fixture-a` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+| tool-use | `fixture-b` | `tool-use-04` | `fixture-b` | yes | single-candidate |
+| ambiguous | `fixture-a` -> `fixture-b` -> `fixture-c` | `ambiguous-02`, `ambiguous-06`, `ambiguous-12`, `ambiguous-09`, `ambiguous-05` | `fixture-a` -> `fixture-c` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+| ambiguous | `fixture-a` -> `fixture-c` | `ambiguous-10` | `fixture-a` -> `fixture-c` | no | ranked-by-cost-per-accepted; order-unchanged |
+| multi-step | `fixture-a` -> `fixture-b` -> `fixture-c` | `multi-step-01`, `multi-step-10`, `multi-step-02`, `multi-step-08`, `multi-step-09` | `fixture-a` -> `fixture-c` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+| multi-step | `fixture-c` | `multi-step-05` | `fixture-c` | yes | single-candidate |
+| impossible | `fixture-a` -> `fixture-b` -> `fixture-c` | `impossible-10`, `impossible-11`, `impossible-02`, `impossible-08`, `impossible-01`, `impossible-07` | `fixture-c` -> `fixture-a` -> `fixture-b` | no | ranked-by-cost-per-accepted |
+
+It abstained in the two `extraction` sets with the reason `unknown-price`, in the
+`review-planted-defect` set that holds all three routes with the reason `no-acceptance`, and
+in the three single-route sets with the reason `single-candidate`. It ranked the other 10
+sets by cost per accepted attempt: `fixture-c` -> `fixture-a` -> `fixture-b` in the full sets
+of `code-repair`, `constrained-edit`, `tool-use` and `impossible`, `fixture-a` ->
+`fixture-c` -> `fixture-b` in the full sets of `ambiguous` and `multi-step`, `fixture-c` ->
+`fixture-b` in the two-route `constrained-edit` set, and the set's own configured order in
+three more: the two-route `code-repair`, two-route `review-planted-defect` and two-route
+`ambiguous` sets.
 
 ### The hypothetical policy is not an observed result
 
 The hypothetical policy is a what-if. It runs the same recommender with the evidence floor
-and the age limit removed, so it ranks on 6 tuning cases per class. The protocol reports it
-apart, labels it hypothetical and never counts it as an observed result. Every `hypothetical`
-row above, including its losses, its unavailable measures and its two material-rework
-findings, is a hypothetical. None of it is evidence that a policy would behave this way in
-production.
+and the age limit removed, so it ranks on 6 tuning cases per class, each case over its own
+eligible routes. The protocol reports it apart, labels it hypothetical and never counts it
+as an observed result. Every `hypothetical` row above, including its losses, its
+unavailable measures and its two material-rework findings, is a hypothetical. None of it is
+evidence that a policy would behave this way in production.
 
 ## What it does not show
 
