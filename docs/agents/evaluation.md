@@ -325,7 +325,7 @@ inconclusive rows.
 
 ```bash
 uv run --frozen python scripts/release/evaluate_routing.py \
-  --suite tests/fixtures/evaluation/v1 --out /tmp/r3/r21b/out
+  --suite tests/fixtures/evaluation/v1 --out /tmp/evaluation-v1
 ```
 
 The command writes `report.json` and `report.md` into `--out`, creating that directory with
