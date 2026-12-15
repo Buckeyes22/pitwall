@@ -114,6 +114,78 @@
   "exit": 0,
   "stdout_contains": "nothing to migrate"
  },
+ "pitwall|agents adaptive": {
+  "argv": [
+   "agents",
+   "adaptive"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents adaptive gate": {
+  "argv": [
+   "agents",
+   "adaptive",
+   "gate",
+   "--report",
+   "{repo}/tests/fixtures/adaptive/report-promote.json",
+   "--audit",
+   "{repo}/tests/fixtures/adaptive/audit-clean.json"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "code-repair PROMOTE"
+ },
+ "pitwall|agents adaptive decisions": {
+  "argv": [
+   "agents",
+   "adaptive",
+   "decisions",
+   "--json"
+  ],
+  "database": false,
+  "exit": 0,
+  "json_keys": [
+   "current",
+   "records"
+  ]
+ },
+ "pitwall|agents adaptive status": {
+  "argv": [
+   "agents",
+   "adaptive",
+   "status",
+   "--json"
+  ],
+  "database": false,
+  "exit": 0,
+  "json_keys": [
+   "groups",
+   "override",
+   "switch",
+   "verdicts"
+  ]
+ },
+ "pitwall|agents adaptive enable": {
+  "argv": [
+   "agents",
+   "adaptive",
+   "enable"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "adaptive switch: on"
+ },
+ "pitwall|agents adaptive disable": {
+  "argv": [
+   "agents",
+   "adaptive",
+   "disable"
+  ],
+  "database": false,
+  "exit": 0,
+  "stdout_contains": "adaptive switch: off"
+ },
  "pitwall|agents outcomes": {
   "argv": [
    "agents",
