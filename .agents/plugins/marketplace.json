@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "pitwall-codex",
-      "version": "0.3.0a3",
+      "version": "0.3.0a4",
       "source": {
         "source": "local",
         "path": "./plugins/codex"

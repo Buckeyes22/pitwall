@@ -18,7 +18,7 @@ import sys
 TIMEOUT_SECONDS = 10
 RECOVERY = (
     "Do not try to fix this with a tool call. Type "
-    "`! uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a3/pitwall-0.3.0a3-py3-none-any.whl` "  # noqa: E501  # reason: one-line URL so the release validator checks its version
+    "`! uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a4/pitwall-0.3.0a4-py3-none-any.whl` "  # noqa: E501  # reason: one-line URL so the release validator checks its version
     "at the prompt to (re)install the CLI into ~/.local/bin, make sure ~/.local/bin is on the "
     "PATH of the agent that runs this hook (`uv tool update-shell`), or disable the Pitwall "
     "plugin with /plugin. "

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0a4] - 2026-12-15
+
 ### Agent Routing evaluation
 
 - Record independent outcome labels for finished runs with `pitwall agents outcomes

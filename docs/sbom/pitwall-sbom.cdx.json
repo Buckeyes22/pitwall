@@ -2,9 +2,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "version": 1,
-  "serialNumber": "urn:uuid:b92df983-4c7d-4545-9d94-0d223d9b10d5",
+  "serialNumber": "urn:uuid:13d89f1a-7caf-4869-a3eb-ff0bb2c118c2",
   "metadata": {
-    "timestamp": "2026-12-14T01:48:17.499585506Z",
+    "timestamp": "2026-12-15T04:41:18.241985727Z",
     "tools": [
       {
         "vendor": "Astral Software Inc.",
@@ -14,9 +14,9 @@
     ],
     "component": {
       "type": "library",
-      "bom-ref": "pitwall-1@0.3.0a3",
+      "bom-ref": "pitwall-1@0.3.0a4",
       "name": "pitwall",
-      "version": "0.3.0a3",
+      "version": "0.3.0a4",
       "properties": [
         {
           "name": "uv:package:is_project_root",

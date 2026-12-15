@@ -38,9 +38,9 @@ migration or overwrite an existing package version or image digest.
 7. Create and verify a signed annotated tag, then push it:
 
    ```bash
-   git tag -s v0.3.0a3 -m "Pitwall 0.3.0a3"
-   git tag -v v0.3.0a3
-   git push origin v0.3.0a3
+   git tag -s v0.3.0a4 -m "Pitwall 0.3.0a4"
+   git tag -v v0.3.0a4
+   git push origin v0.3.0a4
    ```
 
    The tag signature is verified locally with `git tag -v`. GitHub's tag ruleset controls who may
@@ -76,13 +76,13 @@ There is no project GPU worker image in the alpha. See ADR 0002.
   even from a public repository. Leave `pitwall-staging/*` private.
 - Anonymous pulls: run `docker logout ghcr.io` and then, for each service,
   `docker pull "$(cat <service>.digest)"` using the downloaded digest files. Every pull succeeds.
-- Assets: `gh release download v0.3.0a3 --repo Buckeyes22/pitwall -D /tmp/v0.3.0a3 && cd /tmp/v0.3.0a3 && sha256sum -c SHA256SUMS`
+- Assets: `gh release download v0.3.0a4 --repo Buckeyes22/pitwall -D /tmp/v0.3.0a4 && cd /tmp/v0.3.0a4 && sha256sum -c SHA256SUMS`
   prints `OK` for every line. Then run
-  `gh attestation verify pitwall-0.3.0a3-py3-none-any.whl --repo Buckeyes22/pitwall`.
+  `gh attestation verify pitwall-0.3.0a4-py3-none-any.whl --repo Buckeyes22/pitwall`.
   For each image, run `gh attestation verify oci://"$(cat api.digest)" --repo Buckeyes22/pitwall`.
 - Install: in a clean `python:3.14.10-slim` container, run the release-wheel install string
-  (`uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a3/pitwall-0.3.0a3-py3-none-any.whl`),
-  then `pitwall --version` prints `0.3.0a3`.
+  (`uv tool install --python 3.14 https://github.com/Buckeyes22/pitwall/releases/download/v0.3.0a4/pitwall-0.3.0a4-py3-none-any.whl`),
+  then `pitwall --version` prints `0.3.0a4`.
 
 ## Verification and rollback
 
