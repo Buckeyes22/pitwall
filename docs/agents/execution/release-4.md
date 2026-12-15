@@ -12,17 +12,17 @@ This is the only live status for Release 4. Release 1–3 rows stay immutable. E
 | Branch | `feat/routing-release-4` |
 | Integration worktree | the integrator's Release 4 worktree (local path kept private) |
 | Base | public main `183212cd896f0a03b90c8048368575f4bfae2ccd` plus the carried Release 3 closeout record |
-| Candidate | none yet |
+| Candidate | 2fe458da (PR 46), squash-merged as 34d8f4ff; closure branch adds D32 |
 | Public target | `Buckeyes22/pitwall` `main` |
-| PR / CI | none yet |
+| PR / CI | PR 46, candidate CI 49533477424, integrated CI 49536671707 |
 | Owner | integrator |
-| Next action | Implement R23-A (gate and decision store), R23-B (opt-in adaptive order and rollback) and D29 in parallel lanes. |
+| Next action | None. Release 4 is closed (E23 final disposition) and the program stops here. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R23](scope.md#r23) | R22 (Done, E22) | In progress | integrator | `src/pitwall/agents/adaptive.py` (new), `adaptive` command group, group `adaptive` table, group decision document field, explain trace field, docs, tests, decision report | E23 | none |
+| [R23](scope.md#r23) | R22 (Done, E22) | Done | integrator | `src/pitwall/agents/adaptive.py` (new), `adaptive` command group, group `adaptive` table, group decision document field, explain trace field, docs, tests, decision report | E23 | Closed with Release 4 (E23 final disposition) |
 
 ## Comparison and safety gate v1 (frozen 2026-12-15)
 
@@ -78,6 +78,7 @@ The independent review (FAIL, F1–F7) showed gaps the frozen text did not settl
 | Review | GLM-5.4 via OpenCode | 33fca674 | read-only | Contract and GOAL | FAIL: F1 major (null p95 promoted), F2–F7 minor; N1–N7 not proven | all tracked files | Dispositions below. |
 | FIX-A gate, CLI and dispatch | Grok 4.7 via Grok Build | 8762ec73 | F1–F4, F7, N1, N2, N4, N6, N7 | Contract amendments | every new test failed once on the old lines; 1361 related tests; suite v1 decision unchanged | workflow and queue | Integrated. Adds `cost-bounds-unavailable` for a null cost bound. |
 | FIX-B task class and queue | Grok 4.7 via Grok Build | 8762ec73 | F5, F6 | Contract amendments | 21 of 25 new tests failed on the old code, the other four pin unchanged behaviour; 820 related tests | adaptive modules | Integrated. |
+| D32 rollback below 0.3.0a5 | Grok 4.7 via Grok Build | 34d8f4ff | `build_identity.py`, doctor build check, upgrade preview | Group rehearsal: 0.3.0a4 rejects an `adaptive` table after a reported-successful rollback | both new tests failed on the old code; 249 doctor, install and upgrade tests; detection checked on the real 0.3.0a2–0.3.0a5 parsers | other source | Integrated on the closure branch. |
 | FIX-C queue redaction | Grok 4.7 via Grok Build | ab9be76d | queue record placeholders, decision report table | N2 parity between queue and shim paths | new test failed on the old code; 187 tests | other source | Integrated. |
 
 ## Review dispositions
@@ -101,11 +102,11 @@ The independent review (FAIL, F1–F7) showed gaps the frozen text did not settl
 
 ## Release 4 closure
 
-1. [ ] All current package IDs satisfy the frozen criteria, dependencies and negative controls.
-2. [ ] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded.
-3. [ ] The gate decision and the tested rollback are explicit and reproducible.
-4. [ ] Independent review passed the implementation and directly affected corrections. No mandatory blocker remains. All other findings have a disposition.
-5. [ ] The exact candidate passed mandatory validation and CI. The reviewed changes landed on verified public main.
-6. [ ] Integrated revision and post-merge CI are confirmed. Local main and the reviewed source are reconciled.
-7. [ ] Installation, offline smoke, preservation and rollback evidence are verified, or unchanged components are recorded with the reason.
-8. [ ] Closure record saved and cycle report delivered.
+1. [x] All current package IDs satisfy the frozen criteria, dependencies and negative controls.
+2. [x] Release-specific R24 regression coverage, compatibility and honest capability limits are recorded.
+3. [x] The gate decision and the tested rollback are explicit and reproducible.
+4. [x] Independent review passed the implementation and directly affected corrections. No mandatory blocker remains. All other findings have a disposition.
+5. [x] The exact candidate passed mandatory validation and CI. The reviewed changes landed on verified public main.
+6. [x] Integrated revision and post-merge CI are confirmed. Local main and the reviewed source are reconciled.
+7. [x] Installation, offline smoke, preservation and rollback evidence are verified, or unchanged components are recorded with the reason.
+8. [x] Closure record saved and cycle report delivered.
