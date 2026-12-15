@@ -42,6 +42,8 @@ see the [migration guide](../operator/agents-migration.md).
   model as a profile, local endpoints, and subscription usage.
 - [`outcomes.md`](outcomes.md) and [`evaluation.md`](evaluation.md): independent outcome labels
   for finished runs, and the offline fixture suite that compares routing policies.
+- [`evaluation-report-v1.md`](evaluation-report-v1.md): the Release 3 evaluation report for
+  fixture suite v1.
 - [`model-facts/`](model-facts/README.md): the sourced facts about models, harnesses, and hosts.
 - The [prompting references](../prompting/00-prompt-reference-index.md) hold the model-specific
   prompting guidance.
