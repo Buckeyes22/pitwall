@@ -16,7 +16,7 @@ This is the only live status for Release 3. Release 1 and Release 2 rows stay im
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate R20-B, R21-B and D19; then R21-C (remaining cases) and R22-A. |
+| Next action | Integrate R21-C, R22-A and D21; then R22-B (observation wiring and the unchanged-routing proof) and the evaluation report. |
 
 ## Packages
 
@@ -101,9 +101,13 @@ Recorded before any comparative result exists. Changes after the first compariso
 |---|---|---|---|---|---|---|---|
 | R20-A outcome labels library | GLM-5.4 via OpenCode | 3340c973 | `outcome_labels.py` and tests | R20 contract | 70 lane tests; integrator reran 76 with import guards, ruff, mypy strict | CLI, docs, model cards | Integrated as da6d5962. The first run was terminated under host memory pressure, but its session kept running inside the opencode service and finished (D19); the resume lane timed out without changes. Integrator review: verified rule, replay and supersession match the contract; `route` added to the subject in R20-B. |
 | R21-A evaluation statistics | GLM-5.4 via OpenCode | 3340c973 | `outcome_stats.py` and tests | Protocol v1 uncertainty, missing-data, rework rules | 47 tests, ruff, mypy strict | everything else | Integrated as 06a10a63. Same termination and orphaned session as R20-A (D19); the resume lane validated the final files by hash. |
-| R20-B outcomes command and docs | GLM-5.4 via OpenCode | da6d5962 | `outcomes` CLI, docs, release-acceptance bindings | R20 contract | pending | other modules | Running |
-| R21-B suite runner and first cases | GLM-5.4 via OpenCode | da6d5962 | `evaluation.py`, runner script, 16 cases, docs | R21 contract | pending | everything else | Running |
-| D19 opencode private server | GLM-5.4 via OpenCode | da6d5962 | opencode adapter fix | D19 | pending | other harnesses | Running |
+| R20-B outcomes command and docs | GLM-5.4 via OpenCode | da6d5962 | `outcomes` CLI, docs, release-acceptance bindings | R20 contract | 117 lane tests; integrator reran 677 across the label, CLI, release-acceptance and import-guard suites, ruff, mypy strict, links | other modules | Integrated as 36d37ed0. The lane hit its time limit after writing its report. Its ambiguous-prefix finding in `bind()` is D21. |
+| R21-B suite runner and first cases | GLM-5.4 via OpenCode | da6d5962 | `evaluation.py`, runner script, 16 cases, docs | R21 contract | 127 lane tests; integrator reran 787, two report runs byte-identical (`cmp`), ruff, mypy strict, links, secrets | everything else | Integrated as 4d7fca1c. Timed out before its report; the integrator ran the validation. The runner parses its own flags because an argparse parser under `src/pitwall/agents` counts as a `pitwall` CLI surface. |
+| D19 opencode private server | GLM-5.4 via OpenCode | da6d5962 | opencode adapter fix | D19 | 84 adapter tests, `-k opencode` sweep (112), release acceptance, ruff, mypy strict, links | other harnesses | Integrated as 496bb3ec. Timed out before final validation; the integrator ran it. Its own `--standalone` run left no orphaned session. |
+| D20 inbox watcher import test | GLM-5.4 via OpenCode | 496bb3ec | `tests/test_startup_imports.py` | Root cause: `select()` on a buffered text pipe | 15 sequential and 3 parallel runs under load; integrator 6 more | other tests | Integrated as 288b9e2e. Failed 2 of 3 on the base under load before the fix. |
+| R21-C remaining cases | Qwen 3.8 Max via OpenCode Go | 4d7fca1c | 80 cases, manifest | R21 contract | pending | seam, other modules | Running. The first launch on Kimi K3 was refused (model access disabled); nothing changed. |
+| R22-A recommender | GLM-5.4 via OpenCode | 4d7fca1c | `recommend.py`, evaluation seam | R22 scope | pending | fixtures | Running |
+| D21 ambiguous prefix in `bind()` | GLM-5.4 via OpenCode | 4d7fca1c | `outcome_labels.py` error path | R20-B finding | pending | other modules | Running |
 
 ## Release 3 closure
 
