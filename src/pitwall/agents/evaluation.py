@@ -1473,9 +1473,11 @@ def evaluate(
 ) -> dict[str, Any]:
     """Compare the policies on the held-out split: per class, overall, and against ``group``.
 
-    ``fixed`` and ``group`` follow the configured order without and with failover. The
-    ``recommendation`` policy applies *recommender* to each class and falls back to the
-    configured order when it abstains; *hypothetical* is reported the same way, apart.
+    ``fixed`` and ``group`` follow the configured order without and with failover. Within a
+    class, the ``recommendation`` policy applies *recommender* once per distinct eligible
+    set (the routes that pass hard eligibility, in configured order) and, when it abstains,
+    leaves that set's configured order standing; *hypothetical* is reported the same way,
+    apart.
     """
     observations = observations_from_tuning(suite)
     held_out = [case for case in suite.cases if case.split == HELD_OUT]

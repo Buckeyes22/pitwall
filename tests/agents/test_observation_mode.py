@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
@@ -1731,6 +1731,38 @@ def test_an_unreadable_store_leaves_the_json_trace_and_the_exit_status(
     assert {key: payload[key] for key in trace} == trace
     assert list(payload["observation"]) == ["unavailable"]
     assert "unreadable" in payload["observation"]["unavailable"]
+
+
+def test_a_failure_without_a_message_is_reported_by_its_exception_class(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _forbid_exec_and_network(monkeypatch)
+    env, snapshot_path = _explain_setup(tmp_path)
+    monkeypatch.setattr(os, "environ", env)
+    _snapshot(env, snapshot_path)
+    trace, text = _reference(GROUP, snapshot_path)
+
+    def fail(*_args: Any, **_kwargs: Any) -> NoReturn:
+        raise RuntimeError()
+
+    # The observation builder fails without a message, as an error from another library can.
+    monkeypatch.setattr(profiles_resolve, "explain_observation", fail)
+
+    observed_status = cli.main(
+        ["profiles", "resolve", GROUP, "--explain", "--observe", "--snapshot", str(snapshot_path)]
+    )
+    observed = capsys.readouterr()
+
+    # The trace and the exit status stand; the class name stands in for the missing message,
+    # so the line does not end in an empty pair of parentheses.
+    assert observed_status == 0
+    assert observed.err == ""
+    assert observed.out == text + "observation: unavailable (RuntimeError)\n"
+    payload = json.loads(_explain(capsys, GROUP, snapshot_path, "--observe", "--json"))
+    assert {key: payload[key] for key in trace} == trace
+    assert payload["observation"] == {"unavailable": "RuntimeError"}
 
 
 def test_the_observation_section_is_a_compact_table(monkeypatch: pytest.MonkeyPatch) -> None:

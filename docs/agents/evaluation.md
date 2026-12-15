@@ -401,7 +401,7 @@ manifest as it is. Run on an unchanged suite it rewrites an identical file.
 ## Library API
 
 `pitwall.agents.evaluation` imports only the standard library and the `outcome_stats`,
-`policy` and `route_explain` modules.
+`policy`, `recommend` and `route_explain` modules.
 
 | Name | Purpose |
 |---|---|
@@ -443,9 +443,12 @@ the order that was applied. `abstained` and `reasons` are the recommender's resu
 empty eligible set is not given to the recommender: its order is empty, `abstained` is
 true and `reasons` is empty, and those cases are excluded from the paired comparisons.
 
-Until an observation recommender exists, `default_recommenders` fills both slots with
-`ConfiguredOrder`, which abstains with the reason `no-recommender`, so the `recommendation`
-and `hypothetical` rows repeat the `group` rows.
+`default_recommenders` fills both slots with `ConfiguredOrder`, the configured-order
+stand-in, which abstains with the reason `no-recommender`. Whenever a recommender abstains,
+the `recommendation` and `hypothetical` rows make the same selections and carry the same
+numbers as the `group` rows. They list no policy-refused skip, though: each case's order
+holds only its eligible routes, where a `group` row walks the whole group and records every
+refused route it reaches.
 
 ## Tests
 
@@ -496,8 +499,9 @@ routing is unchanged`.
 
 `recommend` loads only the standard library and `outcome_stats` when it is imported. The two
 types it needs, `Observation` and `RecommendationResult`, are defined in `recommend` and
-re-exported by `evaluation` under the names it has always used, so neither module imports the
-other. `recommend` reads the label store only in the two functions that need it.
+re-exported by `evaluation` under the names it has always used. The import goes one way:
+`evaluation` imports `recommend`, and `recommend` does not import `evaluation`. `recommend`
+reads the label store only in the two functions that need it.
 
 [`tests/agents/test_recommend.py`](../../tests/agents/test_recommend.py) covers ranking,
 eligibility, each abstention reason, the floor and age boundaries, identity change, unknown

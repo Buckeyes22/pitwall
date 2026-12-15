@@ -158,6 +158,12 @@ class CostBounds(TypedDict):
     ``sameDirection`` is true only when both ratios are strictly below 1 or both are
     strictly above 1. A ratio of 1, a pair that straddles 1, or a missing high bound
     claims no cost win.
+
+    The zero-substitution ratio is also undefined when the baseline's cost per accepted
+    task is 0 with every unknown charge at zero, which happens when nothing known was
+    charged on any of its cases. The cap ratio can exist in that case, but it is not
+    reported on its own: ``low`` and ``high`` are both ``None`` and ``sameDirection`` is
+    false.
     """
 
     low: float | None
@@ -173,13 +179,13 @@ class ReworkReport(TypedDict):
     interval: Interval
 
 
-def cost_per_accepted(
-    outcomes: Sequence[Outcome], *, unknown_as: float | None = None
-) -> float | None:
+def cost_per_accepted(outcomes: Sequence[Outcome]) -> float | None:
     """Sum of every charge divided by the number of accepted outcomes.
 
     Every attempt is in the numerator, accepted or not. Returns ``None`` when nothing was
-    accepted, or when a charge is unknown and no ``unknown_as`` substitute is given.
+    accepted, or when any charge is unknown. No value stands in for an unknown charge, so
+    one unknown charge makes the whole measure unknown; :func:`cost_bounds` bounds it
+    instead.
     """
     accepted = sum(1 for outcome in outcomes if outcome.accepted)
     if not accepted:
@@ -188,9 +194,7 @@ def cost_per_accepted(
     for outcome in outcomes:
         cost = outcome.cost
         if cost is None:
-            if unknown_as is None:
-                return None
-            cost = unknown_as
+            return None
         total += cost
     return total / accepted
 
@@ -280,11 +284,9 @@ def acceptance_difference(
     return (candidate_ok * base_n - base_ok * candidate_n) / (candidate_n * base_n)
 
 
-def _cost_ratio(
-    baseline: Sequence[Outcome], candidate: Sequence[Outcome], unknown_as: float | None
-) -> float | None:
-    base = cost_per_accepted(baseline, unknown_as=unknown_as)
-    cand = cost_per_accepted(candidate, unknown_as=unknown_as)
+def _cost_ratio(baseline: Sequence[Outcome], candidate: Sequence[Outcome]) -> float | None:
+    base = cost_per_accepted(baseline)
+    cand = cost_per_accepted(candidate)
     if base is None or cand is None or base == 0:
         return None
     return cand / base
@@ -296,7 +298,7 @@ def cost_ratio(baseline: Sequence[Outcome], candidate: Sequence[Outcome]) -> flo
     ``None`` when either side has no accepted task or an unknown charge, or when the
     baseline cost is zero.
     """
-    return _cost_ratio(baseline, candidate, None)
+    return _cost_ratio(baseline, candidate)
 
 
 def _accepted_times(outcomes: Sequence[Outcome]) -> list[float]:
@@ -421,6 +423,11 @@ def cost_bounds(baseline: Sequence[Outcome], candidate: Sequence[Outcome]) -> Co
     the accepted count, then candidate divided by baseline. ``sameDirection`` is true only
     when both ratios sit strictly on the same side of 1. Otherwise the comparison has no
     cost win. A missing declared cap leaves ``high`` unavailable.
+
+    The zero-substitution ratio is also undefined when the baseline's cost per accepted
+    task is 0 with every unknown charge at zero, which happens when nothing known was
+    charged on any of its cases. The cap ratio can exist in that case, but it is not
+    reported on its own: ``low`` and ``high`` are both ``None`` and there is no cost win.
     """
     at_zero = _bound_ratio(baseline, candidate, high=False)
     at_cap = _bound_ratio(baseline, candidate, high=True)

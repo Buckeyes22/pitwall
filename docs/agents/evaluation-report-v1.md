@@ -151,8 +151,12 @@ floor and the age limit dropped; it is reported apart and is never an observed r
 
 The recommender ranks each case over that case's own eligible routes, in configured order.
 The frozen recommender abstained in every class and in every eligible set, so the
-`recommendation` policy ran each case's eligible routes in configured order. Its rows are
-identical to the baseline's rows.
+`recommendation` policy ran each case's eligible routes in configured order. Its rows make
+the same selections and carry the same numbers as the baseline's rows. 43 of the 48 are
+identical to them. The other 5 differ in `skipped` only: `constrained-edit-01`,
+`constrained-edit-02`, `extraction-09`, `multi-step-05` and `tool-use-04`, the cases where
+the baseline reaches a refused route. Their `recommendation` rows list no skip, because each
+case's order holds only its eligible routes.
 
 ### Verdicts per case against the baseline
 
@@ -408,8 +412,11 @@ The frozen recommender abstained in all 16 sets. It carries an evidence floor of
 independent labels per task class, harness and model, all within 30 days, and every route
 has 6 fresh rows, one per tuning case. The floor is never met, so every record carries the
 reason `sparse-evidence`. That abstention is a property of the suite's size, not a defect
-in the recommender. It is also why the `recommendation` rows repeat the `group` rows
-exactly: an abstention leaves the set's configured order standing.
+in the recommender. It is also why the `recommendation` rows make the same selections as
+the `group` rows: an abstention leaves the set's configured order standing, so every case
+launches what the baseline launches, and every case is a tie. 43 of the 48 rows are
+identical to the `group` rows; the other 5 differ only in `skipped`, as the Comparison
+section explains.
 
 Six records carry a second reason. The three sets with one eligible route, held by
 `constrained-edit-01`, `tool-use-04` and `multi-step-05`, also carry `single-candidate`.

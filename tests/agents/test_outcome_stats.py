@@ -276,8 +276,10 @@ def test_cost_per_accepted_counts_every_attempt_in_the_numerator() -> None:
         case(cost=1.0, accepted=False),
     ]
     assert cost_per_accepted(outcomes) is None
-    assert cost_per_accepted(outcomes, unknown_as=5.0) == 11.0
-    assert cost_per_accepted(outcomes, unknown_as=0.0) == 6.0
+    # Nothing stands in for an unknown charge, neither zero nor its declared cap, whether
+    # the case was accepted or not: one unknown charge leaves the measure unknown.
+    assert cost_per_accepted([case(cost=4.0), wholly_unknown(5.0)]) is None
+    assert cost_per_accepted([case(cost=4.0), wholly_unknown(5.0, accepted=False)]) is None
     assert cost_per_accepted([case(accepted=False)]) is None
     assert cost_per_accepted([case(cost=2.0), case(cost=6.0, accepted=False)]) == 8.0
 

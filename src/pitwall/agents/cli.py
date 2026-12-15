@@ -1880,8 +1880,9 @@ def _routes_resolve(
             except Exception as exc:
                 # Observation mode adds to the trace; it never decides whether the trace is
                 # printed. An unreadable store leaves the trace and the exit status as they
-                # are without observation mode, and says so in one line.
-                observation_error = str(exc)
+                # are without observation mode, and says so in one line. An exception raised
+                # without a message is named by its class, so the line never comes out empty.
+                observation_error = str(exc) or type(exc).__name__
         if json_output:
             document: dict[str, Any] = dict(trace)
             if observe:
