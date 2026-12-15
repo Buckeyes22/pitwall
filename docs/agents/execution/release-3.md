@@ -16,15 +16,15 @@ This is the only live status for Release 3. Release 1 and Release 2 rows stay im
 | Public target | `Buckeyes22/pitwall` `main` |
 | PR / CI | none yet |
 | Owner | integrator |
-| Next action | Integrate R21-C, R22-A and D21; then R22-B (observation wiring and the unchanged-routing proof) and the evaluation report. |
+| Next action | Integrate the refreshed evaluation report page (R21-D2), the 0.3.0a4 version bump and the confirmation review of D23 and D24; then CI parity, the public PR, merge, installation and closure. |
 
 ## Packages
 
 | ID | Depends on | State | Owner | Allowed changes | Acceptance evidence | Blocker / recovery |
 |---|---|---|---|---|---|---|
-| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | In progress | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | none |
-| [R21](scope.md#r21) | R18, R20 | In progress | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | R20 |
-| [R22](scope.md#r22) | R19, R21 | Waiting | integrator | `src/pitwall/agents/recommend.py` (new), decision trace field, explain flag, workflow task key `taskClass`, docs, tests | E22 | R21 |
+| [R20](scope.md#r20) | R11, R12, R16 (Done, E11, E12, E16) | Implemented, release checks pending | integrator | `src/pitwall/agents/outcome_labels.py` (new), `outcomes` command group, run-store reads, docs, tests | E20 | none |
+| [R21](scope.md#r21) | R18, R20 | Implemented, release checks pending | integrator | `src/pitwall/agents/outcome_stats.py` (new), `scripts/evaluation/` (new), `tests/fixtures/evaluation/v1/` (new), evaluation docs and report | E21 | R20 |
+| [R22](scope.md#r22) | R19, R21 | Implemented, release checks pending | integrator | `src/pitwall/agents/recommend.py` (new), decision trace field, explain flag, workflow task key `taskClass`, docs, tests | E22 | R21 |
 
 ## Evaluation protocol v1 (frozen 2026-12-14)
 
@@ -105,9 +105,15 @@ Recorded before any comparative result exists. Changes after the first compariso
 | R21-B suite runner and first cases | GLM-5.4 via OpenCode | da6d5962 | `evaluation.py`, runner script, 16 cases, docs | R21 contract | 127 lane tests; integrator reran 787, two report runs byte-identical (`cmp`), ruff, mypy strict, links, secrets | everything else | Integrated as 4d7fca1c. Timed out before its report; the integrator ran the validation. The runner parses its own flags because an argparse parser under `src/pitwall/agents` counts as a `pitwall` CLI surface. |
 | D19 opencode private server | GLM-5.4 via OpenCode | da6d5962 | opencode adapter fix | D19 | 84 adapter tests, `-k opencode` sweep (112), release acceptance, ruff, mypy strict, links | other harnesses | Integrated as 496bb3ec. Timed out before final validation; the integrator ran it. Its own `--standalone` run left no orphaned session. |
 | D20 inbox watcher import test | GLM-5.4 via OpenCode | 496bb3ec | `tests/test_startup_imports.py` | Root cause: `select()` on a buffered text pipe | 15 sequential and 3 parallel runs under load; integrator 6 more | other tests | Integrated as 288b9e2e. Failed 2 of 3 on the base under load before the fix. |
-| R21-C remaining cases | Qwen 3.8 Max via OpenCode Go | 4d7fca1c | 80 cases, manifest | R21 contract | pending | seam, other modules | Running. The first launch on Kimi K3 was refused (model access disabled); nothing changed. |
-| R22-A recommender | GLM-5.4 via OpenCode | 4d7fca1c | `recommend.py`, evaluation seam | R22 scope | pending | fixtures | Running |
-| D21 ambiguous prefix in `bind()` | GLM-5.4 via OpenCode | 4d7fca1c | `outcome_labels.py` error path | R20-B finding | pending | other modules | Running |
+| R21-C remaining cases | MiniMax M3.1 Flash via OpenCode | 4d7fca1c | 80 cases, manifest | R21 contract | 531 release-acceptance tests after rebinding, secrets, links, report repeatable | seam, other modules | Integrated as 6a837507. Kimi K3 and Qwen 3.8 Max via OpenCode Go were refused first (model access disabled in the workspace); nothing changed. |
+| R22-A recommender | GLM-5.4 via OpenCode | 4d7fca1c | `recommend.py`, evaluation seam | R22 scope | 168 lane tests; integrator reran 543 with import guards and release acceptance, ruff, mypy strict, links, secrets | fixtures | Integrated as 353d1ec5. Timed out after its work; the integrator ran the validation. |
+| D21 ambiguous prefix in `bind()` | GLM-5.4 via OpenCode | 4d7fca1c | `outcome_labels.py` error path | R20-B finding | 118 tests, ruff, mypy | other modules | Integrated as d94254e3. |
+| R21-D evaluation report | MiniMax M3.1 Flash via OpenCode | 353d1ec5 | `docs/agents/evaluation-report-v1.md` | Protocol v1 report contents | two runs byte-identical; every number re-derived by two scripts; integrator reproduced the digests | other docs | Integrated as 4ae0830d; refreshed by R21-D2 after D23. |
+| R22-B observation mode | GLM-5.4, resumed on MiniMax M3.1 Flash | 353d1ec5 | observation wiring, `--observe`, proof test, docs, bindings | R22 scope: routing unchanged | on/off proof (calls, attempts, reservations, ledger, run files, records); 4817 agents and release tests | routing order | Integrated as b96f7f5d. The GLM run stopped on its 5-hour quota; that 429 was misclassified, which is D22. |
+| D22 capped log tail | MiniMax M3.1 Flash via OpenCode | 353d1ec5 | `failure.py` | Root cause: cap measured after strip | regression failed first; 612 tests; the real 2.45 MB run reclassified as quota with its reset time | other modules | Integrated as e33340cb. |
+| Independent review | Grok 4.7 via Grok Build | b96f7f5d | findings only | Whole Release 3 diff against the frozen contract | five findings, each reproduced by script and confirmed by the integrator | the workspace | Four major (evaluation inclusion, per-case eligibility, tie order, cost bounds) and one minor (explain path). All fixed by D23 and D24. |
+| D23 evaluation protocol | Grok 4.7 via Grok Build | b96f7f5d | `evaluation.py`, `outcome_stats.py`, tests, docs | Protocol v1 Inclusion, Missing data, R22 eligibility | 13 regression tests failed first; 4831 agents and release tests; v1 numbers unchanged | recommender, fixtures | Integrated as 9042300c, including a follow-up that removed the whole-case cost substitution from `outcome_stats`. |
+| D24 explain with `--observe` | MiniMax M3.1 Flash via OpenCode | b96f7f5d | `cli.py` explain path | Observation never changes the output | 144 observation and explain tests | resolution errors | Integrated as bab93cec. Timed out after its report during an unrequested full suite; no provider session started. |
 
 ## Release 3 closure
 
