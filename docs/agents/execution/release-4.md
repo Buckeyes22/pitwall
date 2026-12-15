@@ -76,27 +76,28 @@ The independent review (FAIL, F1–F7) showed gaps the frozen text did not settl
 | Version 0.3.0a5 | Grok 4.7 via Grok Build | 8c520766 | version strings, lock, SBOM, release notes | Mirror of the 0.3.0a4 change | SBOM regenerated with uv 0.13.15 is byte-identical; lock check | source | Integrated. |
 | J36 CLI journey | Grok 4.7 via Grok Build | 4a029cfa | `tests/release/cli_fixtures.json`, surface tripwire | Journey run at df680067 failed J36 and MATRIX on the new commands | 218 J36 tests under the journey harness | test logic | Integrated. |
 | Review | GLM-5.4 via OpenCode | 33fca674 | read-only | Contract and GOAL | FAIL: F1 major (null p95 promoted), F2–F7 minor; N1–N7 not proven | all tracked files | Dispositions below. |
-| FIX-A gate, CLI and dispatch | Grok 4.7 via Grok Build | 8762ec73 | F1–F4, F7, N1, N2, N4, N6, N7 | Contract amendments | regression tests that fail on the old code | workflow and queue | Running. |
-| FIX-B task class and queue | Grok 4.7 via Grok Build | 8762ec73 | F5, F6 | Contract amendments | regression tests that fail on the old code | adaptive modules | Running. |
+| FIX-A gate, CLI and dispatch | Grok 4.7 via Grok Build | 8762ec73 | F1–F4, F7, N1, N2, N4, N6, N7 | Contract amendments | every new test failed once on the old lines; 1361 related tests; suite v1 decision unchanged | workflow and queue | Integrated. Adds `cost-bounds-unavailable` for a null cost bound. |
+| FIX-B task class and queue | Grok 4.7 via Grok Build | 8762ec73 | F5, F6 | Contract amendments | 21 of 25 new tests failed on the old code, the other four pin unchanged behaviour; 820 related tests | adaptive modules | Integrated. |
+| FIX-C queue redaction | Grok 4.7 via Grok Build | ab9be76d | queue record placeholders, decision report table | N2 parity between queue and shim paths | new test failed on the old code; 187 tests | other source | Integrated. |
 
 ## Review dispositions
 
 | ID | Severity | Disposition |
 |---|---|---|
-| F1 | major | Fix (FIX-A): a missing measure is a HOLD. |
-| F2 | minor | Fix (FIX-A): incoherent measures are malformed input. |
-| F3 | minor | Fix (FIX-A): `not-dispatched`. |
-| F4 | minor | Fix (FIX-A): `disable` reads nothing but the switch. |
-| F5 | minor | Fix (FIX-B): `taskClass` on workflow and queue tasks. |
-| F6 | minor | Fix (FIX-B): queue group loop adapts under the same conditions. |
-| F7 | minor | Fix (FIX-A): end-to-end tests on the real decision store. |
-| N1 | not proven | Fix (FIX-A): a test ties the recommender parameters. Dispatch does not re-check the policy revision; the contract defines it as a record. |
-| N2 | not proven | Fix (FIX-A): the fallback never writes raw member names. |
+| F1 | major | Fixed (FIX-A): a missing measure is a HOLD. |
+| F2 | minor | Fixed (FIX-A): incoherent measures are malformed input. |
+| F3 | minor | Fixed (FIX-A): `not-dispatched`. |
+| F4 | minor | Fixed (FIX-A): `disable` reads nothing but the switch. |
+| F5 | minor | Fixed (FIX-B): `taskClass` on workflow and queue tasks. |
+| F6 | minor | Fixed (FIX-B): queue group loop adapts under the same conditions. |
+| F7 | minor | Fixed (FIX-A): end-to-end tests on the real decision store. |
+| N1 | not proven | Fixed (FIX-A): a test ties the recommender parameters. Dispatch does not re-check the policy revision; the contract defines it as a record. |
+| N2 | not proven | Fixed (FIX-A, FIX-C): neither the shim nor the queue fallback writes raw member names. |
 | N3 | not proven | Accepted as documented: explain hashes the group name, a dispatch its own id. Every other condition matches. |
-| N4 | not proven | Fix (FIX-A): the store keeps case ids and a count. |
+| N4 | not proven | Fixed (FIX-A): the store keeps case ids and a count. |
 | N5 | not proven | Accepted: a torn store line fails closed (`no-promotion`); the shared append helper is unchanged. |
-| N6 | not proven | Fix (FIX-A): `status` reports an unreadable store. |
-| N7 | not proven | Fix (FIX-A): documented. |
+| N6 | not proven | Fixed (FIX-A): `status` reports an unreadable store. |
+| N7 | not proven | Fixed (FIX-A): documented. |
 
 ## Release 4 closure
 
