@@ -1068,6 +1068,23 @@ def test_bind_refuses_missing_unfinished_and_legacy_runs(tmp_path: Path) -> None
     assert outcome_labels.report(env)["eligible"] == 0
 
 
+def test_label_refuses_an_ambiguous_run_prefix(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    prefix = "3f2a9c4e-1b7d-4e5a-9c8a-"
+    ids = [prefix + suffix for suffix in ("000000000000", "111111111111")]
+    for dispatch_id in ids:
+        (tmp_path / "runs" / dispatch_id).mkdir(parents=True)
+
+    # find_run's own message names the runs the prefix matches, so the fix shows.
+    with pytest.raises(outcome_labels.OutcomeError, match="ambiguous") as raised:
+        outcome_labels.record_label(
+            env, prefix, verdict="accepted", source="human", task_class="code-repair"
+        )
+
+    assert all(dispatch_id in str(raised.value) for dispatch_id in ids)
+    assert isinstance(raised.value.__cause__, FileNotFoundError)
+
+
 def test_bind_records_subject_facts(tmp_path: Path) -> None:
     env = _env(tmp_path)
     answer = _run(tmp_path)

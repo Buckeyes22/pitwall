@@ -307,16 +307,20 @@ def _read_result(run_dir: Path) -> dict[str, Any]:
 def bind(env: Mapping[str, str], dispatch_id: str) -> dict[str, Any]:
     """The facts a label binds to for the recorded dispatch *dispatch_id*.
 
-    Raises :class:`OutcomeError` when the run is missing, unfinished or carries no
-    schema-versioned result. A missing or unreadable ``outcome.json`` leaves the
-    identity unknown instead of failing: the label can still be recorded, it just
-    never counts as verified.
+    Raises :class:`OutcomeError` when the run is missing, *dispatch_id* is an
+    ambiguous prefix, the run is unfinished or it carries no schema-versioned
+    result; the first two carry the message of :func:`find_run`. A missing or
+    unreadable ``outcome.json`` leaves the identity unknown instead of failing:
+    the label can still be recorded, it just never counts as verified.
     """
 
     if not isinstance(dispatch_id, str) or not dispatch_id:
         raise OutcomeError("dispatch id must be a non-empty string")
     try:
         run_dir = find_run(env, dispatch_id)
+    except FileNotFoundError as exc:
+        # find_run's own message tells a missing run from an ambiguous prefix.
+        raise OutcomeError(str(exc)) from exc
     except OSError as exc:
         raise OutcomeError(f"run {dispatch_id!r} not found") from exc
     document = _read_result(run_dir)
