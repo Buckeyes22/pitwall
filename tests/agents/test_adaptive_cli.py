@@ -255,21 +255,84 @@ def test_disable_creates_a_missing_state_directory_and_leaves_a_dispatch_alone(
     assert json.loads(after["adaptive/switch.json"])["state"] == "off"
 
 
-def test_invalid_profiles_exit_78_and_write_nothing(
+def test_invalid_profiles_block_status_but_not_the_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Status still needs the profiles file. ``enable`` and ``disable`` do not.
+
+    This used to assert that ``status``, ``enable`` and ``disable`` all exited 78 and
+    wrote nothing. That left the emergency rollback unable to clear the switch while
+    a profiles file was invalid. ``disable`` now writes the switch and reads neither
+    the profiles file nor the decision store. ``enable`` reads only the decision
+    store, for the promotion note.
+    """
+
     env = _isolated(tmp_path, monkeypatch)
     profiles_path = tmp_path / "profiles.toml"
     profiles_path.write_text("[agents.profiles\n", encoding="utf-8")
     env["PITWALL_AGENTS_PROFILES"] = str(profiles_path)
 
-    for command in ("status", "enable", "disable"):
-        assert cli.main(["adaptive", command]) == 78
-        captured = capsys.readouterr()
-        assert captured.out == ""
-        assert captured.err.count("\n") == 1
-        assert captured.err.startswith("pitwall agents:")
+    assert cli.main(["adaptive", "status"]) == 78
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.count("\n") == 1
+    assert captured.err.startswith("pitwall agents:")
     assert not state_root(env).exists()
+
+    def _refuse_profiles(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        raise AssertionError("adaptive switch command read the profiles file")
+
+    monkeypatch.setattr(profiles, "load_profiles", _refuse_profiles)
+    monkeypatch.setattr(cli, "load_profiles", _refuse_profiles)
+    reads = {"decisions": 0}
+    real_load = adaptive_gate.load_decisions
+
+    def _count_decisions(env_arg: dict[str, str]) -> list[object]:
+        reads["decisions"] += 1
+        return real_load(env_arg)
+
+    monkeypatch.setattr(adaptive_gate, "load_decisions", _count_decisions)
+
+    assert cli.main(["adaptive", "enable"]) == 0
+    assert capsys.readouterr().out == f"adaptive switch: on\n{NOTE}\n"
+    assert _switch(env)["state"] == "on"
+    assert reads["decisions"] >= 1
+
+    reads["decisions"] = 0
+    assert cli.main(["adaptive", "disable"]) == 0
+    assert capsys.readouterr().out == "adaptive switch: off\n"
+    assert _switch(env)["state"] == "off"
+    assert reads["decisions"] == 0
+
+
+def test_status_distinguishes_an_empty_store_from_an_unreadable_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = _isolated(tmp_path, monkeypatch)
+    _write_toml_profiles(tmp_path, env, _routes(tmp_path))
+
+    assert cli.main(["adaptive", "status"]) == 0
+    empty = capsys.readouterr().out
+    assert empty.startswith("switch: off\n")
+    assert empty.endswith("no decisions\n")
+
+    path = adaptive_gate.decisions_path(env)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("not-json\n", encoding="utf-8")
+
+    assert cli.main(["adaptive", "status"]) == 0
+    broken = capsys.readouterr().out
+    assert broken.startswith("switch: off\n")
+    assert "decisions: unreadable (" in broken
+    assert "is not JSON" in broken
+    assert "no decisions" not in broken
+
+    assert cli.main(["adaptive", "status", "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["switch"] == "off"
+    assert isinstance(document["decisionsError"], str)
+    assert "is not JSON" in document["decisionsError"]
+    assert document["verdicts"] == {}
 
 
 def test_explain_of_a_route_and_a_plain_group_matches_the_previous_output(

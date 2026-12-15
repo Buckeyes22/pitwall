@@ -525,41 +525,51 @@ def _print_adaptive_status(document: Mapping[str, Any]) -> None:
             decision_id = verdict.get("decisionId") or "-"
             print(f"class {name}: {verdict.get('verdict')} {decision_id} {short}")
     else:
-        print("no decisions")
+        error = document.get("decisionsError")
+        if isinstance(error, str) and error:
+            print(f"decisions: unreadable ({error})")
+        else:
+            print("no decisions")
 
 
 def _adaptive_switch(args: argparse.Namespace) -> int:
-    """``status``, ``enable`` and ``disable``. ``adaptive`` is imported here, not at startup."""
+    """``status``, ``enable`` and ``disable``. ``adaptive`` is imported here, not at startup.
+
+    ``disable`` writes the switch and reads neither the profiles file nor the decision
+    store. ``enable`` reads only the decision store, for the promotion note. ``status``
+    still needs the profiles file, so it can list opted-in groups.
+    """
 
     from . import adaptive
 
+    if args.adaptive_command == "disable":
+        try:
+            adaptive.set_switch(os.environ, "off")
+        except (OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        print("adaptive switch: off")
+        return 0
+    if args.adaptive_command == "enable":
+        try:
+            adaptive.set_switch(os.environ, "on")
+        except (OSError, ValueError) as exc:
+            print(f"pitwall agents: {exc}", file=sys.stderr)
+            return 1
+        print("adaptive switch: on")
+        if not adaptive.store_has_promotion(os.environ):
+            print("note: no class is promoted; every group keeps configured order")
+        return 0
     try:
         _registry, config, _home = _routes_context()
     except (ProfilesError, RegistryError) as exc:
         print(f"pitwall agents: {exc}", file=sys.stderr)
         return EX_CONFIG
-    if args.adaptive_command == "status":
-        document = adaptive.status_document(os.environ, config)
-        if args.json_output:
-            print(json.dumps(document, indent=2, sort_keys=True))
-        else:
-            _print_adaptive_status(document)
-        return 0
-    state = "on" if args.adaptive_command == "enable" else "off"
-    try:
-        adaptive.set_switch(os.environ, state)
-    except (OSError, ValueError) as exc:
-        print(f"pitwall agents: {exc}", file=sys.stderr)
-        return 1
-    print(f"adaptive switch: {state}")
-    if args.adaptive_command == "enable":
-        verdicts = adaptive.status_document(os.environ, config)["verdicts"]
-        promoted = any(
-            isinstance(item, Mapping) and item.get("verdict") == "PROMOTE"
-            for item in verdicts.values()
-        )
-        if not promoted:
-            print("note: no class is promoted; every group keeps configured order")
+    document = adaptive.status_document(os.environ, config)
+    if args.json_output:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        _print_adaptive_status(document)
     return 0
 
 

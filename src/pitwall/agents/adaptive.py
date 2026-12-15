@@ -22,9 +22,6 @@ SWITCH_ENV_VAR = "PITWALL_AGENTS_ADAPTIVE"
 
 _SWITCH_STATES = frozenset({"on", "off"})
 _VERDICTS = frozenset({"PROMOTE", "HOLD"})
-#: Same evidence window observation mode gives the recommender.
-_FLOOR = 10
-_MAX_AGE_DAYS = 30
 
 __all__ = [
     "SWITCH_ENV_VAR",
@@ -76,6 +73,45 @@ def set_switch(env: Mapping[str, str], state: str, *, now: str | None = None) ->
     }
     atomic_write_json(switch_path(env), document)
     return document
+
+
+def _recommender_window() -> tuple[int, int]:
+    """The gate's recommender floor and maximum age. The gate is not imported at module level."""
+
+    gate = importlib.import_module("pitwall.agents.adaptive_gate")
+    floor = getattr(gate, "RECOMMENDER_FLOOR", None)
+    max_age = getattr(gate, "RECOMMENDER_MAX_AGE_DAYS", None)
+    if type(floor) is not int or type(max_age) is not int:
+        raise RuntimeError("recommender window is not a pair of integers")
+    return floor, max_age
+
+
+def _decisions_error(env: Mapping[str, str]) -> str | None:
+    """Why the decision store could not be read, or ``None`` when it could, including when empty."""
+
+    try:
+        gate = importlib.import_module("pitwall.agents.adaptive_gate")
+        load = getattr(gate, "load_decisions", None)
+        if not callable(load):
+            return "decision store cannot be read"
+        load(env)
+    except Exception as exc:  # reason: status reports a store failure instead of hiding it
+        text = str(exc).strip()
+        return text or exc.__class__.__name__
+    return None
+
+
+def store_has_promotion(env: Mapping[str, str]) -> bool:
+    """True when a current verdict is ``PROMOTE``. An unreadable store is not.
+
+    This reads the decision store and nothing else. ``enable`` uses it for the note.
+    """
+
+    for decision in _current_verdicts(env).values():
+        _task_class, verdict, _decision_id, _policy_revision = _decision_fields(decision)
+        if verdict == "PROMOTE":
+            return True
+    return False
 
 
 def _current_verdicts(env: Mapping[str, str]) -> Mapping[str, object]:
@@ -249,7 +285,7 @@ def decide_order(
 
     ``observations`` skips the store when the caller already has them. Otherwise
     the outcome labels are loaded with observation mode's clock. The recommender
-    uses that mode's floor (10) and maximum age (30 days). Only eligible members
+    uses the gate's floor and maximum age (:func:`_recommender_window`). Only eligible members
     are reordered. ``applied`` is false, and ``appliedOrder`` is
     ``configuredOrder``, for every reason but ``applied``.
 
@@ -311,8 +347,9 @@ def decide_order(
         if observations is not None
         else recommend.load_observations(env, now=clock)
     )
+    floor, max_age_days = _recommender_window()
     result = recommend.ObservationRecommender(
-        floor=_FLOOR, max_age_days=_MAX_AGE_DAYS, now=clock
+        floor=floor, max_age_days=max_age_days, now=clock
     ).order(task_class.name, eligible_list, rows)
     if result.abstained:
         return _record(
@@ -366,19 +403,22 @@ def status_document(env: Mapping[str, str], config: Mapping[str, Any]) -> dict[s
                     "cohortPercent": cohort,
                 }
             )
+    decisions_error = _decisions_error(env)
     verdicts: dict[str, dict[str, str | None]] = {}
-    for key, decision in _current_verdicts(env).items():
-        task_class, verdict, decision_id, policy_revision = _decision_fields(decision)
-        if verdict is None or task_class != key:
-            continue
-        verdicts[str(key)] = {
-            "decisionId": decision_id,
-            "verdict": verdict,
-            "policyRevision": policy_revision,
-        }
+    if decisions_error is None:
+        for key, decision in _current_verdicts(env).items():
+            task_class, verdict, decision_id, policy_revision = _decision_fields(decision)
+            if verdict is None or task_class != key:
+                continue
+            verdicts[str(key)] = {
+                "decisionId": decision_id,
+                "verdict": verdict,
+                "policyRevision": policy_revision,
+            }
     return {
         "switch": switch_state(env),
         "override": env.get(SWITCH_ENV_VAR) == "off",
         "groups": groups,
         "verdicts": verdicts,
+        "decisionsError": decisions_error,
     }

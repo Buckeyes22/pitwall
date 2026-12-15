@@ -1088,6 +1088,63 @@ def _adaptive_error(members: Sequence[str]) -> dict[str, Any]:
     }
 
 
+def _placeholder_members(members: Sequence[str]) -> list[str]:
+    """Names that carry nothing from the member specs. Used when redaction itself fails."""
+
+    return [f"member-{index}" for index in range(1, len(members) + 1)]
+
+
+def _redacted_error_or_placeholders(
+    members: Sequence[str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+) -> dict[str, Any]:
+    """An ``error`` record. Raw member specs are never copied if redaction fails."""
+
+    try:
+        return _redact_adaptive_record(_adaptive_error(members), members, trace, redact)
+    except Exception:  # reason: redaction failing must not copy raw member specs
+        return _adaptive_error(_placeholder_members(members))
+
+
+def _adaptive_decision_or_fallback(
+    group_name: str,
+    members: Sequence[str],
+    *,
+    group_id: str,
+    config: Mapping[str, Any],
+    env: Mapping[str, str],
+    trace: Mapping[str, Any] | None,
+    redact: Callable[[str], str],
+) -> dict[str, Any]:
+    """The adaptive decision, or an error record when it cannot be built."""
+
+    try:
+        return _adaptive_members(
+            group_name,
+            members,
+            group_id=group_id,
+            config=config,
+            env=env,
+            trace=trace,
+            redact=redact,
+        )[0]
+    except Exception:  # reason: a group decision still records that adaptation failed
+        return _redacted_error_or_placeholders(members, trace, redact)
+
+
+def _mark_not_dispatched(record: Mapping[str, Any]) -> dict[str, Any]:
+    """No member was attempted: keep the decision, and do not claim an order was applied."""
+
+    stamped = dict(record)
+    configured = [str(item) for item in stamped.get("configuredOrder") or []]
+    stamped["configuredOrder"] = configured
+    stamped["applied"] = False
+    stamped["reason"] = "not-dispatched"
+    stamped["appliedOrder"] = list(configured)
+    return stamped
+
+
 def _group_adaptive(config: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
     groups = config.get("groups")
     if not isinstance(groups, Mapping):
@@ -1416,8 +1473,9 @@ def _dispatch_group(
             if initial_scope_state is not None:
                 group_doc["scopeState"] = initial_scope_state
             if adaptive_record is None:
-                try:
-                    group_doc["adaptive"] = _adaptive_members(
+                # The member loop never started. Do not record an order as applied.
+                group_doc["adaptive"] = _mark_not_dispatched(
+                    _adaptive_decision_or_fallback(
                         name,
                         members,
                         group_id=path.stem,
@@ -1425,14 +1483,8 @@ def _dispatch_group(
                         env=env,
                         trace=initial_trace,
                         redact=_redact_route,
-                    )[0]
-                except Exception:  # reason: a group decision still records that adaptation failed
-                    try:
-                        group_doc["adaptive"] = _redact_adaptive_record(
-                            _adaptive_error(members), members, initial_trace, _redact_route
-                        )
-                    except Exception:  # reason: redaction failing must not drop the group decision
-                        group_doc["adaptive"] = _adaptive_error(members)
+                    )
+                )
             else:
                 group_doc["adaptive"] = adaptive_record
             if initial_trace is not None and env.get(OBSERVE_ENV_VAR) == "1":
@@ -1533,12 +1585,7 @@ def _dispatch_group(
         )
     except Exception:  # reason: adaptation must leave configured order when it fails
         ordered = list(members)
-        try:
-            adaptive_record = _redact_adaptive_record(
-                _adaptive_error(members), members, initial_trace, _redact_route
-            )
-        except Exception:  # reason: redaction failing must not drop configured order
-            adaptive_record = _adaptive_error(members)
+        adaptive_record = _redacted_error_or_placeholders(members, initial_trace, _redact_route)
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
     policy_refusals: list[tuple[str, str]] = []

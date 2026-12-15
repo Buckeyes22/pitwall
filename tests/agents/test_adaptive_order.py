@@ -346,6 +346,51 @@ def test_status_document_lists_opted_in_groups_and_verdicts(
     assert overridden["switch"] == "on"
 
 
+def test_recommender_window_equals_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The floor and maximum age passed to the recommender are the gate's constants.
+
+    ``adaptive`` does not import the gate at module level; the values are read when
+    a dispatch ranks.
+    """
+
+    from pitwall.agents import adaptive_gate
+
+    captured: dict[str, int | None] = {}
+    real = recommend.ObservationRecommender
+
+    class _Capture(real):
+        def __init__(
+            self,
+            floor: int = 10,
+            max_age_days: int | None = 30,
+            now: str = "2026-12-14T00:00:00Z",
+        ) -> None:
+            captured["floor"] = floor
+            captured["max_age_days"] = max_age_days
+            super().__init__(floor=floor, max_age_days=max_age_days, now=now)
+
+    monkeypatch.setattr(recommend, "ObservationRecommender", _Capture)
+    # Not the historical 10 and 30. A private copy of those numbers would still pass.
+    monkeypatch.setattr(adaptive_gate, "RECOMMENDER_FLOOR", 7)
+    monkeypatch.setattr(adaptive_gate, "RECOMMENDER_MAX_AGE_DAYS", 11)
+    env = _env(tmp_path)
+    _switch_on(env)
+    _promote(monkeypatch)
+    decided = _decide(env)
+    assert decided["reason"] == "applied"
+    assert captured == {
+        "floor": adaptive_gate.RECOMMENDER_FLOOR,
+        "max_age_days": adaptive_gate.RECOMMENDER_MAX_AGE_DAYS,
+    }
+    assert captured == {"floor": 7, "max_age_days": 11}
+    assert adaptive._recommender_window() == (
+        adaptive_gate.RECOMMENDER_FLOOR,
+        adaptive_gate.RECOMMENDER_MAX_AGE_DAYS,
+    )
+
+
 def test_a_missing_or_raising_gate_store_is_no_promotion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

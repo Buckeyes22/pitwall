@@ -283,6 +283,58 @@ def test_malformed_input_exits_65_and_records_nothing(
     assert not _state(env).exists()
 
 
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        pytest.param((*COMPARISON, "acceptanceDifference", "low"), None, id="ok-null-bound"),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": 0.5, "high": 1.5, "sameDirection": True},
+            id="bounds-straddle",
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": None, "high": 0.4, "sameDirection": True},
+            id="bounds-null",
+        ),
+        pytest.param((*COMPARISON, "p95TimeRatio"), -3.0, id="negative-ratio"),
+        pytest.param(
+            ("classes", CLASS, "policies", "recommendation", "costPerAccepted", "value"),
+            -0.01,
+            id="negative-cost",
+        ),
+        pytest.param(
+            (*COMPARISON, "acceptanceDifference", "low"),
+            0.9,
+            id="low-above-high",
+        ),
+    ],
+)
+def test_incoherent_measures_exit_65(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    env: dict[str, str],
+    audit: Path,
+    path: tuple[Any, ...],
+    value: Any,
+) -> None:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(json.dumps(_changed(REPORT, path, value)), encoding="utf-8")
+
+    assert (
+        cli.main(
+            ["adaptive", "gate", "--report", str(report_path), "--audit", str(audit), "--record"]
+        )
+        == EX_DATAERR
+    )
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("pitwall agents: ")
+    assert "Traceback" not in captured.err
+    assert not _state(env).exists()
+
+
 def test_an_unwritable_store_exits_one_without_a_traceback(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], env: dict[str, str], report: Path
 ) -> None:

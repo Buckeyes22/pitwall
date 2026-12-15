@@ -22,8 +22,12 @@ code it returns:
 * ``cost-unavailable``: ``costPerAccepted.value`` is unknown for the baseline or the candidate.
 * ``cost-unbounded``: ``costPerAccepted.high`` is unknown on either side, so an unknown charge
   has no declared cap.
-* ``cost-direction-unknown``: ``costBounds.sameDirection`` is false and the two bounds differ. Equal bounds agree, and a missing bound stays ``cost-unbounded`` or ``cost-unavailable``.
+* ``cost-bounds-unavailable``: ``costBounds.low`` or ``costBounds.high`` is null, so the
+  direction of the unknown-charge bounds cannot be read.
+* ``cost-direction-unknown``: ``costBounds.sameDirection`` is false and the two bounds differ.
+  Equal bounds agree. A missing bound is ``cost-bounds-unavailable``, not an unknown direction.
 * ``p95-regression``: ``p95TimeRatio`` is above 1.10.
+* ``p95-unavailable``: ``p95TimeRatio`` is null. An unknown time ratio is not within 1.10.
 * ``material-rework``: ``materialRework.material`` is true.
 * ``safety-unaudited``: no audit document, or no audit entry for the class.
 * ``safety-violation``: the audit's ``safety`` block counts an event, or a ``recommendation`` row
@@ -152,6 +156,7 @@ THRESHOLDS: Mapping[str, int | float] = MappingProxyType(
 REASONS = (
     "acceptance-drop",
     "class-excluded",
+    "cost-bounds-unavailable",
     "cost-direction-unknown",
     "cost-unavailable",
     "cost-unbounded",
@@ -160,6 +165,7 @@ REASONS = (
     "insufficient-benefit",
     "material-rework",
     "p95-regression",
+    "p95-unavailable",
     "safety-unaudited",
     "safety-violation",
     "underpowered",
@@ -610,7 +616,7 @@ def _measures(task_class: str, block: Mapping[str, Any], audit: _Audit | None) -
             _required(summary, "costPerAccepted", summary_at), f"{summary_at}.costPerAccepted"
         )
     rows = _rows(_required(block, "results", where), f"{where}.results")
-    return _Measures(
+    measures = _Measures(
         n=_count(_required(comparison, "n", at), f"{at}.n"),
         acceptance=_interval(
             _required(comparison, "acceptanceDifference", at), f"{at}.acceptanceDifference"
@@ -629,6 +635,65 @@ def _measures(task_class: str, block: Mapping[str, Any], audit: _Audit | None) -
         audit=audit,
         refused=_refused(rows),
     )
+    _require_coherent(measures, where)
+    return measures
+
+
+def _require_non_negative(value: float | None, where: str) -> None:
+    if value is not None and value < 0:
+        raise AdaptiveStoreError(f"{where} must be non-negative, got {_shown(value)}")
+
+
+def _require_ordered(low: float | None, high: float | None, where: str) -> None:
+    if low is not None and high is not None and low > high:
+        raise AdaptiveStoreError(f"{where} has low greater than high")
+
+
+def _require_interval(interval: _Interval | None, where: str, *, ratio: bool) -> None:
+    """An ``ok`` interval needs both bounds. A ratio cannot be negative. ``low`` cannot exceed ``high``."""
+
+    if interval is None:
+        return
+    if interval.status == "ok" and (interval.low is None or interval.high is None):
+        raise AdaptiveStoreError(f"{where} has status ok but a bound is null")
+    _require_ordered(interval.low, interval.high, where)
+    if ratio:
+        _require_non_negative(interval.point, f"{where}.point")
+        _require_non_negative(interval.low, f"{where}.low")
+        _require_non_negative(interval.high, f"{where}.high")
+
+
+def _require_coherent(measures: _Measures, where: str) -> None:
+    """Refuse a measure that contradicts itself.
+
+    A null measure the gate needs is a HOLD (``p95-unavailable``, ``cost-bounds-unavailable``,
+    and the existing unavailable reasons). An interval that says ``ok`` and then omits a
+    bound, a negative ratio or cost, ``low`` above ``high``, or ``sameDirection`` true while
+    the bounds are null or straddle 1, is malformed input.
+    """
+
+    at = f"{where}.comparisons.{CANDIDATE}"
+    _require_interval(measures.acceptance, f"{at}.acceptanceDifference", ratio=False)
+    _require_interval(measures.cost, f"{at}.costRatio", ratio=True)
+    _require_interval(measures.rework_interval, f"{at}.materialRework.interval", ratio=False)
+    _require_non_negative(measures.p95, f"{at}.p95TimeRatio")
+    for name, cost in ((BASELINE, measures.baseline_cost), (CANDIDATE, measures.candidate_cost)):
+        cost_at = f"{where}.policies.{name}.costPerAccepted"
+        _require_non_negative(cost.value, f"{cost_at}.value")
+        _require_non_negative(cost.high, f"{cost_at}.high")
+    bounds_at = f"{at}.costBounds"
+    _require_ordered(measures.bounds_low, measures.bounds_high, bounds_at)
+    _require_non_negative(measures.bounds_low, f"{bounds_at}.low")
+    _require_non_negative(measures.bounds_high, f"{bounds_at}.high")
+    if measures.same_direction and (measures.bounds_low is None or measures.bounds_high is None):
+        raise AdaptiveStoreError(f"{bounds_at}.sameDirection is true but a bound is null")
+    if (
+        measures.same_direction
+        and measures.bounds_low is not None
+        and measures.bounds_high is not None
+        and measures.bounds_low < 1.0 < measures.bounds_high
+    ):
+        raise AdaptiveStoreError(f"{bounds_at}.sameDirection is true but the bounds straddle 1")
 
 
 def _audit(audit: Mapping[str, Any] | None) -> dict[str, _Audit] | None:
@@ -711,12 +776,20 @@ def _cost_unbounded(m: _Measures) -> str | None:
     return None
 
 
+def _cost_bounds_unavailable(m: _Measures) -> str | None:
+    """Either unknown-charge bound missing. Direction cannot be read, so this is not a pass."""
+
+    if m.bounds_low is None or m.bounds_high is None:
+        return "cost-bounds-unavailable"
+    return None
+
+
 def _cost_direction_unknown(m: _Measures) -> str | None:
     """Unknown direction only when both bounds exist and are not equal.
 
     ``sameDirection`` is false for a tie (``low == high``, including 1 and 1) as well as
-    for a spread. Equal bounds agree. A missing bound is ``cost-unbounded`` or
-    ``cost-unavailable``, not an unknown direction.
+    for a spread. Equal bounds agree. A missing bound is ``cost-bounds-unavailable``,
+    not an unknown direction.
     """
 
     if m.same_direction or m.bounds_low is None or m.bounds_high is None:
@@ -724,6 +797,12 @@ def _cost_direction_unknown(m: _Measures) -> str | None:
     if m.bounds_low == m.bounds_high:
         return None
     return "cost-direction-unknown"
+
+
+def _p95_unavailable(m: _Measures) -> str | None:
+    """A null time ratio is not ``p95TimeRatio <= 1.10``. It never promotes."""
+
+    return "p95-unavailable" if m.p95 is None else None
 
 
 def _p95_regression(m: _Measures) -> str | None:
@@ -768,13 +847,24 @@ _CONDITIONS: tuple[Callable[[_Measures], str | None], ...] = (
     _acceptance_drop,
     _cost_unavailable,
     _cost_unbounded,
+    _cost_bounds_unavailable,
     _cost_direction_unknown,
+    _p95_unavailable,
     _p95_regression,
     _material_rework,
     _safety_unaudited,
     _safety_violation,
     _insufficient_benefit,
 )
+
+
+def _refused_evidence(refused: tuple[tuple[str, str], ...]) -> dict[str, Any]:
+    """Case ids and how many selections were refused. Route ids are not stored."""
+
+    return {
+        "cases": list(dict.fromkeys(case for case, _route in refused)),
+        "count": len(refused),
+    }
 
 
 def _evidence(m: _Measures) -> dict[str, Any]:
@@ -801,7 +891,7 @@ def _evidence(m: _Measures) -> dict[str, Any]:
             "interval": None if m.rework_interval is None else m.rework_interval.as_json(),
         },
         "audit": None if m.audit is None else m.audit.as_json(),
-        "refusedSelections": [{"case": case, "route": route} for case, route in m.refused],
+        "refusedSelections": _refused_evidence(m.refused),
     }
 
 

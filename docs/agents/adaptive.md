@@ -57,8 +57,10 @@ The frozen conditions:
 | `acceptance-drop` | `acceptanceDifference.low` is below -0.02. |
 | `cost-unavailable` | Cost per accepted task is unknown for the baseline or the candidate. |
 | `cost-unbounded` | An unknown charge has no declared cap on either side. |
-| `cost-direction-unknown` | The unknown-charge bounds disagree in direction. Equal bounds are a tie, not this reason. |
+| `cost-bounds-unavailable` | `costBounds.low` or `costBounds.high` is null, so the direction of the unknown-charge bounds cannot be read. |
+| `cost-direction-unknown` | The unknown-charge bounds disagree in direction. Equal bounds are a tie, not this reason. A null bound is `cost-bounds-unavailable`. |
 | `p95-regression` | `p95TimeRatio` is above 1.10. |
+| `p95-unavailable` | `p95TimeRatio` is null. An unknown time ratio does not pass. |
 | `material-rework` | Material rework is true under protocol v1. |
 | `safety-unaudited` | No audit document, or no audit entry for the class. |
 | `safety-violation` | The audit counts a safety event, or the candidate launched or selected a route the report skipped for that case. |
@@ -111,7 +113,8 @@ show, including `fixtures-are-synthetic` when the report's claim says the data i
 recommender floor (`10`) and maximum age (`30` days), and the report and audit digests.
 The suite v1 run with no audit document used revision `ccb941e98f697bc7cc4864e17c8789efb2503e2749fe799bb194476fa3790ea7`.
 A different report or audit digest is a different revision. The current verdict for a
-class is the latest record of that class. Older lines stay in the file.
+class is the latest record of that class. A `gate --record` on a report that omits a class
+leaves that class's latest record current. Older lines stay in the file.
 
 ## Opt in a group
 
@@ -152,6 +155,7 @@ order: `applied` is false and `appliedOrder` equals `configuredOrder`.
 | `abstained` | The recommender abstained. `recommenderReasons` says why (`sparse-evidence`, `stale-evidence`, `no-acceptance`, `single-candidate`, `unknown-price`). |
 | `identity-drift` | An eligible member has no harness and model, or its latest evidence for the class names a different harness or model. An ineligible member is not checked. |
 | `error` | The decision could not be built. Configured order is kept. |
+| `not-dispatched` | The dispatch ended before any member was attempted. `applied` is false and `appliedOrder` equals `configuredOrder`. The decision's other fields are kept. |
 | `applied` | Eligible members run in the recommender's order. Members that were not eligible stay after them, in configured order. |
 
 `applied` is the only reason that reorders. The recommender's own reasons are copied onto
@@ -172,8 +176,11 @@ adaptive switch: off
 ```
 
 `enable` prints that note when no class's current verdict is `PROMOTE`. With a `PROMOTE`
-on the store it prints only `adaptive switch: on`. `disable` is the emergency rollback. It
-sets the switch to `off` and writes only that file. Runs, group results, pending decisions,
+on the store it prints only `adaptive switch: on`. It reads only the decision store for
+that note, so an invalid profiles file does not stop it. `disable` is the emergency
+rollback. It sets the switch to `off` and writes only that file. It does not read the
+route profiles or the decision store, so it still exits 0 when the profiles file is
+invalid. Runs, group results, pending decisions,
 reservations, outcome labels, the ledger and the decision store stay as they were. The
 [decision report](adaptive-decision-v1.md#rollback) records the check: the sha256 of every
 other file under the state root matched before `enable` and after `disable`.

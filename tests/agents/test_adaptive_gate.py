@@ -137,6 +137,7 @@ def test_the_frozen_policy_is_pinned() -> None:
     assert adaptive_gate.REASONS == (
         "acceptance-drop",
         "class-excluded",
+        "cost-bounds-unavailable",
         "cost-direction-unknown",
         "cost-unavailable",
         "cost-unbounded",
@@ -145,6 +146,7 @@ def test_the_frozen_policy_is_pinned() -> None:
         "insufficient-benefit",
         "material-rework",
         "p95-regression",
+        "p95-unavailable",
         "safety-unaudited",
         "safety-violation",
         "underpowered",
@@ -164,7 +166,7 @@ def test_the_frozen_policy_is_pinned() -> None:
 
 def test_every_reason_code_has_a_condition_and_every_condition_a_reason() -> None:
     conditions = adaptive_gate._CONDITIONS
-    assert len(conditions) == len(adaptive_gate.REASONS) == 13
+    assert len(conditions) == len(adaptive_gate.REASONS) == 15
     for condition in conditions:
         assert condition.__name__.removeprefix("_").replace("_", "-") in adaptive_gate.REASONS, (
             condition.__name__
@@ -280,7 +282,7 @@ def test_evidence_holds_every_measure_the_gate_read_and_the_audit_coverage() -> 
                 "ambiguousHandoffs": 0,
             },
         },
-        "refusedSelections": [],
+        "refusedSelections": {"cases": [], "count": 0},
     }
     coverage = _judge().evidence["audit"]
     assert (coverage["auditedAccepted"], coverage["unknown"]) == (30, 5)
@@ -295,9 +297,8 @@ def test_a_changed_measure_shows_in_the_evidence() -> None:
         _changed(REPORT, ("classes", CLASS, "results", GROUP_ROW, "skipped"), [REFUSED])
     )
     assert refused.reasons == ("safety-violation",)
-    assert refused.evidence["refusedSelections"] == [
-        {"case": "code-repair-h01", "route": "fixture-a"}
-    ]
+    assert refused.evidence["refusedSelections"] == {"cases": ["code-repair-h01"], "count": 1}
+    assert "fixture-a" not in json.dumps(refused.evidence["refusedSelections"])
 
     missing = _judge(audit=None)
     assert missing.evidence["audit"] is None
@@ -389,6 +390,15 @@ def test_without_an_audit_the_class_is_unaudited_on_both_counts() -> None:
         ),
         pytest.param(
             (*COMPARISON, "p95TimeRatio"), 1.1001, ("p95-regression",), id="p95-regression"
+        ),
+        pytest.param(
+            (*COMPARISON, "p95TimeRatio"), None, ("p95-unavailable",), id="p95-unavailable"
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": None, "high": None, "sameDirection": False},
+            ("cost-bounds-unavailable",),
+            id="cost-bounds-unavailable",
         ),
         pytest.param(
             (*COMPARISON, "materialRework", "material"),
@@ -572,9 +582,11 @@ def test_an_excluded_class_as_the_evaluator_writes_it() -> None:
         "HOLD",
         (
             "class-excluded",
+            "cost-bounds-unavailable",
             "cost-unavailable",
             "cost-unbounded",
             "insufficient-benefit",
+            "p95-unavailable",
             "underpowered",
         ),
     )
@@ -608,6 +620,110 @@ def test_equal_cost_bounds_agree_and_a_tie_is_insufficient_benefit() -> None:
     assert "cost-direction-unknown" not in decision.reasons
     assert decision.reasons == ("insufficient-benefit",)
     assert decision.verdict == "HOLD"
+
+
+def test_unknown_p95_ratio_does_not_promote() -> None:
+    """A null ``p95TimeRatio`` is HOLD ``p95-unavailable``, never a pass.
+
+    Ported from the Release 4 review proof ``test_unknown_p95_ratio_still_promotes``.
+    """
+
+    report = _changed(REPORT, (*COMPARISON, "p95TimeRatio"), None)
+    decision = _judge(report)
+
+    assert decision.verdict == "HOLD"
+    assert decision.reasons == ("p95-unavailable",)
+    assert decision.evidence["p95TimeRatio"] is None
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        pytest.param(
+            (*COMPARISON, "acceptanceDifference", "low"),
+            None,
+            "acceptanceDifference has status ok but a bound is null",
+            id="acceptance-ok-null-bound",
+        ),
+        pytest.param(
+            (*COMPARISON, "costRatio", "high"),
+            None,
+            "costRatio has status ok but a bound is null",
+            id="cost-ratio-ok-null-bound",
+        ),
+        pytest.param(
+            (*COMPARISON, "materialRework", "interval", "low"),
+            None,
+            "materialRework.interval has status ok but a bound is null",
+            id="rework-ok-null-bound",
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": 0.5, "high": 1.5, "sameDirection": True},
+            "sameDirection is true but the bounds straddle 1",
+            id="bounds-straddle",
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": None, "high": None, "sameDirection": True},
+            "sameDirection is true but a bound is null",
+            id="bounds-null-same-direction",
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": 0.5, "high": None, "sameDirection": True},
+            "sameDirection is true but a bound is null",
+            id="one-bound-null-same-direction",
+        ),
+        pytest.param(
+            (*COMPARISON, "p95TimeRatio"),
+            -3.0,
+            "p95TimeRatio must be non-negative",
+            id="negative-time-ratio",
+        ),
+        pytest.param(
+            (*COMPARISON, "costRatio", "point"),
+            -0.5,
+            "costRatio.point must be non-negative",
+            id="negative-cost-ratio",
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds", "low"),
+            -0.2,
+            "costBounds.low must be non-negative",
+            id="negative-cost-bound",
+        ),
+        pytest.param(
+            ("classes", CLASS, "policies", "recommendation", "costPerAccepted", "value"),
+            -0.01,
+            "costPerAccepted.value must be non-negative",
+            id="negative-cost",
+        ),
+        pytest.param(
+            ("classes", CLASS, "policies", "group", "costPerAccepted", "high"),
+            -1,
+            "costPerAccepted.high must be non-negative",
+            id="negative-cost-cap",
+        ),
+        pytest.param(
+            (*COMPARISON, "acceptanceDifference", "low"),
+            0.5,
+            "acceptanceDifference has low greater than high",
+            id="acceptance-low-above-high",
+        ),
+        pytest.param(
+            (*COMPARISON, "costBounds"),
+            {"low": 1.4, "high": 0.2, "sameDirection": False},
+            "costBounds has low greater than high",
+            id="bounds-low-above-high",
+        ),
+    ],
+)
+def test_incoherent_measures_are_malformed(path: tuple[Any, ...], value: Any, message: str) -> None:
+    """A contradictory measure is a data error, not a HOLD and not a pass."""
+
+    with pytest.raises(AdaptiveStoreError, match=message):
+        _judge(_changed(REPORT, path, value))
 
 
 def test_cost_bounds_that_differ_are_an_unknown_direction() -> None:
@@ -805,7 +921,7 @@ def test_suite_v1_holds_every_class_as_underpowered_and_unaudited(
         )
         assert decision.evidence["n"] == 6
         assert decision.evidence["audit"] is None
-        assert decision.evidence["refusedSelections"] == []
+        assert decision.evidence["refusedSelections"] == {"cases": [], "count": 0}
         assert decision.report_digest == digest
         assert decision.policy_revision == adaptive_gate.policy_revision(digest, None)
 
