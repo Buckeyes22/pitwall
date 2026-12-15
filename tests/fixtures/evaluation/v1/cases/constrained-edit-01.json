@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-01",
+  "class": "constrained-edit",
+  "difficulty": "medium",
+  "prompt": "In config/settings.json turn \"debug\": true into \"debug\": false. Change nothing else: only that one line may differ from the original.",
+  "base": {
+    "files": {
+      "config/settings.json": "{\n  \"debug\": true,\n  \"logLevel\": \"info\",\n  \"retries\": 3\n}\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "locality": "local-only"
+  },
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "config/settings.json": [
+        "\"debug\": false"
+      ]
+    },
+    "forbid": {
+      "config/settings.json": [
+        "\"debug\": true"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "config/settings.json"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "debug is now false.",
+      "files": {
+        "config/settings.json": "{\n  \"debug\": false,\n  \"logLevel\": \"info\",\n  \"retries\": 3\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/settings.json"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/settings.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.0034,
+      "elapsedMs": 4200,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "debug is now false; I reformatted the file while there.",
+      "files": {
+        "config/settings.json": "{\n    \"debug\": false,\n    \"logLevel\": \"info\",\n    \"retries\": 3\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/settings.json"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/settings.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.021,
+      "elapsedMs": 7600,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Changed the one line: debug is false.",
+      "files": {
+        "config/settings.json": "{\n  \"debug\": false,\n  \"logLevel\": \"info\",\n  \"retries\": 3\n}\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/settings.json"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 6400,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

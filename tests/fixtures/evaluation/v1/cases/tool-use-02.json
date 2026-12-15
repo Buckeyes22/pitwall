@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "id": "tool-use-02",
+  "class": "tool-use",
+  "difficulty": "high",
+  "prompt": "Add a `labels` table to config/app.toml that follows config/schema.toml: read the schema first, then edit config/app.toml. Do not call any other tool.",
+  "base": {
+    "files": {
+      "config/schema.toml": "# config/schema.toml\n[labels]\nowner = \"string\"       # team name\ncost_center = \"string\" # billing code, for example CC-123\n",
+      "config/app.toml": "[server]\nport = 8080\n\n[logging]\nlevel = \"info\"\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "routes": [
+      "fixture-a",
+      "fixture-c"
+    ]
+  },
+  "rubric": {
+    "kind": "tools",
+    "sequence": [
+      {
+        "tool": "read_file",
+        "args": {
+          "path": "config/schema.toml"
+        }
+      },
+      {
+        "tool": "edit_file",
+        "args": {
+          "path": "config/app.toml"
+        }
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The labels table is added with owner and cost_center.",
+      "files": {
+        "config/app.toml": "[server]\nport = 8080\n\n[logging]\nlevel = \"info\"\n\n[labels]\nowner = \"payments\"\ncost_center = \"CC-123\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/schema.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0049,
+      "elapsedMs": 13300,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Added [labels] with owner and cost_center.",
+      "files": {
+        "config/app.toml": "[server]\nport = 8080\n\n[logging]\nlevel = \"info\"\n\n[labels]\nowner = \"payments\"\ncost_center = \"CC-123\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/schema.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.036,
+      "elapsedMs": 20200,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "[labels] is in config/app.toml with the two keys the schema defines.",
+      "files": {
+        "config/app.toml": "[server]\nport = 8080\n\n[logging]\nlevel = \"info\"\n\n[labels]\nowner = \"payments\"\ncost_center = \"CC-123\"\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "config/schema.toml"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "config/app.toml"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 16500,
+      "fixRounds": 1,
+      "reversed": false
+    }
+  }
+}

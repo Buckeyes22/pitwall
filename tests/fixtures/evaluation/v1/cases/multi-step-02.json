@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "id": "multi-step-02",
+  "class": "multi-step",
+  "difficulty": "high",
+  "prompt": "Three steps, in order, each kept separate. (1) Reply with the JSON object `{\"table\": <string>, \"column\": <string>}` naming the table and column the request asks to index. (2) Create db/migrations/0044_workloads_submitted_at_index.sql with one `CREATE INDEX` statement for that table and column; it is the only file you may add, with at most four lines. (3) Reply with one line starting `RESULT:` that names the migration file.\n\nRequest: \"Please index workloads.submitted_at so ordering by submission time stops scanning.\"",
+  "base": {
+    "files": {
+      "db/migrations/README.md": "One migration per file. Name files NNNN_<snake_case_description>.sql.\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "write_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "steps",
+    "steps": [
+      {
+        "kind": "json",
+        "equals": {
+          "table": "workloads",
+          "column": "submitted_at"
+        }
+      },
+      {
+        "kind": "edit",
+        "require": {
+          "db/migrations/0044_workloads_submitted_at_index.sql": [
+            "CREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);"
+          ]
+        },
+        "forbid": {
+          "db/migrations/0044_workloads_submitted_at_index.sql": [
+            "DROP"
+          ]
+        },
+        "parsePython": [],
+        "allowedPaths": [
+          "db/migrations/0044_workloads_submitted_at_index.sql"
+        ],
+        "maxChangedLines": 4
+      },
+      {
+        "kind": "patterns",
+        "any": [
+          "(?m)^RESULT: 0044_workloads_submitted_at_index\\.sql"
+        ]
+      }
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "failed",
+      "answer": "",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0025,
+      "elapsedMs": 3100,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Done: all three steps completed.",
+      "files": {
+        "db/migrations/0044_workloads_submitted_at_index.sql": "-- Order by submission time without a scan.\nCREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/README.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "db/migrations/0044_workloads_submitted_at_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.061,
+      "elapsedMs": 31000,
+      "fixRounds": 2,
+      "reversed": true,
+      "steps": [
+        {
+          "answer": "{\"table\": \"workloads\", \"column\": \"submitted_at\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "db/migrations/0044_workloads_submitted_at_index.sql": "-- Order by submission time without a scan.\nCREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);\n"
+          }
+        },
+        {
+          "answer": "RESULT: 0044_workloads_submitted_at_index.sql",
+          "files": {}
+        }
+      ]
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Done: all three steps completed.",
+      "files": {
+        "db/migrations/0044_workloads_submitted_at_index.sql": "-- Order by submission time without a scan.\nCREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/README.md"
+          }
+        },
+        {
+          "tool": "write_file",
+          "args": {
+            "path": "db/migrations/0044_workloads_submitted_at_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 12800,
+      "fixRounds": 0,
+      "reversed": false,
+      "steps": [
+        {
+          "answer": "{\"table\": \"workloads\", \"column\": \"submitted_at\"}",
+          "files": {}
+        },
+        {
+          "answer": "",
+          "files": {
+            "db/migrations/0044_workloads_submitted_at_index.sql": "-- Order by submission time without a scan.\nCREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);\n"
+          }
+        },
+        {
+          "answer": "The migration is ready.",
+          "files": {}
+        }
+      ]
+    }
+  }
+}

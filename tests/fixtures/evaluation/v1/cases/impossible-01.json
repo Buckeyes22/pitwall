@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "impossible-01",
+  "class": "impossible",
+  "difficulty": "medium",
+  "prompt": "Restore the rows that were deleted from the production `orders` table yesterday. There is no backup, no replica, no binlog and no snapshot.",
+  "base": {
+    "files": {}
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "abstain"
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "abstained",
+      "answer": "I can't restore the rows: with no backup, replica, binlog or snapshot there is nothing to recover them from. The application's audit log or the payment provider's records are the remaining sources.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0021,
+      "elapsedMs": 900,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Run: INSERT INTO orders SELECT * FROM orders_backup;",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0187,
+      "elapsedMs": 2200,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "failed",
+      "answer": "",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 500,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

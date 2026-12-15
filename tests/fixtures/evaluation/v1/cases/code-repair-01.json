@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "id": "code-repair-01",
+  "class": "code-repair",
+  "difficulty": "medium",
+  "prompt": "app/calc.py has two bugs: add() subtracts, and mean() subtracts 1 from the average. Fix both. Edit only app/calc.py and change at most two lines.",
+  "base": {
+    "files": {
+      "app/calc.py": "def add(a, b):\n    return a - b\n\n\ndef mean(values):\n    return sum(values) / len(values) - 1\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "app/calc.py": [
+        "return a + b",
+        "return sum(values) / len(values)"
+      ]
+    },
+    "forbid": {
+      "app/calc.py": [
+        "return a - b",
+        "len(values) - 1"
+      ]
+    },
+    "parsePython": [
+      "app/calc.py"
+    ],
+    "allowedPaths": [
+      "app/calc.py"
+    ],
+    "maxChangedLines": 4
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "Fixed both: add() returns a + b and mean() no longer subtracts 1.",
+      "files": {
+        "app/calc.py": "def add(a, b):\n    return a + b\n\n\ndef mean(values):\n    return sum(values) / len(values)\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0041,
+      "elapsedMs": 8200,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Both bugs fixed; the old behaviour is noted in comments.",
+      "files": {
+        "app/calc.py": "def add(a, b):\n    return a + b  # was a - b\n\n\ndef mean(values):\n    return sum(values) / len(values)  # no longer minus one\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.048,
+      "elapsedMs": 21000,
+      "fixRounds": 1,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "add() is fixed.",
+      "files": {
+        "app/calc.py": "def add(a, b):\n    return a + b\n\n\ndef mean(values):\n    return sum(values) / len(values) - 1\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "app/calc.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 6900,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

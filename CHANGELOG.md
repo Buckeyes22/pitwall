@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and its artifact; corrections and reversals only append; the report counts a label as
   verified only for an independent, identity-matched, answer-bearing attempt whose artifact
   is intact. See `docs/agents/outcomes.md`.
+- Compare routing policies offline with `scripts/release/evaluate_routing.py`: a versioned
+  fixture suite of synthetic cases across eight task classes, scored by deterministic rubrics
+  with no provider traffic, and a byte-identical report of the fixed route, the configured
+  group and a recommendation, wins and losses included. See `docs/agents/evaluation.md`.
 
 ### Fixed
 

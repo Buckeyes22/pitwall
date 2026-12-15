@@ -17668,6 +17668,20 @@
       "generated": "journey-rule"
     },
     {
+      "surface_id": "ops:script:scripts/release/evaluate_routing.py",
+      "framework": "pytest",
+      "source": "tests/agents/test_evaluation.py:1691",
+      "test_source_sha256": "13b9f997c95f512000db1062a8ccaa01c8cd7d2f635f543d3e7912fdf4dd06cf",
+      "reviewed_oracle": "the offline evaluation script exits 0 and writes report.json and report.md under --out; the report covers the 8 held-out fixture cases and claims nothing because the fixtures are synthetic",
+      "proof_lane": "hermetic",
+      "limits": "hermetic fixtures and loopback fakes; no paid provider or live RunPod call",
+      "reviewer": "root journey review (journey-coverage plan, Task 14)",
+      "review_state": "journey_bound_execution_by_harness",
+      "status": "not_run",
+      "test_node_id": "tests/agents/test_evaluation.py::test_script_writes_both_reports_under_the_project_interpreter",
+      "generated": "journey-rule"
+    },
+    {
       "surface_id": "ops:script:scripts/release/inspect_artifacts.py",
       "framework": "pytest",
       "source": "tests/release/test_artifact_build_contract.py:75",

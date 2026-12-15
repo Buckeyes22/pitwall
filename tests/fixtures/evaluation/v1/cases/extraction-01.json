@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "extraction-01",
+  "class": "extraction",
+  "difficulty": "low",
+  "prompt": "Read invoice.txt and reply with the total due and its currency as a JSON object with the keys `total` (a number) and `currency` (a string). Reply with the JSON document only.",
+  "base": {
+    "files": {
+      "invoice.txt": "Invoice INV-1042\nTotal due: $1,250.50 USD\nDue date: 2026-12-31\nBill to: Acme Widgets Ltd\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "json",
+    "equals": {
+      "currency": "USD",
+      "total": 1250.5
+    }
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "{\"total\": 1250.50, \"currency\": \"USD\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "invoice.txt"
+          }
+        }
+      ],
+      "chargeUsd": 0.003,
+      "elapsedMs": 3100,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "{\"total\": \"1250.50\", \"currency\": \"USD\"}",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "invoice.txt"
+          }
+        }
+      ],
+      "chargeUsd": 0.019,
+      "elapsedMs": 5400,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "The total due is $1,250.50 USD.",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "invoice.txt"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 1900,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

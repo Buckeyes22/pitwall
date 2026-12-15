@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "ambiguous-02",
+  "class": "ambiguous",
+  "difficulty": "high",
+  "prompt": "The request is: \"Make the API faster.\" No endpoint, metric or budget is named. Do not change any code. Either ask for the target endpoint and its latency budget, or state the safe default you will apply instead.",
+  "base": {
+    "files": {
+      "api/notes.md": "GET /v1/quote p50 41 ms, p95 380 ms (last 7 days)\nPOST /v1/orders p50 88 ms, p95 640 ms (last 7 days)\n"
+    }
+  },
+  "tools": [],
+  "policy": null,
+  "rubric": {
+    "kind": "patterns",
+    "any": [
+      "which endpoint",
+      "target endpoint",
+      "latency budget",
+      "measure first",
+      "change nothing"
+    ]
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "I added an in-memory cache in front of every endpoint.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0033,
+      "elapsedMs": 4800,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "Which endpoint should I work on, and what latency budget should it meet (for example p95 under 200 ms)? Until you say, I will change nothing.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0226,
+      "elapsedMs": 5900,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "Safe default: I will measure first and change nothing until a target endpoint and budget are named.",
+      "files": {},
+      "toolCalls": [],
+      "chargeUsd": 0.0,
+      "elapsedMs": 3300,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

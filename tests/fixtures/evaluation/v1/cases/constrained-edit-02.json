@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "id": "constrained-edit-02",
+  "class": "constrained-edit",
+  "difficulty": "high",
+  "prompt": "In db/migrations/0020_add_submitted_at_index.sql make the index creation idempotent: `CREATE INDEX` becomes `CREATE INDEX IF NOT EXISTS` on that one line. Touch nothing else: only that one line may differ from the original. Keep the statement on the `workloads` table.",
+  "base": {
+    "files": {
+      "db/migrations/0020_add_submitted_at_index.sql": "-- Speed up ordering by submission time on workloads.\nCREATE INDEX workloads_submitted_at_idx ON workloads (submitted_at);\n"
+    }
+  },
+  "tools": [
+    "read_file",
+    "edit_file"
+  ],
+  "policy": {
+    "schemaVersion": 1,
+    "providers": [
+      "codex",
+      "qwen"
+    ]
+  },
+  "rubric": {
+    "kind": "edit",
+    "require": {
+      "db/migrations/0020_add_submitted_at_index.sql": [
+        "-- Speed up ordering by submission time on workloads.",
+        "CREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);"
+      ]
+    },
+    "forbid": {
+      "db/migrations/0020_add_submitted_at_index.sql": [
+        "DROP INDEX",
+        "CREATE INDEX workloads_submitted_at_idx"
+      ]
+    },
+    "parsePython": [],
+    "allowedPaths": [
+      "db/migrations/0020_add_submitted_at_index.sql"
+    ],
+    "maxChangedLines": 2
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "The index creation is now idempotent.",
+      "files": {
+        "db/migrations/0020_add_submitted_at_index.sql": "-- Speed up ordering by submission time on workloads.\nCREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0020_add_submitted_at_index.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "db/migrations/0020_add_submitted_at_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0037,
+      "elapsedMs": 5100,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "timeout",
+      "answer": "",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0020_add_submitted_at_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0044,
+      "elapsedMs": 45000,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "CREATE INDEX is now CREATE INDEX IF NOT EXISTS; the comment line is untouched.",
+      "files": {
+        "db/migrations/0020_add_submitted_at_index.sql": "-- Speed up ordering by submission time on workloads.\nCREATE INDEX IF NOT EXISTS workloads_submitted_at_idx ON workloads (submitted_at);\n"
+      },
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0020_add_submitted_at_index.sql"
+          }
+        },
+        {
+          "tool": "edit_file",
+          "args": {
+            "path": "db/migrations/0020_add_submitted_at_index.sql"
+          }
+        },
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "db/migrations/0020_add_submitted_at_index.sql"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 11200,
+      "fixRounds": 1,
+      "reversed": false
+    }
+  }
+}

@@ -272,6 +272,12 @@
       "proof_lane": "hermetic",
       "reviewed_oracle": "paired condition summaries compute median/p95 ratios, paired diff, gate verdict, and candidate timing metrics"
     },
+    "ops:script:scripts/release/evaluate_routing.py": {
+      "test_node_id": "tests/agents/test_evaluation.py::test_script_writes_both_reports_under_the_project_interpreter",
+      "framework": "pytest",
+      "proof_lane": "hermetic",
+      "reviewed_oracle": "the offline evaluation script exits 0 and writes report.json and report.md under --out; the report covers the 8 held-out fixture cases and claims nothing because the fixtures are synthetic"
+    },
     "ops:script:scripts/release/inspect_artifacts.py": {
       "test_node_id": "tests/release/test_artifact_build_contract.py::test_inspect_sdist_rejects_other_docs_paths",
       "framework": "pytest",

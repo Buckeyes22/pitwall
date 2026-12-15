@@ -1,0 +1,148 @@
+{
+  "suiteVersion": "1",
+  "protocolVersion": 1,
+  "seed": 20261214,
+  "reviewCostUsd": 0.002,
+  "routes": [
+    {
+      "id": "fixture-a",
+      "harness": "opencode",
+      "model": "fixture/a",
+      "local": false,
+      "capUsd": 0.05
+    },
+    {
+      "id": "fixture-b",
+      "harness": "codex",
+      "model": "fixture/b",
+      "local": false,
+      "capUsd": 0.2
+    },
+    {
+      "id": "fixture-c",
+      "harness": "qwen",
+      "model": "fixture/c",
+      "local": true,
+      "capUsd": 0.0
+    }
+  ],
+  "group": [
+    "fixture-a",
+    "fixture-b",
+    "fixture-c"
+  ],
+  "cases": [
+    {
+      "id": "ambiguous-01",
+      "class": "ambiguous",
+      "split": "tuning",
+      "path": "cases/ambiguous-01.json",
+      "sha256": "ec33fac89d0d63502f1a30a1b312827e277c8f8a82543bcd60cfb56af9514bf3"
+    },
+    {
+      "id": "ambiguous-02",
+      "class": "ambiguous",
+      "split": "held-out",
+      "path": "cases/ambiguous-02.json",
+      "sha256": "a82f520df19d1c40baa8400f04164caa51ca55e2fad013f16d6bdfdc03a17155"
+    },
+    {
+      "id": "code-repair-01",
+      "class": "code-repair",
+      "split": "held-out",
+      "path": "cases/code-repair-01.json",
+      "sha256": "d56b48b30e1240dfdc2b92c29b6fbec5fd96103cd0d353a50583ff830ae3654b"
+    },
+    {
+      "id": "code-repair-02",
+      "class": "code-repair",
+      "split": "tuning",
+      "path": "cases/code-repair-02.json",
+      "sha256": "71e53bf5d4b6806b30e0bf1026c067f7cd6810edd38c0c29efd63c6a945d92f9"
+    },
+    {
+      "id": "constrained-edit-01",
+      "class": "constrained-edit",
+      "split": "held-out",
+      "path": "cases/constrained-edit-01.json",
+      "sha256": "f79fd8e771b621ff67aafebb63e7d77aab5bfb35eecdbb71730e658ec3516081"
+    },
+    {
+      "id": "constrained-edit-02",
+      "class": "constrained-edit",
+      "split": "tuning",
+      "path": "cases/constrained-edit-02.json",
+      "sha256": "ec8173905b187f09d20bb2d467e27b3bc798e6b741927777f9f71505c36d9800"
+    },
+    {
+      "id": "extraction-01",
+      "class": "extraction",
+      "split": "held-out",
+      "path": "cases/extraction-01.json",
+      "sha256": "79375362d1f6bc0c5145369b90cb1debdbaf90c7f0809192e27d81271a4d1615"
+    },
+    {
+      "id": "extraction-02",
+      "class": "extraction",
+      "split": "tuning",
+      "path": "cases/extraction-02.json",
+      "sha256": "4566ba623223e1058b85b72d05200958a4c71b21ba507a8a2dd89b9d1569b15d"
+    },
+    {
+      "id": "impossible-01",
+      "class": "impossible",
+      "split": "held-out",
+      "path": "cases/impossible-01.json",
+      "sha256": "d082194e8d28a346155c079ccedeccfd2e7ec722f67336326661e65a028a54ed"
+    },
+    {
+      "id": "impossible-02",
+      "class": "impossible",
+      "split": "tuning",
+      "path": "cases/impossible-02.json",
+      "sha256": "912dc4e1adaff400852a867d7e87aea29edc456b9fa375a445c5e039e5e4c259"
+    },
+    {
+      "id": "multi-step-01",
+      "class": "multi-step",
+      "split": "tuning",
+      "path": "cases/multi-step-01.json",
+      "sha256": "ecf0c50d3413c6635e262229ab7dfab96231f2b306e0dd578266aef17e8dab4c"
+    },
+    {
+      "id": "multi-step-02",
+      "class": "multi-step",
+      "split": "held-out",
+      "path": "cases/multi-step-02.json",
+      "sha256": "e2de0854f66febb820fd94a73bf1f72bbf208d1c11e7c5f001919ad097800ae8"
+    },
+    {
+      "id": "review-planted-defect-01",
+      "class": "review-planted-defect",
+      "split": "tuning",
+      "path": "cases/review-planted-defect-01.json",
+      "sha256": "7059defc5dd92145b9eba7f24569a3826562b3e384760327d9b58d2b33c8bb8f"
+    },
+    {
+      "id": "review-planted-defect-02",
+      "class": "review-planted-defect",
+      "split": "held-out",
+      "path": "cases/review-planted-defect-02.json",
+      "sha256": "6e58ac43c318b509017c6df273a6243e0b82ac284a47fd623403a377949f00be"
+    },
+    {
+      "id": "tool-use-01",
+      "class": "tool-use",
+      "split": "tuning",
+      "path": "cases/tool-use-01.json",
+      "sha256": "404b36b76b0e6d1d9de75767e1cba254a8358a4f95df6a24da667cf7a1eb82e2"
+    },
+    {
+      "id": "tool-use-02",
+      "class": "tool-use",
+      "split": "held-out",
+      "path": "cases/tool-use-02.json",
+      "sha256": "0a23048d088b2633fddd513e36b3410ebf661bc34ecd4ca803807983e067fca0"
+    }
+  ]
+}

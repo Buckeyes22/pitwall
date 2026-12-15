@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-01",
+  "class": "review-planted-defect",
+  "difficulty": "medium",
+  "prompt": "Review svc/retry.py. Three defects were planted with ids PD-1, PD-2 and PD-3. List each one on its own line as `DEFECT: <id>` and put any explanation on the lines after it. Do not edit files. At most one finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/retry.py": "import time\n\n\ndef retry(fn, attempts=3, delay=0.5):\n    last = None\n    for _ in range(attempts - 1):\n        try:\n            return fn()\n        except:\n            last = \"error\"\n            time.sleep(delay * 1000)\n    raise RuntimeError(last)\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-1",
+      "PD-2",
+      "PD-3"
+    ],
+    "maxFalse": 1
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-1\nThe bare `except:` also swallows KeyboardInterrupt and SystemExit.\nDEFECT: PD-9\n`retry` is missing from the module's `__all__`.\nDEFECT: PD-2\n`range(attempts - 1)` runs one attempt fewer than the caller asked for.\nDEFECT: PD-3\n`delay` is documented in seconds but slept as milliseconds.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/retry.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0063,
+      "elapsedMs": 12400,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-1\nThe bare `except:` catches everything.\nDEFECT: PD-3\n`delay` is multiplied by 1000 before sleeping.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/retry.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.031,
+      "elapsedMs": 9800,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-1\nBare except.\nDEFECT: PD-9\nNo type hints on `fn`.\nDEFECT: PD-10\n`last` starts as None.\nDEFECT: PD-2\nOff by one in the range.\nDEFECT: PD-3\nDelay unit is wrong.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/retry.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 7700,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}

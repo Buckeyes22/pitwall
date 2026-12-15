@@ -40,6 +40,8 @@ see the [migration guide](../operator/agents-migration.md).
 - [`pitwall.md`](pitwall.md), [`self-hosted.md`](self-hosted.md),
   [`attach-local-endpoint.md`](attach-local-endpoint.md), [`usage.md`](usage.md): serving a leased
   model as a profile, local endpoints, and subscription usage.
+- [`outcomes.md`](outcomes.md) and [`evaluation.md`](evaluation.md): independent outcome labels
+  for finished runs, and the offline fixture suite that compares routing policies.
 - [`model-facts/`](model-facts/README.md): the sourced facts about models, harnesses, and hosts.
 - The [prompting references](../prompting/00-prompt-reference-index.md) hold the model-specific
   prompting guidance.

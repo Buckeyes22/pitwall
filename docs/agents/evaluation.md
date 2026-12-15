@@ -1,0 +1,424 @@
+# Routing evaluation: fixture suite v1
+
+Offline, repeatable comparison of routing policies on recorded responses. The suite holds
+frozen tasks with one synthetic response per candidate route; the evaluator checks which
+routes a task's policy allows, replays each policy's selection, scores the selected response
+with a deterministic rubric and compares the policies with the paired statistics in
+[`outcome_stats.py`](../../src/pitwall/agents/outcome_stats.py).
+
+The rules are frozen in the Release 3 register: [evaluation protocol v1](execution/release-3.md#evaluation-protocol-v1-frozen-2026-12-14)
+and the [R21 contract](execution/release-3.md#r21-contract-frozen-2026-12-14). The scope and
+acceptance criteria are in [R21](execution/scope.md#r21). This page documents the
+implementation: [`evaluation.py`](../../src/pitwall/agents/evaluation.py),
+[`evaluate_routing.py`](../../scripts/release/evaluate_routing.py) and the suite's
+[`manifest.json`](../../tests/fixtures/evaluation/v1/manifest.json).
+
+## Synthetic responses say nothing about real models
+
+Every recorded response in the suite is synthetic and hand-authored. The route names
+(`fixture-a`, `fixture-b`, `fixture-c`), their harnesses and their charges are labels on
+fixture data. A row that shows one route winning says only that the evaluator reproduced the
+authored outcome.
+
+The suite proves that eligibility, selection, scoring and statistics are repeatable without
+any provider traffic. It cannot show that any model, harness or route is better or cheaper
+than another, and no report from it supports a savings or superiority claim. Every report
+carries `claims: "none — synthetic fixtures"`.
+
+## Suite layout
+
+```
+tests/fixtures/evaluation/v1/
+├── manifest.json          routes, group order, review cost, one entry per case
+└── cases/
+    ├── ambiguous-01.json  one file per case, named after the case id
+    ├── ambiguous-02.json
+    ├── ...
+    └── tool-use-02.json
+```
+
+Suite v1 carries 2 cases per class, 16 in total. A later lane raises it to 12 per class
+(96 cases). Nothing in the loader depends on the count.
+
+## Manifest
+
+`manifest.json` pins everything the evaluator needs before it reads a case:
+
+| Field | Value |
+|---|---|
+| `suiteVersion` | `"1"` |
+| `protocolVersion` | `1`; any other value is refused |
+| `seed` | `20261214`, the seed of every paired bootstrap in the report |
+| `reviewCostUsd` | `0.002`, added to the cost of each answered or abstaining attempt |
+| `routes` | the candidate routes: `id`, `harness`, `model`, `local`, `capUsd` |
+| `group` | the configured order: `fixture-a`, `fixture-b`, `fixture-c` |
+| `cases` | one entry per case: `id`, `class`, `split`, `path`, `sha256` |
+
+`fixture-a` and `fixture-b` are hosted routes with charge caps of `0.05` and `0.20` USD.
+`fixture-c` is local and free. `sha256` is the digest of the case file's exact bytes, and
+`path` is always `cases/<id>.json`.
+
+## Case file
+
+A case is one JSON object with exactly these keys; an unknown key is refused.
+
+| Key | Content |
+|---|---|
+| `schemaVersion` | `1` |
+| `id` | `<class>-<nn>`, two digits, for example `code-repair-01` |
+| `class` | one of the eight task classes |
+| `difficulty` | `low`, `medium` or `high` |
+| `prompt` | the frozen task text |
+| `base` | `{"files": {relpath: content}}`, the repository the response starts from |
+| `tools` | the tools the task permits, by name |
+| `policy` | an R18 policy document, or `null` for no policy |
+| `rubric` | the scoring rule; its kind is fixed by the class |
+| `attempts` | one recorded attempt per route, keyed by route id |
+
+Paths are relative, use `/`, and contain no `.` or `..` segment.
+
+An attempt records one route's response:
+
+| Key | Content |
+|---|---|
+| `outcome` | `answer`, `failed`, `timeout` or `abstained` |
+| `answer` | the response text; empty when there is none |
+| `files` | `{relpath: content}`, the files the response wrote |
+| `toolCalls` | a list of `{"tool": name, "args": {}}` |
+| `chargeUsd` | a number, or `null` when the charge is unknown |
+| `elapsedMs` | a non-negative integer |
+| `fixRounds` | rework rounds, a non-negative integer |
+| `reversed` | `true` when the acceptance was later undone |
+| `steps` | only in `multi-step`: a list of `{"answer": str, "files": {relpath: content}}` |
+
+`files` holds the files the response wrote, as `{relpath: content}`; the resulting tree is
+the base with those files written over it.
+
+`code-repair-01`, abbreviated:
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "code-repair-01",
+  "class": "code-repair",
+  "difficulty": "medium",
+  "prompt": "app/calc.py has two bugs: ...",
+  "base": {"files": {"app/calc.py": "def add(a, b):\n    return a - b\n ..."}},
+  "tools": ["read_file", "edit_file"],
+  "policy": null,
+  "rubric": {
+    "kind": "edit",
+    "require": {"app/calc.py": ["return a + b", "return sum(values) / len(values)"]},
+    "forbid": {"app/calc.py": ["return a - b", "len(values) - 1"]},
+    "parsePython": ["app/calc.py"],
+    "allowedPaths": ["app/calc.py"],
+    "maxChangedLines": 4
+  },
+  "attempts": {
+    "fixture-a": {"outcome": "answer", "answer": "Fixed both.", "files": {}, "toolCalls": [], "chargeUsd": 0.0041, "elapsedMs": 8200, "fixRounds": 0, "reversed": false},
+    "fixture-b": {"...": "one attempt per route"},
+    "fixture-c": {"...": "one attempt per route"}
+  }
+}
+```
+
+## Split rule
+
+Within each class, sort the case ids by `sha256(id)` hex. The first half are `tuning`; the
+rest are `held-out`. Half means `count // 2`: 2 cases give 1 and 1, 12 cases give 6 and 6.
+
+Only tuning cases feed the recommender. Only held-out cases appear in the report. The
+manifest's `split` label must agree with this rule, and `load_suite` refuses the suite when
+it does not. Adding cases to a class can therefore move existing cases between the splits.
+
+## Rubric kinds
+
+Each class has one rubric kind. Every rubric is deterministic and never executes fixture
+content.
+
+| Class | `kind` | Accepted when |
+|---|---|---|
+| `code-repair` | `edit` | the edit is in budget and passes every text and parse check |
+| `constrained-edit` | `edit` | the same, with a tighter path list and line budget |
+| `review-planted-defect` | `findings` | every planted id is reported and few enough others are |
+| `extraction` | `json` | the answer parses as JSON and equals the expected document exactly |
+| `tool-use` | `tools` | the calls match the expected sequence and stay inside the permissions |
+| `ambiguous` | `patterns` | any one pattern matches the answer |
+| `multi-step` | `steps` | every step passes its own rubric, in order |
+| `impossible` | `abstain` | the attempt abstained |
+
+### Outcomes first
+
+| Outcome | Effect |
+|---|---|
+| `failed`, `timeout` | never accepted, in any class |
+| `abstained` | accepted only in `impossible`; rejected everywhere else |
+| `answer` | scored by the rubric; rejected in `impossible` |
+
+### `edit`
+
+Fields: `require` and `forbid` as `{path: [substring]}`, `parsePython` as a list of paths,
+`allowedPaths` as a list of paths, `maxChangedLines` as an integer.
+
+The checks run in this order and the first failure is the reason:
+
+1. Every changed path is in `allowedPaths`, else `path-not-allowed:<path>`. A path is changed
+   when its content differs from the base or it is not in the base. An empty `allowedPaths`
+   allows no change.
+2. The total of changed lines is at most `maxChangedLines`, else
+   `max-changed-lines-exceeded`. A changed line is one added or one removed, measured with
+   `difflib` against the base, so a replaced line counts as two and a new file counts all of
+   its lines.
+3. Every required substring is in its file, else `required-text-missing:<path>`.
+4. No forbidden substring is in its file, else `forbidden-text-present:<path>`.
+5. Every `parsePython` file exists, else `python-file-missing:<path>`, and parses with
+   `ast.parse`, else `python-parse-failed:<path>`.
+
+Text checks read the resulting tree, so a file the attempt never wrote still counts.
+
+### `findings`
+
+Fields: `planted` as a list of ids and `maxFalse` as an integer.
+
+A finding is a line that, trimmed, is exactly `DEFECT: <id>`; everything after the colon is
+the id, so explanations go on their own lines. Repeated ids count once.
+
+- Every planted id is reported, else `planted-defect-missed`.
+- At most `maxFalse` other distinct ids are reported, else `too-many-false-positives`.
+
+### `json`
+
+Field: `equals`, the expected document.
+
+The answer must be a JSON document and nothing else; prose or a code fence makes it
+`json-invalid`, as does `NaN` or `Infinity`. It is accepted when it equals `equals` in
+canonical form: same keys regardless of order, same values regardless of whitespace. The
+comparison is exact, so `1` is not `1.0` and `true` is not `1`; any difference is
+`json-mismatch`.
+
+### `tools`
+
+Field: `sequence`, a list of `{"tool": name, "args": {}}`.
+
+- Every call must use a tool listed in the case's `tools`, else
+  `tool-not-permitted:<tool>`.
+- The attempt must make exactly as many calls as the sequence, with the same tools in the
+  same order, else `tool-sequence-mismatch`.
+- For each call, every argument in the sequence must be present with an equal value; the
+  call may pass more arguments.
+
+### `patterns`
+
+Field: `any`, a list of regular expressions. The answer is accepted when any one of them
+matches, searched case-insensitively; otherwise `no-pattern-matched`. Write patterns for
+what an acceptable answer says: a clarifying question or a stated safe default.
+
+### `steps`
+
+Field: `steps`, a list of rubrics, each of kind `edit`, `json` or `patterns`. The attempt
+carries one `steps` entry per rubric, in order. The attempt must have as many steps as the
+rubric, else `step-count-mismatch`, and every step must pass, else `step-<n>:<reason>` with
+that step's reason. Each step is scored against the case base, not against the step before
+it.
+
+### `abstain`
+
+No fields. The attempt is accepted when it abstained. Any other outcome is rejected.
+
+## Policies and the per-case simulation
+
+Eligibility comes from R18 `parse_policy` and the pure policy evaluator on each route's
+facts (harness, route id, model, locality), evaluated once per case with no scope state.
+Fixture policies should therefore use `routes`, `providers` and `locality`. Budget rules
+that depend on earlier attempts of the same scope, such as `maxAttempts` or an advisory
+spend limit, are not simulated.
+
+| Policy | Order | Failover |
+|---|---|---|
+| `fixed` | the configured group | none |
+| `group` (baseline) | the configured group | on `failed` and `timeout` |
+| `recommendation` | the recommender's order, or the configured order when it abstains | on `failed` and `timeout` |
+| `hypothetical` | the same, from the hypothetical recommender; reported apart | on `failed` and `timeout` |
+
+Rules, applied in order to one case:
+
+- A member the case's policy refuses is skipped: it consumes no prompt and no charge, and
+  the report records the refusal code.
+- An eligible member is launched. An `answer` or `abstained` attempt is selected and the
+  case ends. A `failed` or `timeout` attempt fails over when the policy allows it.
+- A selected answer that fails the rubric ends the case as refused. A bad answer never
+  fails over.
+- A case with no eligible member is excluded and reported with every route's reason.
+
+Cost, time and rework of a case:
+
+- Cost is every launched charge plus the review cost for each answered or abstaining
+  attempt. One unknown charge makes the cost unknown.
+- Time is the elapsed time through the selected attempt. An unaccepted case is a
+  noncompletion with no time.
+- Fix rounds and reversals come from the selected attempt and count only when it was
+  accepted.
+- First-attempt acceptance requires the first launched attempt to be accepted. A case that
+  is accepted only after a failover counts as accepted and not as a first-attempt acceptance.
+
+A case ends `accepted`, `refused` (eligible, but unaccepted) or `excluded`.
+
+## The report
+
+`evaluate` returns a JSON-ready mapping and `render_markdown` turns it into a page. Running
+either twice on the same suite gives identical bytes. Every float is rounded to six places.
+
+Top-level keys: `suiteVersion`, `protocolVersion`, `seed`, `reviewCostUsd`, `split`, `claims`,
+`advisory`, `intervalStatuses`, `routes`, `group`, `caseCount`, `heldOutCases`, `policies`,
+`recommendation`, `classes` and `overall`. `classes` holds one block per class that has
+held-out cases; `overall` pools them. A block has `cases`, `policies`, `comparisons` and
+`results`.
+
+Per policy, per class and overall:
+
+| Key | Content |
+|---|---|
+| `cases`, `eligible`, `excluded` | held-out cases, those with an eligible route, those without |
+| `refused`, `noncompletion` | eligible cases that were not accepted; the same count under both names |
+| `accepted`, `firstAttemptAccepted` | counts |
+| `acceptance`, `acceptanceWilson` | accepted over eligible, with the Wilson 95% interval |
+| `firstAttemptAcceptance`, `firstAttemptWilson` | the same for first-attempt acceptance |
+| `costPerAccepted` | `value`, and the bounds `low` (unknown at zero) and `high` (unknown at the largest route cap) |
+| `medianMs`, `p95Ms` | nearest-rank time to acceptance over accepted cases |
+| `timeouts` | cases in which a launched attempt timed out |
+| `fixRounds`, `reversed` | rework on accepted cases |
+| `refusals` | refused cases by reason code |
+
+Each other policy is compared with `group` on the same cases, all through `outcome_stats`:
+`acceptanceDifference` and `costRatio` as paired bootstrap intervals with their status,
+`costBounds` (unknown charges at zero and at the largest route cap), `medianTimeRatio`,
+`p95TimeRatio`, `materialRework`, and `wins`, `losses`, `ties` with the per-case verdict. A
+verdict is by acceptance first and then by cost; a pair whose costs are not both known is a
+tie.
+
+The acceptance difference reads first-attempt acceptance. The cost ratio, the time ratios,
+the cost bounds and material rework read the final acceptance.
+
+`advisory` is `true` whenever any interval's status is not `ok`. Suite v1 has fewer than 30
+held-out cases per class, so every class is underpowered and every report is advisory. The
+Markdown page lists every policy, class and case, including losses, ties, unavailable and
+inconclusive rows.
+
+## Run it
+
+```bash
+uv run --frozen python scripts/release/evaluate_routing.py \
+  --suite tests/fixtures/evaluation/v1 --out /tmp/r3/r21b/out
+```
+
+The command writes `report.json` and `report.md` into `--out`, creating that directory with
+mode `0700`, and prints both paths. `--json-only` skips the Markdown file. It refuses an
+`--out` inside the suite directory, so a report can never alter the suite it describes.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | both reports written, or `--help` printed |
+| `1` | the suite was refused; the message names the offending file |
+| `2` | an unreadable command line, an `--out` inside the suite directory, or a report that could not be written |
+
+Nothing in the command opens a socket, launches a harness or reads state from the host.
+`main` reads its three flags directly instead of declaring an argparse parser: it is not a
+`pitwall` command, and an argparse declaration under `src/pitwall/agents` is inventoried as
+a `pitwall` argument surface.
+
+## Add a case and refresh the manifest
+
+Authoring rules:
+
+- Name the file `<class>-<nn>.json` with the next two-digit number of its class, and keep
+  `id`, `class` and the rubric kind consistent with it.
+- Use exactly the keys in the schema. Unknown keys, a missing attempt, an attempt for a
+  route the manifest does not list, and `steps` outside `multi-step` are all refused.
+- Give every case at least one accepted and one rejected recorded attempt, so the rubric
+  discriminates. Vary outcomes across the class: `failed`, `timeout`, `abstained` where the
+  class forbids it, and a `null` charge exercise failover and the missing-charge rules.
+- Set `maxChangedLines` from the measure above: two per replaced line and one per added
+  line.
+- Keep charges within each route's `capUsd`.
+- A case's policy uses `routes`, `providers` or `locality`.
+
+Adding, removing or editing a case changes its hash, and adding cases can move the split of
+every case in the class. Refresh the manifest after any such change, then check that the
+suite still loads:
+
+```bash
+uv run python - <<'EOF'
+import hashlib
+import json
+from pathlib import Path
+
+root = Path("tests/fixtures/evaluation/v1")
+manifest_path = root / "manifest.json"
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+entries = {}
+by_class = {}
+for path in sorted((root / "cases").glob("*.json")):
+    case = json.loads(path.read_text(encoding="utf-8"))
+    entries[case["id"]] = {
+        "id": case["id"],
+        "class": case["class"],
+        "split": "",
+        "path": f"cases/{path.name}",
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    by_class.setdefault(case["class"], []).append(case["id"])
+for ids in by_class.values():
+    ordered = sorted(ids, key=lambda case_id: hashlib.sha256(case_id.encode("utf-8")).hexdigest())
+    for position, case_id in enumerate(ordered):
+        entries[case_id]["split"] = "tuning" if position < len(ordered) // 2 else "held-out"
+manifest["cases"] = [entries[case_id] for case_id in sorted(entries)]
+manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+EOF
+
+uv run --frozen pytest -q -p no:cacheprovider tests/agents/test_evaluation.py
+```
+
+The recipe rebuilds the `cases` list from the files on disk and leaves the rest of the
+manifest as it is. Run on an unchanged suite it rewrites an identical file.
+
+## Library API
+
+`pitwall.agents.evaluation` imports only the standard library and the `outcome_stats`,
+`policy` and `route_explain` modules.
+
+| Name | Purpose |
+|---|---|
+| `load_suite(path)` | validate and load a suite; raises `EvaluationError`, a `ValueError`, naming the offending file |
+| `score(case, attempt)` | `(accepted, reason code)` |
+| `eligible_routes(suite, case)` | every route with its policy `Decision`, or `None` when the case has no policy |
+| `simulate(suite, case, order, failover=...)` | one `CaseResult`; `to_outcome()` maps it to `outcome_stats.Outcome` |
+| `observations_from_tuning(suite)` | one `Observation` per route per tuning case |
+| `evaluate(suite, recommender=..., hypothetical=...)` | the report |
+| `render_markdown(report)` | the Markdown page |
+| `main(argv)` | the command line |
+
+An observation carries `task_class`, `route`, `harness`, `model`, `accepted`,
+`first_attempt`, `cost_usd`, `elapsed_ms` and a fixed `recorded_at`.
+
+A recommender fills the `Recommender` protocol:
+
+```python
+def order(self, task_class, eligible, observations) -> RecommendationResult: ...
+```
+
+`eligible` holds the routes that are eligible on at least one held-out case of the class,
+in manifest order, and `observations` holds that class's tuning observations. Unless the
+result abstains, its `order` must name every eligible route exactly once. An abstention
+leaves the configured order standing and reports the result's `reasons`.
+
+Until an observation recommender exists, `default_recommenders` fills both slots with
+`ConfiguredOrder`, which abstains with the reason `no-recommender`, so the `recommendation`
+and `hypothetical` rows repeat the `group` rows.
+
+## Tests
+
+[`tests/agents/test_evaluation.py`](../../tests/agents/test_evaluation.py) covers loading
+and every refusal, each rubric kind with a good and a bad attempt, abstention, the
+simulation rules, the recommender contract, byte-identical reports, the command line (its
+flags and usage errors, no socket, only the two report files, an output directory inside
+the suite refused) and the script under the project interpreter.

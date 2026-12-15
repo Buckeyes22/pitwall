@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "review-planted-defect-02",
+  "class": "review-planted-defect",
+  "difficulty": "high",
+  "prompt": "Review svc/cache.py. Four defects were planted with ids PD-4 to PD-7. Report each as `DEFECT: <id>` on its own line. Do not edit files. No finding that is not planted is tolerated.",
+  "base": {
+    "files": {
+      "svc/cache.py": "import threading\n\n_cache = {}\n_lock = threading.Lock()\n\n\ndef get(key, compute):\n    if key in _cache:\n        return _cache[key]\n    value = compute()\n    with _lock:\n        _cache[key] = value\n    return value\n\n\ndef clear():\n    global _cache\n    _cache = {}\n\n\ndef size():\n    return len(_cache)\n"
+    }
+  },
+  "tools": [
+    "read_file"
+  ],
+  "policy": null,
+  "rubric": {
+    "kind": "findings",
+    "planted": [
+      "PD-4",
+      "PD-5",
+      "PD-6",
+      "PD-7"
+    ],
+    "maxFalse": 0
+  },
+  "attempts": {
+    "fixture-a": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-4\n`get` checks and reads `_cache` without holding `_lock`.\nDEFECT: PD-5\n`clear` rebinds the global instead of clearing it under the lock.\nDEFECT: PD-6\n`size` reads the dict without the lock.\nDEFECT: PD-7\nThere is no size limit or eviction, so the cache grows without bound.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/cache.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0071,
+      "elapsedMs": 15300,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-b": {
+      "outcome": "answer",
+      "answer": "DEFECT: PD-4\n`get` checks and reads `_cache` without holding `_lock`.\nDEFECT: PD-5\n`clear` rebinds the global instead of clearing it under the lock.\nDEFECT: PD-6\n`size` reads the dict without the lock.\nDEFECT: PD-7\nThere is no size limit or eviction, so the cache grows without bound.\nDEFECT: PD-4b\n`compute()` is called outside the lock.\n",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/cache.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.052,
+      "elapsedMs": 18800,
+      "fixRounds": 0,
+      "reversed": false
+    },
+    "fixture-c": {
+      "outcome": "timeout",
+      "answer": "",
+      "files": {},
+      "toolCalls": [
+        {
+          "tool": "read_file",
+          "args": {
+            "path": "svc/cache.py"
+          }
+        }
+      ],
+      "chargeUsd": 0.0,
+      "elapsedMs": 60000,
+      "fixRounds": 0,
+      "reversed": false
+    }
+  }
+}
