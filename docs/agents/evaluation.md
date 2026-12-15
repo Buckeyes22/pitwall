@@ -461,10 +461,68 @@ how many observations were excluded, and one entry per eligible route in configu
 `medianElapsedMs`. Every float is rounded to six places, and the note is `observation only:
 routing is unchanged`.
 
-`recommend` loads only the standard library and `outcome_stats` when it is imported.
-`evaluation`, which imports `recommend`, is heavy, so `recommend` loads it on the first call
-to `order`.
+`recommend` loads only the standard library and `outcome_stats` when it is imported. The two
+types it needs, `Observation` and `RecommendationResult`, are defined in `recommend` and
+re-exported by `evaluation` under the names it has always used, so neither module imports the
+other. `recommend` reads the label store only in the two functions that need it.
 
 [`tests/agents/test_recommend.py`](../../tests/agents/test_recommend.py) covers ranking,
 eligibility, each abstention reason, the floor and age boundaries, identity change, unknown
 charges, ties, `explain`, a seeded 200-case permutation property and the import weight.
+
+## Observation mode
+
+Observation mode records what the recommender would have chosen next to what routing
+actually did, and never changes routing. It is off unless `PITWALL_AGENTS_OBSERVE=1` is set
+in the dispatch's environment, and it writes one record: `observation` in the group decision
+document for a group, `observation` in the run's decision record for a single route, and the
+`observation` key of `pitwall agents profiles resolve <spec> --explain --observe`.
+
+The record is the recommender's own comparison over the routes that passed hard eligibility,
+plus what routing did. It carries measurements only. It never projects an acceptance, a cost
+or a saving, and it never claims a hypothetical result was observed.
+
+- `taskClass` is the class the evidence is read for, and `taskClassSource` says where the
+  name came from: `cli` for `--task-class`, `env` for `PITWALL_AGENTS_TASK_CLASS`, `default`
+  when neither names one, and `invalid` when the name is not a task class of the label store.
+  An unset or unknown class is `other`.
+- `configuredOrder` and `eligible` are the routes the comparison saw, in order, and
+  `proposedOrder` is its answer: a permutation of `eligible`, so a route outside it can never
+  be named. `abstained` and `reasons` are the recommender's: an abstention leaves the
+  configured order standing and reports why.
+- `candidates` holds one entry per eligible route with its fresh rows, acceptance, first
+  attempt rate and Wilson interval, cost per accepted attempt and median time. `excluded`
+  counts the observations that are no evidence for any eligible route.
+- `availability` holds each configured route's skip reasons, kept apart from quality: a
+  policy refusal, a rest, a cooldown or an account limit is availability, and such a route is
+  never proposed however good its labels are.
+- `chosen` is the route that actually ran, and `wouldDiffer` says whether the proposal's
+  first route was another one.
+
+The evidence is the outcome label store, read through `outcome_labels.current_view`. A
+`verified` label is an accepted attempt; a `rejected` or `reversed` one is not accepted; an
+`unresolved`, unaudited or invalid label is no evidence at all. Each observation joins the
+charge of the label's bound run (`usage.costUsd`; an unknown charge stays unknown) and its
+wall-clock milliseconds, and its route is the label's `route.spec`, or
+`<requestedModel>@<harness>` when the dispatch used no route. Reading the store writes
+nothing and creates no directory.
+
+Hard eligibility comes first: policy, an explicit model choice, the host boundary, privacy,
+hard limits and cooldown are applied before the comparison, so only eligible routes can be
+proposed. Sparse or stale evidence leaves the configured order standing and says so.
+
+`pitwall agents profiles resolve <group> --explain --observe [--task-class CLASS]` prints
+the observation after the explain output, and adds it under `observation` with `--json`.
+Without `--observe` the output is byte-identical to the output without observation mode.
+`--observe` requires `--explain`, and `--task-class` requires `--observe`; both are usage
+errors otherwise. The same behaviour is described for operators in
+[Route groups](routes.md#observation-mode).
+
+[`tests/agents/test_observation_mode.py`](../../tests/agents/test_observation_mode.py) proves
+the routing is unchanged: it dispatches the same group, and then the same single route, twice
+in fresh sandboxes with identical inputs, once with observation mode off and once on, and
+compares the chosen member, the attempts and their order, the provider's call log, the
+reservations and budget, the ledger rows, the run directories' file sets, the results and the
+decision records with ids, times and durations removed. It covers the sparse, stale, refused
+and resting cases, the single-route case, the reading of the store writing nothing, and the
+`resolve --explain` output with and without `--observe`.

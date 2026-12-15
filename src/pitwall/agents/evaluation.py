@@ -30,6 +30,11 @@ from typing import Any, Protocol
 
 from pitwall.agents import outcome_stats, policy, recommend, route_explain
 
+# Defined in ``recommend`` (R22-B) and re-exported under the names this module has always
+# used: a dispatch in observation mode builds observations without importing this module.
+Observation = recommend.Observation
+RecommendationResult = recommend.RecommendationResult
+
 __all__ = [
     "CLAIMS",
     "PROTOCOL_VERSION",
@@ -310,34 +315,6 @@ class CaseResult:
             fix_rounds=self.fix_rounds,
             reversed=self.reversed,
         )
-
-
-@dataclass(frozen=True)
-class Observation:
-    """One route's scored attempt on one tuning case."""
-
-    task_class: str
-    route: str
-    harness: str
-    model: str
-    accepted: bool
-    first_attempt: bool
-    cost_usd: float | None
-    elapsed_ms: int
-    recorded_at: str
-
-
-@dataclass(frozen=True)
-class RecommendationResult:
-    """A recommender's answer: an order, whether it abstained, and the reasons."""
-
-    order: Sequence[str]
-    abstained: bool
-    reasons: Sequence[str]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "order", tuple(self.order))
-        object.__setattr__(self, "reasons", tuple(self.reasons))
 
 
 class Recommender(Protocol):

@@ -41,6 +41,7 @@ from .dispatch import (  # shared sentinel writer; kept private to the package
 
 if TYPE_CHECKING:
     from . import policy
+    from .recommend import TaskClass
 from .errors import EX_CONFIG, ProfileConfigError, UsageError
 from .group_result import GroupResult, group_path
 from .harnesses import get_adapter
@@ -72,6 +73,12 @@ from .run_store import (
 HARNESS_ID = re.compile(r"[a-z0-9-]+")
 POLICY_SELF_HEAL_SPEND = "policy.self_heal_spend"
 _SELF_HEAL_SPEND_REASON = "route self-heal spends per hour and cannot be bounded per task"
+#: Observation mode (R22-B): set to ``1`` to record what the recommender would have chosen next
+#: to what routing did. It is read here, where it gates the work, so a dispatch without the
+#: mode never imports the recommender.
+OBSERVE_ENV_VAR = "PITWALL_AGENTS_OBSERVE"
+#: The task class an observation reads evidence for; an unset or unknown class is ``other``.
+TASK_CLASS_ENV_VAR = "PITWALL_AGENTS_TASK_CLASS"
 
 
 @dataclass(frozen=True, slots=True)
@@ -950,6 +957,121 @@ def read_group_decision(root: Path, group_id: str) -> dict[str, Any] | None:
     return doc
 
 
+# --- Observation mode (R22-B) ----------------------------------------------------------------
+
+
+def observation_task_class(env: Mapping[str, str], *, argument: str | None = None) -> TaskClass:
+    """The task class an observation reads evidence for; the command line wins over the environment."""
+
+    from . import recommend
+
+    return recommend.task_class_from(env.get(TASK_CLASS_ENV_VAR), argument=argument)
+
+
+def explain_observation(
+    spec_or_group: str,
+    *,
+    env: Mapping[str, str],
+    config: Mapping[str, Any],
+    trace: Mapping[str, Any],
+    task_class_argument: str | None = None,
+) -> dict[str, Any]:
+    """The observation record that follows an ``explain`` trace of *spec_or_group*.
+
+    A group is observed over its members and one route, or a model that is not a route, over
+    itself, as a dispatch of it is. The task class is ``task_class_argument``, else
+    ``PITWALL_AGENTS_TASK_CLASS``, else ``other``. The recommender is imported here, so an
+    ``explain`` without ``--observe`` never loads it.
+    """
+
+    from . import recommend
+
+    try:
+        name, _override = parse_spec(spec_or_group)
+    except UsageError:
+        name = None
+    groups = config.get("groups") or {}
+    specs: list[str] = (
+        [str(member) for member in groups[name]["members"]] if name in groups else [spec_or_group]
+    )
+    candidates = [item for item in trace.get("candidates") or () if isinstance(item, Mapping)]
+    first = next(
+        (index for index, item in enumerate(candidates) if item.get("eligible") is True), None
+    )
+    chosen = (
+        specs[first]
+        if trace.get("chosen") is not None and first is not None and first < len(specs)
+        else None
+    )
+    return recommend.observe_trace(
+        env,
+        trace=trace,
+        specs=specs,
+        chosen=chosen,
+        task_class=observation_task_class(env, argument=task_class_argument),
+    )
+
+
+def render_observation_text(observation: Mapping[str, Any]) -> str:
+    """Render an observation record as the section that follows an ``explain`` trace."""
+
+    def number(value: Any) -> str:
+        if value is None:
+            return "-"
+        if isinstance(value, int) and not isinstance(value, bool):
+            return str(value)
+        return f"{value:.6f}".rstrip("0").rstrip(".") or "0"
+
+    lines = [
+        f"observation: hypothetical, routing is unchanged (mode={observation['mode']}, "
+        f"taskClass={observation['taskClass']}, source={observation['taskClassSource']})"
+    ]
+    lines.append(
+        f"  proposed: {', '.join(observation['proposedOrder']) or '-'} "
+        f"({'abstained: ' if observation['abstained'] else ''}{', '.join(observation['reasons'])})"
+    )
+    lines.append(
+        f"  chosen: {observation['chosen'] or '-'}; "
+        f"wouldDiffer: {'yes' if observation['wouldDiffer'] else 'no'}"
+    )
+    availability = observation["availability"]
+    # The availability follows the configured order, so the rendering depends on the record
+    # and not on the order its mapping happens to hold.
+    configured = [str(route) for route in observation["configuredOrder"]]
+    routes = [*configured, *[route for route in availability if route not in configured]]
+    lines.append(
+        "  availability: "
+        + (
+            "; ".join(f"{route}: {', '.join(availability[route]) or '-'}" for route in routes)
+            or "-"
+        )
+    )
+    headers = ("route", "n", "accepted", "cost/accepted usd", "median ms")
+    rows = [
+        (
+            str(item["route"]),
+            str(item["n"]),
+            str(item["accepted"]),
+            number(item["costPerAcceptedUsd"]),
+            number(item["medianElapsedMs"]),
+        )
+        for item in observation["candidates"]
+    ]
+    if rows:
+        widths = [
+            max(len(headers[index]), *(len(row[index]) for row in rows))
+            for index in range(len(headers))
+        ]
+        lines.append(
+            "  " + "  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))).rstrip()
+        )
+        for row in rows:
+            lines.append(
+                "  " + "  ".join(row[i].ljust(widths[i]) for i in range(len(headers))).rstrip()
+            )
+    return "\n".join(lines) + "\n"
+
+
 def _dispatch_group(
     name: str,
     members: list[str],
@@ -1080,6 +1202,25 @@ def _dispatch_group(
                 group_doc["snapshot"] = snap_doc
             if initial_scope_state is not None:
                 group_doc["scopeState"] = initial_scope_state
+            if initial_trace is not None and env.get(OBSERVE_ENV_VAR) == "1":
+                # Observation mode records what the recommender would choose next to the
+                # member that ran; it never changes routing. The recommender is imported here,
+                # and only here, and its own suppress keeps a failure from taking the decision
+                # record down with it.
+                with contextlib.suppress(Exception):
+                    from . import recommend
+
+                    group_doc["observation"] = recommend.observe_trace(
+                        env,
+                        trace=initial_trace,
+                        specs=members,
+                        chosen=(
+                            None
+                            if chosen_member is None
+                            else members[int(chosen_member["position"]) - 1]
+                        ),
+                        task_class=observation_task_class(env),
+                    )
             atomic_write_json(group_decision_path(env, path.stem), group_doc)
         try:
             final = summary.finish(code, reason)

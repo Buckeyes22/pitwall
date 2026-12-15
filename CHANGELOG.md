@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixture suite of synthetic cases across eight task classes, scored by deterministic rubrics
   with no provider traffic, and a byte-identical report of the fixed route, the configured
   group and a recommendation, wins and losses included. See `docs/agents/evaluation.md`.
+- Record what the outcome-label recommender would have chosen next to what routing did, with
+  `PITWALL_AGENTS_OBSERVE=1`: the group's decision document and a route's decision record
+  carry an `observation` record, and `pitwall agents profiles resolve <spec> --explain
+  --observe` prints it offline. Routing is unchanged, a route that policy, a rest or a
+  cooldown removed is never proposed, and the record carries measurements only. See
+  `docs/agents/evaluation.md`.
 
 ### Fixed
 

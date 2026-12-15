@@ -408,7 +408,21 @@
     "j36-model"
    ]
   ],
-  "exit": 78
+  "exit": 78,
+  "then": {
+   "argv": [
+    "agents",
+    "profiles",
+    "resolve",
+    "j36-route",
+    "--json",
+    "--explain",
+    "--observe",
+    "--task-class",
+    "code-repair"
+   ],
+   "exit": 0
+  }
  },
  "pitwall|agents profiles show": {
   "argv": [

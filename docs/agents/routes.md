@@ -227,6 +227,10 @@ output. Each member still has a separate UUID. An existing group ID cannot be re
 
 After launch, automatic handoff requires a confirmed eligible limit, an unused configured destination, the original prompt and a durable result with replay proof. Shared reads and writes stop on failure. For a side-effect-free task in a controlled environment, set `PITWALL_AGENTS_REPLAY_BASE` for that invocation to the full trusted commit ID, select `--routing-workspace=isolated` and pin `--routing-base` to that ID. Only opt in when external effects are excluded or independently idempotent. A worktree cannot constrain outside access. Pitwall checks process cleanup, the index, commit and file contents, refusing dirty, ignored or uncertain state. Inspect the retained attempt and reconcile uncertain effects manually. A skipped member has not launched. The last attempted exit remains visible.
 
+### Observation mode
+
+With `PITWALL_AGENTS_OBSERVE=1` a dispatch also records what the outcome-label recommender would have chosen next to the member that ran, and routing itself never changes. The record is `observation` in the group's decision document and in a single route's decision record; `pitwall agents profiles resolve <group> --explain --observe [--task-class CLASS]` prints it offline. A member that policy, a rest or a cooldown removed is reported as unavailable and is never proposed, however good its labels are. See [Observation mode](evaluation.md#observation-mode).
+
 ## Commands
 
 | Command | Purpose |

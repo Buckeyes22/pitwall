@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import dataclasses
 import inspect
 import io
 import json
@@ -859,11 +860,13 @@ def test_import_pulls_in_nothing_outside_the_standard_library_and_pitwall_agents
         "__main__",
         "pitwall",
     ]
-    assert "pitwall.agents.evaluation" not in loaded  # the heavy import waits for the first call
+    assert (
+        "pitwall.agents.evaluation" not in loaded
+    )  # never imported: its two types are defined here
     assert "pitwall.agents.outcome_stats" in loaded and "pitwall.agents.recommend" in loaded
 
 
-def test_module_imports_only_the_standard_library_and_two_agent_modules() -> None:
+def test_module_imports_only_the_standard_library_and_three_agent_modules() -> None:
     source = Path(recommend.__file__).read_text(encoding="utf-8")
     imported: set[str] = set()
     for node in ast.walk(ast.parse(source)):
@@ -873,8 +876,50 @@ def test_module_imports_only_the_standard_library_and_two_agent_modules() -> Non
             assert node.level == 0, f"relative import: {ast.unparse(node)}"
             imported.update(f"{node.module}.{alias.name}" for alias in node.names)
     stdlib = sys.stdlib_module_names
+    # ``outcome_stats`` is imported with the module; the label store and the state root are
+    # imported by the two functions that read the store, so the recommender stays light.
     assert sorted(name for name in imported if name.partition(".")[0] not in stdlib) == [
-        "pitwall.agents.evaluation.Observation",
-        "pitwall.agents.evaluation.RecommendationResult",
+        "pitwall.agents.outcome_labels",
         "pitwall.agents.outcome_stats",
+        "pitwall.agents.paths.state_root",
     ]
+
+
+# --- The types ``evaluation`` re-exports (R22-B) --------------------------------------------
+
+
+def test_the_evaluation_re_exports_the_types_that_live_in_recommend() -> None:
+    from pitwall.agents import evaluation
+
+    assert evaluation.Observation is Observation is recommend.Observation
+    assert evaluation.RecommendationResult is recommend.RecommendationResult
+    assert {"Observation", "RecommendationResult"} <= set(evaluation.__all__)
+    assert [field.name for field in dataclasses.fields(Observation)] == [
+        "task_class",
+        "route",
+        "harness",
+        "model",
+        "accepted",
+        "first_attempt",
+        "cost_usd",
+        "elapsed_ms",
+        "recorded_at",
+    ]
+
+
+def test_no_call_of_the_recommender_loads_the_evaluation_module() -> None:
+    code = (
+        "import json, sys\n"
+        "from pitwall.agents import recommend\n"
+        "rows = [recommend.Observation(\n"
+        "    'extraction', 'a', 'opencode', 'fixture/a', True, True, 0.01, 10, '2026-12-14T00:00:00Z'\n"
+        ")]\n"
+        "recommender = recommend.ObservationRecommender()\n"
+        "recommender.order('extraction', ['a', 'b'], rows)\n"
+        "recommender.explain('extraction', ['a', 'b'], rows)\n"
+        "print(json.dumps('pitwall.agents.evaluation' in sys.modules))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert json.loads(result.stdout) is False

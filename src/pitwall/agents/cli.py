@@ -1822,12 +1822,20 @@ def _routes_resolve(
     explain_output: bool = False,
     policy_file: str | None = None,
     snapshot_file: str | None = None,
+    observe: bool = False,
+    task_class: str | None = None,
 ) -> int:
     if (policy_file is not None or snapshot_file is not None) and not explain_output:
         print(
             "pitwall agents profiles resolve: --policy and --snapshot require --explain",
             file=sys.stderr,
         )
+        return 64
+    if observe and not explain_output:
+        print("pitwall agents profiles resolve: --observe requires --explain", file=sys.stderr)
+        return 64
+    if task_class is not None and not observe:
+        print("pitwall agents profiles resolve: --task-class requires --observe", file=sys.stderr)
         return 64
     if explain_output:
         from . import policy as _policy
@@ -1853,13 +1861,29 @@ def _routes_resolve(
                 registry=registry,
                 home=home,
             )
+            observation = None
+            if observe:
+                from .profiles_resolve import explain_observation
+
+                observation = explain_observation(
+                    spec,
+                    env=os.environ,
+                    config=config,
+                    trace=trace,
+                    task_class_argument=task_class,
+                )
         except (_policy.PolicyError, ProfilesError, RegistryError, OSError, ValueError) as exc:
             print(f"pitwall agents: {exc}", file=sys.stderr)
             return EX_CONFIG
         if json_output:
-            print(json.dumps(trace, indent=2, sort_keys=True))
+            document = trace if observation is None else {**trace, "observation": observation}
+            print(json.dumps(document, indent=2, sort_keys=True))
         else:
             sys.stdout.write(route_explain.render_explain_text(trace))
+            if observation is not None:
+                from .profiles_resolve import render_observation_text
+
+                sys.stdout.write(render_observation_text(observation))
         return 0
     from .profiles_resolve import resolve_profile
 
@@ -3264,6 +3288,17 @@ def _add_routes_commands(subparsers: Any) -> None:
         metavar="FILE",
         help="Evaluate a frozen availability snapshot JSON file with --explain.",
     )
+    routes_resolve.add_argument(
+        "--observe",
+        action="store_true",
+        help="With --explain, also show what the observation recommender would choose; routing is unchanged.",
+    )
+    routes_resolve.add_argument(
+        "--task-class",
+        dest="task_class",
+        choices=_OUTCOME_CLASSES,
+        help="Task class the --observe recommendation reads evidence for; default PITWALL_AGENTS_TASK_CLASS, else other.",
+    )
     routes_probe = routes_commands.add_parser("probe", help="Probe a profile's endpoint.")
     routes_probe.add_argument("name")
     routes_probe.add_argument("--json", action="store_true", dest="json_output")
@@ -3534,6 +3569,8 @@ def main(argv: list[str] | None = None) -> int:
                 explain_output=args.explain,
                 policy_file=args.policy_file,
                 snapshot_file=args.snapshot_file,
+                observe=args.observe,
+                task_class=args.task_class,
             )
         if args.routes_command == "probe":
             return _routes_probe(args.name, args.json_output, args.timeout)

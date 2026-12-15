@@ -1800,7 +1800,7 @@ class _LegacyDispatch:
 
     def _write_decision_record(self, *, refusal: tuple[str, str] | None = None) -> None:
         try:
-            from . import profiles, route_explain
+            from . import profiles, profiles_resolve, route_explain
             from .registry import load_registry
 
             now_dt = self._decision_now or datetime.now(UTC)
@@ -1905,6 +1905,20 @@ class _LegacyDispatch:
             }
             if scope_state is not None:
                 record["scopeState"] = scope_state
+            if self.env.get(profiles_resolve.OBSERVE_ENV_VAR) == "1":
+                # Observation mode records what the recommender would choose for this one
+                # route; it never changes routing. The recommender is imported here, and only
+                # here, and its own suppress leaves the record without the key on any failure.
+                with contextlib.suppress(Exception):
+                    from . import recommend
+
+                    record["observation"] = recommend.observe_trace(
+                        self.env,
+                        trace=trace,
+                        specs=[spec],
+                        chosen=spec if trace.get("chosen") is not None else None,
+                        task_class=profiles_resolve.observation_task_class(self.env),
+                    )
             write_decision(self.store.path, record)
         except (
             Exception
