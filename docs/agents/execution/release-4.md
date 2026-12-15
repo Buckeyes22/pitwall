@@ -52,13 +52,51 @@ Recorded before any gate decision exists. These are the scope's proposed values,
 - **Record.** The group decision document gains `adaptive`: `applied`, `reason` (one stable code such as `switch-off`, `not-opted-in`, `no-promotion`, `outside-cohort`, `abstained`, `identity-drift`, `override`, `applied`), `decisionId`, `policyRevision`, `cohortPercent`, `configuredOrder`, `appliedOrder` and the recommender's reasons. `profiles resolve --explain` shows the same decision offline and writes nothing. Credential redaction from R19 applies.
 - **Excluded.** No automatic promotion, no enrolment, no exploration by duplicate work, no change to Release 3 evaluation protocol v1 or its report, no live or paid trial.
 
+### Contract amendments after review (2026-12-15)
+
+The independent review (FAIL, F1–F7) showed gaps the frozen text did not settle. These amendments close them; none relaxes a gate condition.
+
+- Gate: a `null` measure the gate needs is a HOLD with an `-unavailable` reason (`p95-unavailable` for `p95TimeRatio`), never a pass. An incoherent report (an `ok` interval with a missing bound, `sameDirection` true while the bounds straddle 1, a negative ratio or cost, `low > high`) is malformed input (exit 65).
+- Dispatch: a group dispatch that ends before any member is attempted records `applied: false` with reason `not-dispatched`.
+- `adaptive disable` reads neither the profiles file nor the decision store; it always writes the switch.
+- Task class: workflow tasks and queue tasks take an optional `taskClass` key, validated against the label store's task classes, and pass it to their dispatch as `PITWALL_AGENTS_TASK_CLASS`. Release 3 listed the key as allowed but did not build it.
+- The queue's own group member loop applies the same adaptive decision as a shim group dispatch, under the same conditions, and records it.
+
 ## Assignments
 
 | Lane | Executor | Base | Owns | Contract | Gate | Must not touch | Result |
 |---|---|---|---|---|---|---|---|
-| R23-A gate and decision store | GLM-5.4 via OpenCode | 183212cd | `adaptive_gate.py`, `adaptive gate` and `adaptive decisions` | Gate v1, R23 contract | controlled PROMOTE fixture, one refusal per reason, suite v1 HOLD | routing code | Running |
-| R23-B adaptive order and rollback | Grok 4.7 via Grok Build | 183212cd | `adaptive.py`, group `adaptive` table, reorder hook, explain | R23 contract | refusal codes, fingerprint without opt-in, rollback leaves state byte-identical | `cli.py`, recommender | Running |
+| R23-A gate and decision store | GLM-5.4 via OpenCode, then Grok 4.7 via Grok Build | 183212cd | `adaptive_gate.py`, `adaptive gate` and `adaptive decisions` | Gate v1, R23 contract | controlled PROMOTE fixture, one refusal per reason, suite v1 HOLD | routing code | GLM's 5-hour quota cut the first run with an unvalidated draft; Grok finished and validated it (248 tests). Integrated. |
+| R23-B adaptive order and rollback | Grok 4.7 via Grok Build | 183212cd | `adaptive.py`, group `adaptive` table, reorder hook, explain | R23 contract | refusal codes, fingerprint without opt-in, rollback leaves state byte-identical | `cli.py`, recommender | 108 targeted and 787 group, route and policy tests. Integrated. |
 | D29 upgrade pin | MiniMax M3.1 Flash via OpenCode | 183212cd | `installation_upgrade.py` pin | Release 3 installation: the live Claude config made reviewed pins stale | regression failed on the old pin; 136 install tests | apply semantics | Integrated. |
+| R23-C switch commands, explain and schema | Grok 4.7 via Grok Build | f5869bd6 | `adaptive status|enable|disable`, explain output, route-group schema, equal cost bounds | R23 contract | 701 related tests; schema validation | dispatch code | Integrated. Groups shipped in #33/#34 without a schema entry; fixed here. |
+| D30 no-op outcome correction | MiniMax M3.1 Flash, then Grok 4.7 | 28bd09c0 | `outcome_labels.py` correction | Release 3 smoke: a correction repeating current values was appended | three tests failed on the old code; 208 outcome tests | other source | MiniMax tried to delegate the task to other agents and was stopped; Grok finished it. Integrated. |
+| R23-D guide and decision report | Grok 4.7 via Grok Build | c690ba6a | `adaptive.md`, `adaptive-decision-v1.md`, changelog, routes, outcomes, evaluation pages | Gate v1 decision | report digest equals Release 3's; every class HOLD; rollback left state unchanged | source | Integrated. |
+| D31 OpenCode effort | Grok 4.7 via Grok Build | c690ba6a | `harnesses/opencode.py` | OpenCode 2.4 removed `--variant`; routes with an effort failed | 15 of 19 new tests failed on the old code; 193 OpenCode tests | registry | Integrated. |
+| Version 0.3.0a5 | Grok 4.7 via Grok Build | 8c520766 | version strings, lock, SBOM, release notes | Mirror of the 0.3.0a4 change | SBOM regenerated with uv 0.13.15 is byte-identical; lock check | source | Integrated. |
+| J36 CLI journey | Grok 4.7 via Grok Build | 4a029cfa | `tests/release/cli_fixtures.json`, surface tripwire | Journey run at df680067 failed J36 and MATRIX on the new commands | 218 J36 tests under the journey harness | test logic | Integrated. |
+| Review | GLM-5.4 via OpenCode | 33fca674 | read-only | Contract and GOAL | FAIL: F1 major (null p95 promoted), F2–F7 minor; N1–N7 not proven | all tracked files | Dispositions below. |
+| FIX-A gate, CLI and dispatch | Grok 4.7 via Grok Build | 8762ec73 | F1–F4, F7, N1, N2, N4, N6, N7 | Contract amendments | regression tests that fail on the old code | workflow and queue | Running. |
+| FIX-B task class and queue | Grok 4.7 via Grok Build | 8762ec73 | F5, F6 | Contract amendments | regression tests that fail on the old code | adaptive modules | Running. |
+
+## Review dispositions
+
+| ID | Severity | Disposition |
+|---|---|---|
+| F1 | major | Fix (FIX-A): a missing measure is a HOLD. |
+| F2 | minor | Fix (FIX-A): incoherent measures are malformed input. |
+| F3 | minor | Fix (FIX-A): `not-dispatched`. |
+| F4 | minor | Fix (FIX-A): `disable` reads nothing but the switch. |
+| F5 | minor | Fix (FIX-B): `taskClass` on workflow and queue tasks. |
+| F6 | minor | Fix (FIX-B): queue group loop adapts under the same conditions. |
+| F7 | minor | Fix (FIX-A): end-to-end tests on the real decision store. |
+| N1 | not proven | Fix (FIX-A): a test ties the recommender parameters. Dispatch does not re-check the policy revision; the contract defines it as a record. |
+| N2 | not proven | Fix (FIX-A): the fallback never writes raw member names. |
+| N3 | not proven | Accepted as documented: explain hashes the group name, a dispatch its own id. Every other condition matches. |
+| N4 | not proven | Fix (FIX-A): the store keeps case ids and a count. |
+| N5 | not proven | Accepted: a torn store line fails closed (`no-promotion`); the shared append helper is unchanged. |
+| N6 | not proven | Fix (FIX-A): `status` reports an unreadable store. |
+| N7 | not proven | Fix (FIX-A): documented. |
 
 ## Release 4 closure
 
