@@ -11,6 +11,7 @@ gates, fix rounds and merges are shared rather than copied.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import signal
@@ -57,7 +58,7 @@ from .scheduler import (
     _task_uses_delivery,
     _WorkflowFileLock,
 )
-from .workflow import validate_workflow
+from .workflow import apply_task_class_env, validate_workflow
 
 __all__ = ["ready_task_ids", "run_queue", "wait_for_attention"]
 
@@ -474,6 +475,185 @@ def _task_policy_and_scope(
     return loaded, scope_key
 
 
+def _queue_group_id(queue_id: str | None, task_id: str) -> str:
+    """A stable cohort id for one queue task, so failover does not re-roll the bucket."""
+
+    if queue_id:
+        return f"{queue_id}/{task_id}"
+    return task_id
+
+
+def _group_adaptive_table(group: str | None, routes: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The group's adaptive table, or none when the group has not opted in.
+
+    Looking the table up does not import the adaptive or recommender modules.
+    """
+
+    if not group:
+        return None
+    groups = routes.get("groups")
+    block = groups.get(group) if isinstance(groups, Mapping) else None
+    if not isinstance(block, Mapping):
+        return None
+    table = block.get("adaptive")
+    return table if isinstance(table, Mapping) else None
+
+
+def _adaptive_error_record(members: list[str]) -> dict[str, Any]:
+    """Configured order kept because the decision itself failed."""
+
+    configured = [str(member) for member in members]
+    return {
+        "applied": False,
+        "reason": "error",
+        "decisionId": None,
+        "policyRevision": None,
+        "cohortPercent": None,
+        "configuredOrder": configured,
+        "appliedOrder": list(configured),
+        "recommenderReasons": [],
+    }
+
+
+def _redact_adaptive_record(
+    record: Mapping[str, Any],
+    *,
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+) -> dict[str, Any]:
+    """Route names in the order lists, redacted the same way as other route text."""
+
+    try:
+        from . import route_explain
+
+        norm_cfg = route_explain._normalize_config(routes, registry)
+        redact_ctx = route_explain._collect_redaction_context(norm_cfg, env)
+        redacted = dict(record)
+        redacted["configuredOrder"] = [
+            route_explain._redact_route_name(str(item), redact_ctx)
+            for item in record["configuredOrder"]
+        ]
+        redacted["appliedOrder"] = [
+            route_explain._redact_route_name(str(item), redact_ctx)
+            for item in record["appliedOrder"]
+        ]
+        return redacted
+    except Exception:  # reason: redaction failing must not drop the adaptive record
+        return dict(record)
+
+
+def _member_eligibility(
+    members: list[str],
+    *,
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    now: datetime,
+    ignore_rests: bool,
+    task_policy: policy.Policy | None,
+    scope_key: str | None,
+) -> tuple[list[str], dict[str, tuple[str | None, str | None]]]:
+    """Members that resolve, pass policy and are not resting, with harness and model.
+
+    A member that does not resolve is left out. A policy error propagates. Rests are
+    ignored when the caller is only choosing a member for work that already finished.
+    """
+
+    home = Path(env.get("HOME", "~")).expanduser()
+    eligible: list[str] = []
+    identities: dict[str, tuple[str | None, str | None]] = {}
+    for member in members:
+        try:
+            resolved = resolve_profile(
+                member,
+                registry=registry,
+                routes=routes,
+                env=env,
+                home=home,
+                prompt_source="<queue>",
+                caller_args=(),
+                now=now,
+            )
+        except _GROUP_MEMBER_ERRORS:
+            continue
+        identities[member] = (
+            resolved.harness if resolved.harness else None,
+            resolved.model if resolved.model else None,
+        )
+        if task_policy is not None:
+            facts = policy.route_facts(resolved, resolved.harness, resolved.model)
+            decision = policy.evaluate_scope_readonly(env, scope_key, task_policy, facts, now=now)
+            if not decision.allowed:
+                continue
+        if not ignore_rests:
+            child_env, subject = group_member_context(resolved, env, home)
+            if rests.active_rest(child_env, subject, now=now) is not None:
+                continue
+        eligible.append(member)
+    return eligible, identities
+
+
+def _adaptive_member_order(
+    members: list[str],
+    *,
+    group: str,
+    group_id: str,
+    table: Mapping[str, Any],
+    routes: Mapping[str, Any],
+    registry: Mapping[str, Any],
+    env: Mapping[str, str],
+    now: datetime,
+    ignore_rests: bool,
+    task_policy: policy.Policy | None,
+    scope_key: str | None,
+    task_class: str | None,
+) -> tuple[list[str], dict[str, Any]]:
+    """The applied order for an opted-in group, or configured order when the decision fails.
+
+    ``adaptive`` and the recommender are imported in this function, which runs only
+    when the group has an adaptive table.
+    """
+
+    eligible, identities = _member_eligibility(
+        members,
+        routes=routes,
+        registry=registry,
+        env=env,
+        now=now,
+        ignore_rests=ignore_rests,
+        task_policy=task_policy,
+        scope_key=scope_key,
+    )
+    configured = [str(member) for member in members]
+    try:
+        adaptive_order = importlib.import_module("pitwall.agents.adaptive")
+        from .profiles_resolve import observation_task_class
+
+        decide_order = adaptive_order.decide_order
+        record = decide_order(
+            group=group,
+            group_id=group_id,
+            members=configured,
+            eligible=eligible,
+            adaptive_config=table,
+            task_class=observation_task_class(env, argument=task_class),
+            env=env,
+            identities=identities,
+        )
+        raw_order = record.get("appliedOrder") if isinstance(record, Mapping) else None
+        if not isinstance(record, Mapping) or not isinstance(raw_order, list):
+            raise ValueError("adaptive order is not a permutation of the members")
+        order = [str(item) for item in raw_order]
+        if len(order) != len(configured) or set(order) != set(configured):
+            raise ValueError("adaptive order is not a permutation of the members")
+        decision: Mapping[str, Any] = record
+    except Exception:  # reason: a failed adaptive decision keeps configured order
+        order = list(configured)
+        decision = _adaptive_error_record(configured)
+    return order, _redact_adaptive_record(decision, routes=routes, registry=registry, env=env)
+
+
 def _select_free_member(
     members: list[str],
     *,
@@ -485,13 +665,40 @@ def _select_free_member(
     ignore_rests: bool = False,
     task_policy: policy.Policy | None = None,
     scope_key: str | None = None,
-) -> tuple[dict[str, Any] | None, list[tuple[str, str]], bool]:
-    """Select the first member allowed by policy and not resting, plus refusal diagnostics."""
+    group: str | None = None,
+    task_class: str | None = None,
+    group_id: str | None = None,
+) -> tuple[dict[str, Any] | None, list[tuple[str, str]], bool, dict[str, Any] | None]:
+    """The first member allowed by policy and not resting, plus the adaptive record.
 
+    A group with no adaptive table is walked in configured order and returns no
+    record. An opted-in group is walked in ``appliedOrder``. The record's route
+    names are redacted; the walk still uses the raw member names.
+    """
+
+    table = _group_adaptive_table(group, routes)
+    if table is None or group is None:
+        order = members
+        adaptive_record: dict[str, Any] | None = None
+    else:
+        order, adaptive_record = _adaptive_member_order(
+            members,
+            group=group,
+            group_id=group_id or _queue_group_id(None, group),
+            table=table,
+            routes=routes,
+            registry=registry,
+            env=env,
+            now=now,
+            ignore_rests=ignore_rests,
+            task_policy=task_policy,
+            scope_key=scope_key,
+            task_class=task_class,
+        )
     home = Path(env.get("HOME", "~")).expanduser()
     policy_refusals: list[tuple[str, str]] = []
     any_allowed = False
-    for member in members:
+    for member in order:
         try:
             resolved = resolve_profile(
                 member,
@@ -524,8 +731,8 @@ def _select_free_member(
         }
         if resolved.effort is not None:
             concrete["effort"] = resolved.effort
-        return concrete, policy_refusals, any_allowed
-    return None, policy_refusals, any_allowed
+        return concrete, policy_refusals, any_allowed, adaptive_record
+    return None, policy_refusals, any_allowed, adaptive_record
 
 
 def _first_free_member(
@@ -539,10 +746,13 @@ def _first_free_member(
     ignore_rests: bool = False,
     task_policy: policy.Policy | None = None,
     scope_key: str | None = None,
+    group: str | None = None,
+    task_class: str | None = None,
+    group_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """The first member, in listed order, that resolves, satisfies policy, and is not resting."""
+    """The first free member. An opted-in group uses the adaptive order."""
 
-    concrete, _refusals, _any_allowed = _select_free_member(
+    concrete, _refusals, _any_allowed, _adaptive = _select_free_member(
         members,
         routes=routes,
         registry=registry,
@@ -552,6 +762,9 @@ def _first_free_member(
         ignore_rests=ignore_rests,
         task_policy=task_policy,
         scope_key=scope_key,
+        group=group,
+        task_class=task_class,
+        group_id=group_id,
     )
     return concrete
 
@@ -566,8 +779,8 @@ def _group_definition_route(
     now: datetime,
     allow_resting: bool = False,
     queue_id: str | None = None,
-) -> dict[str, Any]:
-    """The named route a group task's definition carries, or a park/policy failure."""
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The named route a group task's definition carries, and its adaptive record."""
 
     name = _group_route_name(record)
     assert name is not None
@@ -585,8 +798,11 @@ def _group_definition_route(
         ) from exc
     if record.get("policy") is not None and scope_key is None and queue_id is not None:
         scope_key = policy.scope_key(queue_id=queue_id, queue_task_id=task_id)
+    raw_class = record.get("taskClass")
+    task_class = raw_class if isinstance(raw_class, str) and raw_class else None
+    group_id = _queue_group_id(queue_id, task_id)
     try:
-        concrete, policy_refusals, any_allowed = _select_free_member(
+        concrete, policy_refusals, any_allowed, adaptive_record = _select_free_member(
             members,
             routes=routes,
             registry=registry,
@@ -594,11 +810,14 @@ def _group_definition_route(
             now=now,
             task_policy=task_policy,
             scope_key=scope_key,
+            group=name,
+            task_class=task_class,
+            group_id=group_id,
         )
         if concrete is None and allow_resting:
             # A task whose executor already succeeded is only choosing a member for a
             # possible fix round; never park its delivered work because every member rests.
-            concrete, policy_refusals, any_allowed = _select_free_member(
+            concrete, policy_refusals, any_allowed, adaptive_record = _select_free_member(
                 members,
                 routes=routes,
                 registry=registry,
@@ -607,6 +826,9 @@ def _group_definition_route(
                 ignore_rests=True,
                 task_policy=task_policy,
                 scope_key=scope_key,
+                group=name,
+                task_class=task_class,
+                group_id=group_id,
             )
     except policy.PolicyError as exc:
         raise _GroupPolicyRefusal(
@@ -623,7 +845,7 @@ def _group_definition_route(
                 refusal_code, f"no allowed member in group {name!r} ({redacted})"
             )
         raise WorkflowRunError(f"every member of route group {name!r} is resting or unavailable")
-    return concrete
+    return concrete, adaptive_record
 
 
 def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
@@ -652,6 +874,9 @@ def _task_definition(task_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
         definition["maxAsks"] = record["maxAsks"]
     if record.get("policy") is not None:
         definition["policy"] = record["policy"]
+    task_class = record.get("taskClass")
+    if isinstance(task_class, str) and task_class:
+        definition["taskClass"] = task_class
     return definition
 
 
@@ -694,7 +919,7 @@ def _normalize_queue(
         if routes is None:
             routes = load_profiles(store.env, registry=registry)
         try:
-            concrete = _group_definition_route(
+            concrete, adaptive_record = _group_definition_route(
                 task_id,
                 record,
                 routes=routes,
@@ -720,6 +945,8 @@ def _normalize_queue(
             definitions[task_id] = _stub_definition(record)
             continue
         definitions[task_id] = _task_definition(task_id, {**record, "route": concrete})
+        if adaptive_record is not None and record.get("adaptive") != adaptive_record:
+            _persist_adaptive(store, task_id, adaptive_record)
     raw = {
         "schemaVersion": 1,
         "name": f"queue-{store.directory.name[:12]}",
@@ -1220,6 +1447,9 @@ def _route_failover_available(
         return False
     subject = _failure_rest_subject(failure)
     exclude = frozenset({subject}) if subject is not None else frozenset()
+    raw_class = record.get("taskClass")
+    task_class = raw_class if isinstance(raw_class, str) and raw_class else None
+    task_id = record.get("id")
     try:
         task_policy, scope_key = _task_policy_and_scope(record, queue_id=queue_id)
         return (
@@ -1232,6 +1462,9 @@ def _route_failover_available(
                 exclude_subjects=exclude,
                 task_policy=task_policy,
                 scope_key=scope_key,
+                group=name,
+                task_class=task_class,
+                group_id=_queue_group_id(queue_id, task_id if isinstance(task_id, str) else ""),
             )
             is not None
         )
@@ -1475,13 +1708,40 @@ def _task_launch_env(
     queue_id: str | None = None,
     task_id: str,
     queued_at: str | None,
+    task: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     launch_env = dict(env)
     if queue_id is not None:
         launch_env["PITWALL_AGENTS_QUEUE_ID"] = queue_id
     launch_env["PITWALL_AGENTS_QUEUE_TASK_ID"] = task_id
     launch_env["PITWALL_AGENTS_QUEUED_AT"] = queued_at or utc_now()
+    if task is not None:
+        apply_task_class_env(launch_env, task)
     return launch_env
+
+
+def _persist_adaptive(store: QueueStore, task_id: str, record: Mapping[str, Any]) -> None:
+    """Store the adaptive record on the queue task. This does not add an attempt."""
+
+    def apply(document: dict[str, Any]) -> None:
+        task = _document_record(document, task_id)
+        if task.get("adaptive") != record:
+            task["adaptive"] = dict(record)
+
+    store.edit(apply)
+
+
+def _attach_group_adaptive(path: Path, record: Mapping[str, Any]) -> None:
+    """Copy the adaptive record onto the queue group result. A write failure stays quiet."""
+
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict) or document.get("adaptive") == record:
+            return
+        document["adaptive"] = dict(record)
+        atomic_write_json(path, document)
+    except OSError, ValueError:
+        return
 
 
 def run_queue(
@@ -1580,6 +1840,7 @@ def run_queue(
                         queue_id=queue_id,
                         task_id=task_id,
                         queued_at=ready_at.pop(task_id, None),
+                        task=_document_record(document, task_id),
                     )
                     future = executor.submit(
                         _execute_task,
@@ -1628,6 +1889,9 @@ def run_queue(
                     if _group_route_name(record):
                         try:
                             summary = publish_queue_group(env, record, task_state)
+                            adaptive_record = record.get("adaptive")
+                            if summary is not None and isinstance(adaptive_record, Mapping):
+                                _attach_group_adaptive(summary, adaptive_record)
                             if (
                                 isinstance(selected_runner, _ProductionRunner)
                                 and task_state in ("succeeded", "verified")

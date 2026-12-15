@@ -45,7 +45,7 @@ from .run_store import (
     state_root,
     utc_now,
 )
-from .workflow import load_workflow, validate_workflow, workflow_digest
+from .workflow import apply_task_class_env, load_workflow, validate_workflow, workflow_digest
 from .workspace import (
     RepositoryLock,
     WorkspaceError,
@@ -506,6 +506,7 @@ class _ProductionRunner:
             child_env = _prepare_task_policy_env(
                 child_env, task["policy"], scope_key_str=scope_key_str
             )
+        apply_task_class_env(child_env, task)
         return child_env
 
     def _launch(

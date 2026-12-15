@@ -85,6 +85,16 @@ class QueueNotFoundError(QueueError):
     """No task in the queue has the supplied id."""
 
 
+def _task_class(value: Any, field: str, *, error: type[QueueError] = QueueError) -> str:
+    """A task class from the outcome-label set, or a refusal naming that set."""
+
+    from .outcome_labels import TASK_CLASSES
+
+    if isinstance(value, str) and value in TASK_CLASSES:
+        return value
+    raise error(f"{field} must be one of {', '.join(TASK_CLASSES)}")
+
+
 def queue_directory(env: Mapping[str, str], repo_root: Path) -> Path:
     """The queue directory for *repo_root*, keyed by its Git common directory."""
 
@@ -204,6 +214,8 @@ def _validate_shape(document: Any) -> dict[str, Any]:
             _integer(task["priority"], f"task {task_id}.priority", minimum=-(2**63))
         if "mode" in task and task["mode"] not in _TASK_MODES:
             raise QueueCorruptError(f"task {task_id}.mode must be read or write")
+        if "taskClass" in task:
+            _task_class(task["taskClass"], f"task {task_id}.taskClass", error=QueueCorruptError)
         if "maxFixRounds" in task:
             _integer(task["maxFixRounds"], f"task {task_id}.maxFixRounds")
         if "policy" in task:
@@ -307,6 +319,8 @@ def _normalize_task(item: Mapping[str, Any], task_id: str) -> dict[str, Any]:
     record["mode"] = item.get("mode", "write")
     if record["mode"] not in _TASK_MODES:
         raise QueueError(f"{task_id}.mode must be read or write")
+    if "taskClass" in item:
+        record["taskClass"] = _task_class(item["taskClass"], f"{task_id}.taskClass")
     record["maxFixRounds"] = _integer(
         item.get("maxFixRounds", _DEFAULT_MAX_FIX_ROUNDS), f"{task_id}.maxFixRounds"
     )
@@ -485,6 +499,8 @@ class QueueStore:
                 )
             if "mode" in fields and fields["mode"] not in _TASK_MODES:
                 raise QueueError(f"{task_id}.mode must be read or write")
+            if "taskClass" in fields:
+                fields["taskClass"] = _task_class(fields["taskClass"], f"{task_id}.taskClass")
             if "maxFixRounds" in fields:
                 fields["maxFixRounds"] = _integer(fields["maxFixRounds"], f"{task_id}.maxFixRounds")
             if "policy" in fields:

@@ -52,6 +52,21 @@ def _fail(message: str) -> Never:
     raise WorkflowError(message)
 
 
+def apply_task_class_env(child_env: dict[str, str], task: Mapping[str, Any]) -> None:
+    """Set ``PITWALL_AGENTS_TASK_CLASS`` when the task names a class.
+
+    An unset ``taskClass`` leaves ``child_env`` unchanged, including a value inherited
+    from the runner. A set class replaces that inherited value.
+    """
+
+    task_class = task.get("taskClass")
+    if not isinstance(task_class, str) or not task_class:
+        return
+    from .profiles_resolve import TASK_CLASS_ENV_VAR
+
+    child_env[TASK_CLASS_ENV_VAR] = task_class
+
+
 def _require_keys(value: Mapping[str, Any], field: str, allowed: set[str]) -> None:
     extras = set(value) - allowed
     if extras:
@@ -442,6 +457,7 @@ def _normalize_task(
             "fixRoute",
             "maxFixRounds",
             "policy",
+            "taskClass",
         },
     )
 
@@ -462,6 +478,15 @@ def _normalize_task(
     mode = task_def.get("mode")
     if mode not in _MODES:
         _fail(f"tasks.{task_name}.mode must be one of {sorted(_MODES)}")
+
+    task_class: str | None = None
+    if "taskClass" in task_def:
+        from .outcome_labels import TASK_CLASSES
+
+        raw_class = task_def.get("taskClass")
+        if not isinstance(raw_class, str) or raw_class not in TASK_CLASSES:
+            _fail(f"tasks.{task_name}.taskClass must be one of {', '.join(TASK_CLASSES)}")
+        task_class = raw_class
 
     expected = task_def.get("expect", "change" if mode == "write" else "answer")
     if expected not in ("change", "answer", "no-change", "transport") or (
@@ -605,6 +630,8 @@ def _normalize_task(
         normalized_task["maxAsks"] = max_asks
     if normalized_policy is not None:
         normalized_task["policy"] = normalized_policy
+    if task_class is not None:
+        normalized_task["taskClass"] = task_class
     return normalized_task
 
 

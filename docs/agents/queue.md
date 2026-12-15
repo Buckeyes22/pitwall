@@ -87,6 +87,7 @@ acyclic.
 | `dependsOn` | Task ids that must be `merged` or `succeeded` before this task can start. |
 | `priority` | Integer used for ordering; higher runs first. Default `0`. |
 | `mode` | `read` or `write`. Default `write`. |
+| `taskClass` | Optional outcome-label class: `code-repair`, `review-planted-defect`, `extraction`, `constrained-edit`, `tool-use`, `ambiguous`, `multi-step`, `impossible`, or `other`. `queue add` and `queue set` refuse any other value, and a queue file that already contains one is refused on load. When set, the task's dispatch gets `PITWALL_AGENTS_TASK_CLASS` set to that class, replacing an inherited value. When unset, the environment is left unchanged. |
 | `route` | The scheduler route object, a named route, or `{"group": "<name>"}`, which names a configured route group; validated when the runner normalizes the task, and a group also at add time. |
 | `gates` | Extra `quick` gate argv arrays appended to the configured gates. |
 | `merge` | Boolean; a write task with `merge` uses the integration branch. |
@@ -125,14 +126,27 @@ The group must already be defined under `[agents.profiles.groups]` in
 group, an empty name, and any key besides `group`. The stored task record keeps
 the group form; only the workflow definition is rewritten.
 
-Each scheduling pass replaces the group with the first member, in listed order,
-that resolves and is not resting, and writes that member's named route
+Each scheduling pass replaces the group with the first member that resolves,
+passes the task policy, and is not resting, and writes that member's named route
 (`name`, `provider`, `model`, and `effort` when the member sets one) into the
-definition. The resting check uses the same member subjects that dispatch
-records, so a member that just failed a quota, rate or credit attempt is skipped
-for its rest. The queue applies each profile's `CODEX_HOME` or `CLAUDE_CONFIG_DIR`
-override before checking rests. Separate logins can take over for each other
-even when they run the same model.
+definition. A group with no `adaptive` table is tried in configured order and
+writes no adaptive record. A group that has an `adaptive` table uses the same
+decision as a shim group dispatch: eligible members are those that resolve, pass
+the task policy, and are not resting; identities are the resolved harness and
+model; the task class is the task's `taskClass` when set and otherwise
+`PITWALL_AGENTS_TASK_CLASS`. The pass tries members in `appliedOrder`. Any
+exception keeps configured order and records `reason` `error`. The record
+(`applied`, `reason`, `decisionId`, `policyRevision`, `cohortPercent`,
+`configuredOrder`, `appliedOrder`, `recommenderReasons`) is stored on the task
+and copied onto `groups/<dispatch id>.json`, with route names redacted the same
+way as other route text. Adapting does not add or repeat an attempt. See
+[adaptive ordering](adaptive.md).
+
+The resting check uses the same member subjects that dispatch records, so a
+member that just failed a quota, rate or credit attempt is skipped for its rest.
+The queue applies each profile's `CODEX_HOME` or `CLAUDE_CONFIG_DIR` override
+before checking rests. Separate logins can take over for each other even when
+they run the same model.
 
 When an attempt fails with a quota, rate or credit failure whose
 `failoverSafe` flag is true and another member is free, the task goes back to
