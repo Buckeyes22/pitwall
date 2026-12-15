@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `opencode` dispatches run on a private server. `opencode run` attaches to the user's
+  background service by default, so a session kept running and editing the workspace
+  after Pitwall stopped, timed out or killed the dispatch. The shim now probes
+  `opencode run --help` in every mode (the same single probe that finds the unrestricted
+  permission flag) and passes `--standalone` when the installed opencode lists it. A
+  caller's `--server`, `--attach` or explicit `--standalone` is left as given, an older
+  opencode gets the unchanged arguments, and the run record lists the flag. See
+  `docs/agents/opencode.md`.
+
 ## [0.3.0a3] - 2026-12-13
 
 ### Agent Routing reliability
