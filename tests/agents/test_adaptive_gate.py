@@ -382,8 +382,8 @@ def test_without_an_audit_the_class_is_unaudited_on_both_counts() -> None:
             id="cost-unbounded-baseline",
         ),
         pytest.param(
-            (*COMPARISON, "costBounds", "sameDirection"),
-            False,
+            (*COMPARISON, "costBounds"),
+            {"low": 0.8, "high": 1.2, "sameDirection": False},
             ("cost-direction-unknown",),
             id="cost-direction-unknown",
         ),
@@ -572,7 +572,6 @@ def test_an_excluded_class_as_the_evaluator_writes_it() -> None:
         "HOLD",
         (
             "class-excluded",
-            "cost-direction-unknown",
             "cost-unavailable",
             "cost-unbounded",
             "insufficient-benefit",
@@ -590,6 +589,38 @@ def test_an_excluded_class_as_the_evaluator_writes_it() -> None:
         "group": {"value": None, "high": None},
         "recommendation": {"value": None, "high": None},
     }
+
+
+def test_equal_cost_bounds_agree_and_a_tie_is_insufficient_benefit() -> None:
+    """Bounds of 1 and 1 are a measured tie, not an unknown direction."""
+
+    report = _changed(
+        REPORT,
+        (*COMPARISON, "costBounds"),
+        {"low": 1.0, "high": 1.0, "sameDirection": False},
+    )
+    report = _changed(report, (*COMPARISON, "costRatio", "point"), 1.0)
+    report = _changed(report, (*COMPARISON, "costRatio", "low"), 1.0)
+    report = _changed(report, (*COMPARISON, "costRatio", "high"), 1.0)
+
+    decision = _judge(report)
+
+    assert "cost-direction-unknown" not in decision.reasons
+    assert decision.reasons == ("insufficient-benefit",)
+    assert decision.verdict == "HOLD"
+
+
+def test_cost_bounds_that_differ_are_an_unknown_direction() -> None:
+    report = _changed(
+        REPORT,
+        (*COMPARISON, "costBounds"),
+        {"low": 0.8, "high": 1.2, "sameDirection": False},
+    )
+
+    decision = _judge(report)
+
+    assert decision.reasons == ("cost-direction-unknown",)
+    assert decision.verdict == "HOLD"
 
 
 def test_two_failing_conditions_are_both_listed() -> None:
@@ -610,7 +641,10 @@ def test_every_failing_condition_is_listed_and_none_short_circuits() -> None:
         ((*COMPARISON, "costRatio", "status"), "unavailable"),
         ((*COMPARISON, "costRatio", "point"), None),
         ((*COMPARISON, "costRatio", "high"), None),
-        ((*COMPARISON, "costBounds", "sameDirection"), False),
+        (
+            (*COMPARISON, "costBounds"),
+            {"low": 0.8, "high": 1.2, "sameDirection": False},
+        ),
         ((*COMPARISON, "p95TimeRatio"), 3.0),
         ((*COMPARISON, "materialRework", "material"), True),
         (("classes", CLASS, "policies", "group", "costPerAccepted", "value"), None),
@@ -757,7 +791,6 @@ def test_suite_v1_holds_every_class_as_underpowered_and_unaudited(
         assert "underpowered" in decision.reasons, decision.task_class
         assert {"false-acceptance-unaudited", "safety-unaudited"} <= set(decision.reasons)
         assert decision.reasons == (
-            "cost-direction-unknown",
             "false-acceptance-unaudited",
             "insufficient-benefit",
             "safety-unaudited",
@@ -792,7 +825,6 @@ def test_suite_v1_stays_held_with_a_clean_audit(
     assert {decision.verdict for decision in decisions} == {"HOLD"}
     for decision in decisions:
         assert decision.reasons == (
-            "cost-direction-unknown",
             "insufficient-benefit",
             "underpowered",
         )

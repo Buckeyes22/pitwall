@@ -33,12 +33,15 @@ STATE_HOME = "PITWALL_AGENTS_STATE_HOME"
 EX_DATAERR = 65
 UNAUDITED = "false-acceptance-unaudited,safety-unaudited"
 #: What the real suite v1 report holds every class for: 6 pairs and no audit.
-SUITE_V1_REASONS = (
-    "cost-direction-unknown,false-acceptance-unaudited,insufficient-benefit,safety-unaudited,"
-    "underpowered"
-)
+SUITE_V1_REASONS = "false-acceptance-unaudited,insufficient-benefit,safety-unaudited,underpowered"
 # Every option of each leaf command, as the parser declares it.
-OPTIONS = {"gate": ("--report", "--audit", "--record", "--json"), "decisions": ("--json",)}
+OPTIONS = {
+    "gate": ("--report", "--audit", "--record", "--json"),
+    "decisions": ("--json",),
+    "status": ("--json",),
+    "enable": (),
+    "disable": (),
+}
 RECORD_KEYS = {
     "schemaVersion",
     "decisionId",
@@ -314,9 +317,7 @@ def test_decisions_on_a_malformed_store_exits_one(
         (),
         ("gate",),
         ("gate", "--report"),
-        ("status",),
-        ("enable",),
-        ("disable",),
+        ("no-such",),
         ("gate", "--report", "x", "--audit"),
     ],
 )
@@ -355,7 +356,9 @@ def test_the_group_has_exactly_gate_and_decisions(
 
     assert excinfo.value.code == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "usage: pitwall agents adaptive [-h] {gate,decisions} ..."
+    assert lines[0] == (
+        "usage: pitwall agents adaptive [-h] {gate,decisions,status,enable,disable} ..."
+    )
 
 
 def test_the_real_suite_v1_report_through_the_cli(
@@ -397,7 +400,9 @@ def test_the_gate_is_imported_only_inside_a_function() -> None:
             at_module_level |= names
 
     assert "adaptive_gate" in imported  # the handler imports it
+    assert "adaptive" in imported  # status, enable and disable import it inside the handler
     assert "adaptive_gate" not in at_module_level
+    assert "adaptive" not in at_module_level
 
 
 def test_building_the_parser_and_printing_help_does_not_import_the_gate(tmp_path: Path) -> None:
@@ -410,8 +415,10 @@ for argv, code in (
     (["adaptive", "--help"], 0),
     (["adaptive", "gate", "--help"], 0),
     (["adaptive", "decisions", "--help"], 0),
+    (["adaptive", "status", "--help"], 0),
+    (["adaptive", "enable", "--help"], 0),
+    (["adaptive", "disable", "--help"], 0),
     (["adaptive"], 2),
-    (["adaptive", "status"], 2),
 ):
     try:
         cli.main(argv)
@@ -420,6 +427,7 @@ for argv, code in (
     else:
         raise AssertionError(f"{argv} did not exit")
 print("pitwall.agents.adaptive_gate" in sys.modules)
+print("pitwall.agents.adaptive" in sys.modules)
 """
     result = subprocess.run(
         [sys.executable, "-c", probe],
@@ -431,5 +439,5 @@ print("pitwall.agents.adaptive_gate" in sys.modules)
         check=False,
     )
     assert result.returncode == 0, result.stderr[-600:]
-    # argparse writes --help to stdout, ahead of the probe's one-line answer.
-    assert result.stdout.strip().splitlines()[-1] == "False"
+    # argparse writes --help to stdout, ahead of the probe's two answers.
+    assert result.stdout.strip().splitlines()[-2:] == ["False", "False"]

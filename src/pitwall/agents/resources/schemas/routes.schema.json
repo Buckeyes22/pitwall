@@ -136,6 +136,51 @@
         ]
       }
     },
+    "groups": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,63}$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["members"],
+        "properties": {
+          "members": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "adaptive": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["classes"],
+            "properties": {
+              "classes": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "code-repair",
+                    "review-planted-defect",
+                    "extraction",
+                    "constrained-edit",
+                    "tool-use",
+                    "ambiguous",
+                    "multi-step",
+                    "impossible",
+                    "other"
+                  ]
+                }
+              },
+              "cohortPercent": { "type": "integer", "minimum": 1, "maximum": 20 }
+            }
+          }
+        }
+      }
+    },
     "pitwall": {
       "type": "object",
       "additionalProperties": false,

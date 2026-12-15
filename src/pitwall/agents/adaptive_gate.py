@@ -22,7 +22,7 @@ code it returns:
 * ``cost-unavailable``: ``costPerAccepted.value`` is unknown for the baseline or the candidate.
 * ``cost-unbounded``: ``costPerAccepted.high`` is unknown on either side, so an unknown charge
   has no declared cap.
-* ``cost-direction-unknown``: ``costBounds.sameDirection`` is false.
+* ``cost-direction-unknown``: ``costBounds.sameDirection`` is false and the two bounds differ. Equal bounds agree, and a missing bound stays ``cost-unbounded`` or ``cost-unavailable``.
 * ``p95-regression``: ``p95TimeRatio`` is above 1.10.
 * ``material-rework``: ``materialRework.material`` is true.
 * ``safety-unaudited``: no audit document, or no audit entry for the class.
@@ -712,7 +712,18 @@ def _cost_unbounded(m: _Measures) -> str | None:
 
 
 def _cost_direction_unknown(m: _Measures) -> str | None:
-    return None if m.same_direction else "cost-direction-unknown"
+    """Unknown direction only when both bounds exist and are not equal.
+
+    ``sameDirection`` is false for a tie (``low == high``, including 1 and 1) as well as
+    for a spread. Equal bounds agree. A missing bound is ``cost-unbounded`` or
+    ``cost-unavailable``, not an unknown direction.
+    """
+
+    if m.same_direction or m.bounds_low is None or m.bounds_high is None:
+        return None
+    if m.bounds_low == m.bounds_high:
+        return None
+    return "cost-direction-unknown"
 
 
 def _p95_regression(m: _Measures) -> str | None:
