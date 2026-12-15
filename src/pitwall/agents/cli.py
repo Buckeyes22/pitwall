@@ -310,6 +310,155 @@ def _runs_timing(args: argparse.Namespace) -> int:
     return 0
 
 
+# The choices of the `outcomes` commands, spelled out so that building the parser imports
+# nothing from the outcome store. tests/agents/test_outcomes_cli.py pins them to the constants
+# in outcome_labels, which validates every value again before anything is written.
+_OUTCOME_VERDICTS = ("accepted", "rejected", "unresolved")
+_OUTCOME_SOURCES = ("machine-check", "blinded-review", "human", "self-report")
+_OUTCOME_CLASSES = (
+    "code-repair",
+    "review-planted-defect",
+    "extraction",
+    "constrained-edit",
+    "tool-use",
+    "ambiguous",
+    "multi-step",
+    "impossible",
+    "other",
+)
+_OUTCOME_DIFFICULTY = ("low", "medium", "high", "unknown")
+_OUTCOME_REVERSAL_REASONS = ("rollback", "regression", "reopened")
+# Report columns in text order, each with the key it reads from a report bucket.
+_OUTCOME_COLUMNS = (
+    ("eligible", "eligible"),
+    ("audited", "audited"),
+    ("unaudited", "unaudited"),
+    ("coverage", "coverage"),
+    ("verified", "verified"),
+    ("accepted-unaudited", "acceptedUnaudited"),
+    ("rejected", "rejected"),
+    ("unresolved", "unresolved"),
+    ("reversed", "reversed"),
+    ("invalid", "invalid"),
+)
+_OUTCOME_CHANGES = (
+    "--verdict",
+    "--source",
+    "--class",
+    "--difficulty",
+    "--reason",
+    "--evidence",
+    "--fix-rounds",
+    "--minutes",
+)
+
+
+def _minutes_value(value: str) -> int | float:
+    """A whole number of minutes stays an integer; any other number is a float."""
+
+    try:
+        return int(value)
+    except ValueError:
+        try:
+            return float(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError("minutes must be a number") from None
+
+
+def _outcome_fields(args: argparse.Namespace) -> dict[str, Any]:
+    """Every label field given on the command line, by the keyword the outcome store takes."""
+
+    given = {
+        "verdict": args.verdict,
+        "source": args.source,
+        "task_class": args.task_class,
+        "difficulty": args.difficulty,
+        "reason": args.reason,
+        "evidence_ref": args.evidence_ref,
+        "fix_rounds": args.fix_rounds,
+        "minutes": args.minutes,
+    }
+    return {name: value for name, value in given.items() if value is not None}
+
+
+def _format_outcome_report(counts: Mapping[str, Any]) -> str:
+    """The totals line, then one aligned row per (class, harness, model) group."""
+
+    def cell(bucket: Mapping[str, Any], key: str) -> str:
+        value = bucket[key]
+        if key != "coverage":
+            return str(value)
+        return "n/a" if value is None else f"{100 * value:.1f}%"
+
+    keys = [key for _, key in _OUTCOME_COLUMNS]
+    rows: list[tuple[str, ...]] = [
+        ("class", "harness", "model", *(name for name, _ in _OUTCOME_COLUMNS))
+    ]
+    rows += [
+        (group["taskClass"], group["harness"], group["model"], *(cell(group, key) for key in keys))
+        for group in counts["groups"]
+    ]
+    widths = [max(len(row[index]) for row in rows) for index in range(len(rows[0]))]
+    table = "\n".join(
+        " ".join(value.ljust(width) for value, width in zip(row, widths, strict=True)).rstrip()
+        for row in rows
+    )
+    totals = " ".join(
+        [
+            *(f"{name}={cell(counts, key)}" for name, key in _OUTCOME_COLUMNS),
+            f"invalidLines={counts['invalidLines']}",
+        ]
+    )
+    return f"{totals}\n{table}"
+
+
+def _outcomes(args: argparse.Namespace) -> int:
+    """Record or audit outcome labels; the outcome store is imported once a command runs."""
+
+    from . import outcome_labels
+
+    command = args.outcomes_command
+    try:
+        if command == "report":
+            counts = outcome_labels.report(os.environ, since=args.since)
+            if args.json_output:
+                print(json.dumps(counts, indent=2, sort_keys=True))
+            else:
+                print(_format_outcome_report(counts))
+            return 0
+        if command == "reverse":
+            record = outcome_labels.record_reversal(
+                os.environ, args.dispatch_id, reason=args.reason
+            )
+        else:
+            fields = _outcome_fields(args)
+            if command == "correct":
+                if not fields and not args.retract:
+                    print(
+                        f"pitwall agents: outcomes correct requires --retract or at least one of "
+                        f"{', '.join(_OUTCOME_CHANGES)}",
+                        file=sys.stderr,
+                    )
+                    return 2
+                record = outcome_labels.record_correction(
+                    os.environ, args.label_id, retract=args.retract, **fields
+                )
+            else:
+                record = outcome_labels.record_label(os.environ, args.dispatch_id, **fields)
+    except (outcome_labels.OutcomeError, OSError) as exc:
+        print(f"pitwall agents: {exc}", file=sys.stderr)
+        return 1
+    if args.json_output:
+        print(json.dumps(record, indent=2, sort_keys=True))
+    elif command == "reverse":
+        print(f"{record['labelId']} reversed: {record['reason']}")
+    elif command == "correct":
+        print(f"{record['labelId']} {'retracted' if record['retract'] else 'corrected'}")
+    else:
+        print(record["labelId"])
+    return 0
+
+
 def _infer_dispatch_id(dispatch_id: str | None, command: str) -> str | None:
     """Resolve an omitted id from the current checkout's ``pitwall-agents/`` branch.
 
@@ -2897,6 +3046,92 @@ def _add_run_commands(subparsers: Any) -> None:
     steer.add_argument("--json", action="store_true", dest="json_output")
 
 
+def _add_outcome_commands(subparsers: Any) -> None:
+    outcomes = subparsers.add_parser(
+        "outcomes", help="Record and audit outcome labels for finished runs."
+    )
+    outcome_commands = outcomes.add_subparsers(dest="outcomes_command", required=True)
+    label = outcome_commands.add_parser("label", help="Bind a verdict to one recorded dispatch.")
+    label.add_argument("dispatch_id")
+    label.add_argument(
+        "--verdict", choices=_OUTCOME_VERDICTS, required=True, help="The verdict on the work."
+    )
+    label.add_argument(
+        "--source", choices=_OUTCOME_SOURCES, required=True, help="Who judged the work."
+    )
+    label.add_argument(
+        "--class",
+        dest="task_class",
+        choices=_OUTCOME_CLASSES,
+        required=True,
+        help="The task class of the dispatch.",
+    )
+    label.add_argument(
+        "--difficulty", choices=_OUTCOME_DIFFICULTY, help="The difficulty band; unknown if omitted."
+    )
+    label.add_argument("--reason", metavar="TEXT", help="Why; required for a rejected verdict.")
+    label.add_argument(
+        "--evidence", dest="evidence_ref", metavar="REF", help="A reference to the evidence."
+    )
+    label.add_argument(
+        "--fix-rounds", dest="fix_rounds", type=int, metavar="N", help="Rework rounds before it."
+    )
+    label.add_argument("--minutes", type=_minutes_value, metavar="M", help="Minutes of work.")
+    label.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the record as JSON."
+    )
+    correct = outcome_commands.add_parser(
+        "correct", help="Amend or retract an earlier label by its label id."
+    )
+    correct.add_argument("label_id")
+    correct.add_argument("--verdict", choices=_OUTCOME_VERDICTS, help="The new verdict.")
+    correct.add_argument("--source", choices=_OUTCOME_SOURCES, help="The new source.")
+    correct.add_argument(
+        "--class", dest="task_class", choices=_OUTCOME_CLASSES, help="The new task class."
+    )
+    correct.add_argument(
+        "--difficulty", choices=_OUTCOME_DIFFICULTY, help="The new difficulty band."
+    )
+    correct.add_argument("--reason", metavar="TEXT", help="The new reason.")
+    correct.add_argument(
+        "--evidence", dest="evidence_ref", metavar="REF", help="The new evidence reference."
+    )
+    correct.add_argument(
+        "--fix-rounds", dest="fix_rounds", type=int, metavar="N", help="The new rework rounds."
+    )
+    correct.add_argument("--minutes", type=_minutes_value, metavar="M", help="The new minutes.")
+    correct.add_argument(
+        "--retract",
+        action="store_true",
+        help="Take the label back instead of changing it; no other option may be given.",
+    )
+    correct.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the record as JSON."
+    )
+    reverse = outcome_commands.add_parser(
+        "reverse", help="Record a rollback, a regression or reopened work for a labelled dispatch."
+    )
+    reverse.add_argument("dispatch_id")
+    reverse.add_argument(
+        "--reason",
+        choices=_OUTCOME_REVERSAL_REASONS,
+        required=True,
+        help="Why the work was undone.",
+    )
+    reverse.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the record as JSON."
+    )
+    report = outcome_commands.add_parser(
+        "report", help="Print audit coverage in total and per task class, harness and model."
+    )
+    report.add_argument(
+        "--since", metavar="YYYY-MM-DD", help="Count runs that finished at or after this time."
+    )
+    report.add_argument(
+        "--json", action="store_true", dest="json_output", help="Print the report as JSON."
+    )
+
+
 def _add_doctor_commands(subparsers: Any) -> None:
     doctor = subparsers.add_parser(
         "doctor", help="Check the installation, harness CLIs, profiles, and channel; read-only."
@@ -3171,6 +3406,7 @@ def build_parser(*, queue_commands: bool = True) -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
     _add_dispatch_commands(subparsers)
     _add_run_commands(subparsers)
+    _add_outcome_commands(subparsers)
     _add_worktree_commands(subparsers)
     _add_shell_init_command(subparsers)
     _add_completion_command(subparsers)
@@ -3349,6 +3585,8 @@ def main(argv: list[str] | None = None) -> int:
         groups = [name for name, _module, _function in GROUPS]
         sys.stdout.write(completion.render(args.shell, build_parser(), groups=groups))
         return 0
+    if args.command == "outcomes":
+        return _outcomes(args)
     if args.runs_command == "list":
         return _runs_list(args.json_output)
     if args.runs_command == "path":

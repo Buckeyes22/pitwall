@@ -114,6 +114,81 @@
   "exit": 0,
   "stdout_contains": "nothing to migrate"
  },
+ "pitwall|agents outcomes": {
+  "argv": [
+   "agents",
+   "outcomes"
+  ],
+  "database": false,
+  "exit": 2
+ },
+ "pitwall|agents outcomes label": {
+  "argv": [
+   "agents",
+   "outcomes",
+   "label",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1",
+   "--verdict",
+   "accepted",
+   "--source",
+   "human",
+   "--class",
+   "code-repair"
+  ],
+  "database": false,
+  "exit": 1
+ },
+ "pitwall|agents outcomes correct": {
+  "argv": [
+   "agents",
+   "outcomes",
+   "correct",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1",
+   "--verdict",
+   "rejected",
+   "--reason",
+   "j36-none"
+  ],
+  "database": false,
+  "exit": 1
+ },
+ "pitwall|agents outcomes reverse": {
+  "argv": [
+   "agents",
+   "outcomes",
+   "reverse",
+   "7c9e6679-7425-40de-944b-e07fc1f0b0d1",
+   "--reason",
+   "rollback"
+  ],
+  "database": false,
+  "exit": 1
+ },
+ "pitwall|agents outcomes report": {
+  "argv": [
+   "agents",
+   "outcomes",
+   "report",
+   "--json"
+  ],
+  "database": false,
+  "exit": 0,
+  "json_keys": [
+   "acceptedUnaudited",
+   "audited",
+   "coverage",
+   "eligible",
+   "groups",
+   "invalid",
+   "invalidLines",
+   "rejected",
+   "reversed",
+   "since",
+   "unaudited",
+   "unresolved",
+   "verified"
+  ]
+ },
  "pitwall|agents broker": {
   "argv": [
    "agents",

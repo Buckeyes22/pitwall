@@ -20,6 +20,16 @@ LEDGER = ROOT / "plugins" / "claude" / "skills" / "subagent-model-routing" / "le
 AT = "2026-12-14T10:00:00.000Z"
 LATER = "2026-12-15T09:00:00.000Z"
 PATCH = b"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n"
+#: The ``route`` object a route-group dispatch writes into its result.
+ROUTE = {
+    "spec": "fast@codex",
+    "name": "fast",
+    "harness": "codex",
+    "model": "gpt-5.4",
+    "endpointHost": None,
+    "effort": "high",
+    "effortSource": "route",
+}
 
 
 def _sha256(data: bytes) -> str:
@@ -37,10 +47,11 @@ def _result_document(
     workflow_id: str | None,
     task_id: str | None,
     finished_at: str,
+    route: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The result shape the dispatcher writes (as in tests/agents/test_run_retention.py)."""
 
-    return {
+    document: dict[str, Any] = {
         "schemaVersion": 1,
         "dispatchId": dispatch_id,
         "workflowId": workflow_id,
@@ -69,6 +80,9 @@ def _result_document(
         "artifacts": {},
         "integration": {"status": "not_applied", "appliedAt": None, "target": None},
     }
+    if route is not None:
+        document["route"] = route
+    return document
 
 
 def _outcome_document(
@@ -122,6 +136,7 @@ def _run(
     task_id: str | None = None,
     finished_at: str = "2026-12-01T00:00:02.000Z",
     versioned: bool = True,
+    route: dict[str, Any] | None = None,
 ) -> Path:
     """One finished run directory with the files the dispatcher writes."""
 
@@ -138,6 +153,7 @@ def _run(
         workflow_id=workflow_id,
         task_id=task_id,
         finished_at=finished_at,
+        route=route,
     )
     if not versioned:
         del document["schemaVersion"]
@@ -1082,6 +1098,7 @@ def test_bind_records_subject_facts(tmp_path: Path) -> None:
         "reportedModel": "gpt-5.4",
         "harness": "codex",
         "requestedModel": "gpt-5.4",
+        "route": None,
     }
     change = outcome_labels.bind(env, last.name)
     assert change["attempt"] == 2
@@ -1104,6 +1121,81 @@ def test_bind_binds_the_change_before_the_answer(tmp_path: Path) -> None:
         "name": "changes.patch",
         "sha256": _sha256(PATCH),
     }
+
+
+def test_subject_carries_the_route_and_the_groups_ignore_it(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    direct = _run(tmp_path)
+    routed = _run(tmp_path, route=ROUTE)
+    _label(env, direct)
+    _label(env, routed)
+
+    assert outcome_labels.bind(env, direct.name)["route"] is None
+    assert outcome_labels.bind(env, routed.name)["route"] == ROUTE
+    assert _entry(env, direct)["route"] is None
+    assert _entry(env, routed)["route"] == ROUTE
+    counts = outcome_labels.report(env)
+    assert [
+        (group["taskClass"], group["harness"], group["model"]) for group in counts["groups"]
+    ] == [("code-repair", "codex", "gpt-5.4")]
+    assert counts["groups"][0]["eligible"] == 2
+
+
+def test_a_stored_label_keeps_a_route_without_optional_fields(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    label = _label(env, _run(tmp_path, route=ROUTE))
+    minimal = {name: ROUTE[name] for name in ("spec", "name", "harness", "model", "endpointHost")}
+    tampered = json.loads(json.dumps(label))
+    tampered["subject"]["route"] = minimal
+    outcome_labels.labels_path(env).write_text(json.dumps(tampered) + "\n", encoding="utf-8")
+
+    records, invalid = outcome_labels.read_records(env)
+
+    assert invalid == 0
+    assert records[0]["subject"]["route"] == minimal
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "fast@codex",
+        [],
+        {},
+        {"spec": "fast@codex"},
+        {**ROUTE, "apiKey": "redacted"},
+        {**ROUTE, "spec": ""},
+        {**ROUTE, "model": None},
+        {**ROUTE, "endpointHost": 1},
+        {**ROUTE, "effort": 3},
+        {**ROUTE, "effortSource": "profile"},
+    ],
+)
+def test_a_stored_label_with_a_malformed_route_is_an_invalid_line(
+    tmp_path: Path, route: Any
+) -> None:
+    env = _env(tmp_path)
+    label = _label(env, _run(tmp_path, route=ROUTE))
+    tampered = json.loads(json.dumps(label))
+    tampered["subject"]["route"] = route
+    outcome_labels.labels_path(env).write_text(json.dumps(tampered) + "\n", encoding="utf-8")
+
+    records, invalid = outcome_labels.read_records(env)
+
+    assert invalid == 1
+    assert records == []
+
+
+def test_a_stored_label_without_a_route_field_is_an_invalid_line(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    label = _label(env, _run(tmp_path))
+    tampered = json.loads(json.dumps(label))
+    del tampered["subject"]["route"]
+    outcome_labels.labels_path(env).write_text(json.dumps(tampered) + "\n", encoding="utf-8")
+
+    records, invalid = outcome_labels.read_records(env)
+
+    assert invalid == 1
+    assert records == []
 
 
 def test_frozen_constants() -> None:

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Agent Routing evaluation
+
+- Record independent outcome labels for finished runs with `pitwall agents outcomes
+  label|correct|reverse|report`. A label binds a verdict to a dispatch, its result digest
+  and its artifact; corrections and reversals only append; the report counts a label as
+  verified only for an independent, identity-matched, answer-bearing attempt whose artifact
+  is intact. See `docs/agents/outcomes.md`.
+
 ### Fixed
 
 - `opencode` dispatches run on a private server. `opencode run` attaches to the user's

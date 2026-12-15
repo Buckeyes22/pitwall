@@ -115,8 +115,14 @@ _SUBJECT_KEYS = {
     "reportedModel",
     "harness",
     "requestedModel",
+    "route",
 }
 _UNLABELED = "unlabeled"
+#: The ``route`` object of a result document: its required fields, its optional ones, and
+#: where its effort may come from. The same shape as ``result.validate_result`` accepts.
+_ROUTE_REQUIRED = frozenset({"spec", "name", "harness", "model", "endpointHost"})
+_ROUTE_FIELDS = _ROUTE_REQUIRED | {"effort", "effortSource"}
+_ROUTE_EFFORT_SOURCES = (None, "route", "harness", "caller")
 
 _TEXT_LIMIT = 200
 _LINE_BREAKS = ("\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
@@ -330,6 +336,7 @@ def bind(env: Mapping[str, str], dispatch_id: str) -> dict[str, Any]:
         "reportedModel": None if evidence is None else evidence["reportedModel"],
         "harness": document["provider"],
         "requestedModel": document["requestedModel"],
+        "route": document.get("route"),
     }
 
 
@@ -511,6 +518,27 @@ def _validate_subject(value: Any) -> None:
         item = value[name]
         if not isinstance(item, str) or not item:
             raise OutcomeError(f"subject {name} must be a non-empty string")
+    _validate_route(value["route"])
+
+
+def _validate_route(route: Any) -> None:
+    """The route object a result may carry, or null when the dispatch used no route."""
+
+    if route is None:
+        return
+    if not isinstance(route, dict) or not _ROUTE_REQUIRED <= set(route) <= _ROUTE_FIELDS:
+        raise OutcomeError(
+            "subject route must be null or contain spec, name, harness, model, "
+            "endpointHost and only known fields"
+        )
+    for name in ("spec", "name", "harness", "model"):
+        if not isinstance(route[name], str) or not route[name]:
+            raise OutcomeError(f"subject route {name} must be a non-empty string")
+    for name in ("endpointHost", "effort"):
+        if route.get(name) is not None and not isinstance(route[name], str):
+            raise OutcomeError(f"subject route {name} must be a string or null")
+    if route.get("effortSource") not in _ROUTE_EFFORT_SOURCES:
+        raise OutcomeError("subject route effortSource must be route, harness, caller, or null")
 
 
 def _validate_record(value: Any) -> dict[str, Any]:

@@ -105,6 +105,7 @@ MACOS_MODULES = frozenset(
         "test_mcp_registration",
         "test_mcp_server",
         "test_migrate",
+        "test_outcome_labels",
         "test_parity",
         "test_pause_contract",
         "test_pitwall",
