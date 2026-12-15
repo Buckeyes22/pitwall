@@ -119,6 +119,7 @@ Recorded before any comparative result exists. Changes after the first compariso
 | Confirmation review | GLM-5.4 via OpenCode | cf57e10b's parent | findings only | D23 and D24 against the frozen contract | five prior findings reproduced as fixed; 800 random suites against an independent reference, zero disagreements | the workspace | One new minor finding (stale report sentences) and observations; all closed by D25. |
 | D25 review leftovers | GLM-5.4 via OpenCode | cf57e10b | `outcome_stats.py`, docstrings, explain message, guide and report sentences | Confirmation review | 241 tests; report digests unchanged | numbers | Integrated as 830c1848: the last whole-case cost substitution removed. |
 | D26 policy comment | MiniMax M3.1 Flash via OpenCode | 830c1848 | one `except` line in `cli.py` | `python_policy` guard on the final head | guard rc 0 on the whole tree; 61 observation tests; ruff | code | The final CI-parity run caught D24's handler without a `# reason:` comment. |
+| D28 journey runner checks | GLM-5.4, then MiniMax M3.1 Flash, via OpenCode | d92c5969 | `scripts/release/run-user-journeys.sh` | Root cause of a local journey run against another program's server: `ss \| grep -q` under `pipefail` | old guard missed a bound port 72 of 200 times, new 0 of 200; real script stops with FATAL 5 of 5; a failed `ss` now stops the run | journeys | The local run on the shared host met another session's container on port 18080; the journey runs on the benchmark host. |
 
 ## Release 3 closure
 
