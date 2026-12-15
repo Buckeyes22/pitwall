@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from pitwall.agents import outcome_stats, policy, route_explain
+from pitwall.agents import outcome_stats, policy, recommend, route_explain
 
 __all__ = [
     "CLAIMS",
@@ -1871,8 +1871,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except EvaluationError as exc:
         print(f"evaluate_routing: {exc}", file=sys.stderr)
         return 1
-    recommender, hypothetical = default_recommenders(suite.group)
-    report = evaluate(suite, recommender=recommender, hypothetical=hypothetical)
+    # The observation recommender fills both slots (R22). The hypothetical policy drops the
+    # evidence floor and the age limit, and evaluate reports it apart from the others.
+    report = evaluate(
+        suite,
+        recommender=recommend.ObservationRecommender(),
+        hypothetical=recommend.ObservationRecommender(floor=0, max_age_days=None),
+    )
     try:
         out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         json_path = out_dir / "report.json"

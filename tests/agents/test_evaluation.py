@@ -56,6 +56,7 @@ from pitwall.agents.evaluation import (
 )
 from pitwall.agents.outcome_stats import RESAMPLES, wilson
 from pitwall.agents.policy import parse_policy
+from pitwall.agents.recommend import ObservationRecommender
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / "tests" / "fixtures" / "evaluation" / "v1"
@@ -1799,8 +1800,11 @@ def test_main_writes_only_the_two_report_files_into_a_private_output_directory(
     ]
 
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    # main fills both recommender slots with the observation recommender (R22).
     expected = evaluate(
-        load_suite(suite), recommender=ConfiguredOrder(GROUP), hypothetical=ConfiguredOrder(GROUP)
+        load_suite(suite),
+        recommender=ObservationRecommender(),
+        hypothetical=ObservationRecommender(floor=0, max_age_days=None),
     )
     assert report == expected
     assert (out / "report.json").read_bytes() == (
@@ -1908,6 +1912,48 @@ def test_main_reads_its_three_flags_and_reports_a_usage_error(
     assert _tree(out) == ["report.json"]
 
 
+def test_main_writes_byte_identical_reports_when_the_suite_is_run_twice(
+    tmp_path: Path,
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    for out in (first, second):
+        assert main(["--suite", str(SUITE), "--out", str(out)]) == 0
+    for name in ("report.json", "report.md"):
+        assert (first / name).read_bytes() == (second / name).read_bytes(), name
+
+
+def test_main_abstains_on_sparse_evidence_in_every_class_and_reports_the_hypothetical_apart(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "out"
+    assert main(["--suite", str(SUITE), "--out", str(out)]) == 0
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["policies"] == ["fixed", "group", "recommendation", "hypothetical"]
+    classes = report["classes"]
+    assert classes
+    for task_class, block in classes.items():
+        # One tuning case per route is far under the floor of ten fresh rows.
+        slots = report["recommendation"][task_class]
+        assert list(slots) == ["recommendation", "hypothetical"]
+        observed = slots["recommendation"]
+        assert (observed["abstained"], observed["order"]) == (True, report["group"])
+        assert "sparse-evidence" in observed["reasons"]
+        # An abstention leaves the configured order standing, so the rows equal the baseline.
+        assert block["policies"]["recommendation"] == block["policies"]["group"]
+        # The hypothetical slot is reported apart from the policy that would be used.
+        assert "hypothetical" in block["comparisons"]
+    assert report["overall"]["policies"]["recommendation"] == report["overall"]["policies"]["group"]
+    assert report["overall"]["comparisons"]["recommendation"]["wins"] == 0
+    assert report["overall"]["comparisons"]["recommendation"]["losses"] == 0
+    markdown = (out / "report.md").read_text(encoding="utf-8")
+    assert "`hypothetical` (same, reported apart, never an observed result)" in markdown
+    for task_class in classes:
+        # The Recommender table lists both slots of every class; the first column is padded.
+        abstained_row = re.search(rf"\| {task_class} +\| recommendation +\| yes +\|", markdown)
+        assert abstained_row is not None, task_class
+        assert re.search(rf"\| {task_class} +\| hypothetical +\|", markdown) is not None
+
+
 def test_script_writes_both_reports_under_the_project_interpreter(tmp_path: Path) -> None:
     out = tmp_path / "out"
     result = subprocess.run(
@@ -1932,7 +1978,7 @@ def test_script_writes_both_reports_under_the_project_interpreter(tmp_path: Path
 # --- Import weight --------------------------------------------------------------------------
 
 
-def test_module_imports_only_the_standard_library_and_three_agent_modules() -> None:
+def test_module_imports_only_the_standard_library_and_four_agent_modules() -> None:
     source = Path(evaluation.__file__).read_text(encoding="utf-8")
     imported: set[str] = set()
     for node in ast.walk(ast.parse(source)):
@@ -1946,5 +1992,6 @@ def test_module_imports_only_the_standard_library_and_three_agent_modules() -> N
     assert outside == [
         "pitwall.agents.outcome_stats",
         "pitwall.agents.policy",
+        "pitwall.agents.recommend",
         "pitwall.agents.route_explain",
     ]

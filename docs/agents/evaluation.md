@@ -422,3 +422,49 @@ and every refusal, each rubric kind with a good and a bad attempt, abstention, t
 simulation rules, the recommender contract, byte-identical reports, the command line (its
 flags and usage errors, no socket, only the two report files, an output directory inside
 the suite refused) and the script under the project interpreter.
+
+## Recommender
+
+`main` fills both recommender slots with `ObservationRecommender` from
+[`recommend.py`](../../src/pitwall/agents/recommend.py) (R22). The `recommendation` policy
+uses the defaults, `floor=10` and `max_age_days=30`. The `hypothetical` policy drops both
+(`floor=0, max_age_days=None`) and is reported apart, labelled hypothetical, and never counted
+as an observed result. `default_recommenders` remains for callers that want the
+configured-order stand-in.
+
+The recommender only proposes. It never dispatches, never changes the selected route, and an
+abstention leaves the configured order standing.
+
+- **Hard eligibility first.** `eligible` is the caller's list: the routes that already passed
+  policy, an explicit model choice, host boundaries, privacy, hard caps and cooldown. The
+  recommender takes no usage or quota input, because account pressure is availability and not
+  quality. A limited route is removed from `eligible` by that step, and a route outside
+  `eligible` is never ranked, returned or named; its observations are only counted.
+- **Evidence.** A route's evidence is its observations of the same task class with the harness
+  and model of its most recent observation. A model or harness change starts a new sample, and
+  the older rows are reported as `identityChanged`. A row is fresh within `max_age_days` of
+  `now`; a row recorded exactly `max_age_days` ago is fresh.
+- **Abstention.** The order stays as configured, and every reason that applies is reported in
+  this order: `no-acceptance`, `single-candidate`, `sparse-evidence`, `stale-evidence`,
+  `unknown-price`. An unknown charge is never read as zero, and a route with no accepted fresh
+  row has no cost per accepted attempt.
+- **Proposal.** Otherwise `eligible` is sorted by cost per accepted attempt (every fresh
+  attempt's charge over the accepted ones), ascending, with ties keeping the configured order.
+  The reasons are `ranked-by-cost-per-accepted`, plus `order-unchanged` when the order equals
+  `eligible`.
+
+`explain(task_class, eligible, observations)` returns the comparison `order` used: the
+configured and the proposed order, whether it abstained and why, the floor and the age limit,
+how many observations were excluded, and one entry per eligible route in configured order with
+`n` fresh rows, `stale`, `identityChanged`, `accepted`, `firstAttemptAccepted`,
+`firstAttemptRate` with its Wilson interval, `costPerAcceptedUsd`, `unknownPrice` and
+`medianElapsedMs`. Every float is rounded to six places, and the note is `observation only:
+routing is unchanged`.
+
+`recommend` loads only the standard library and `outcome_stats` when it is imported.
+`evaluation`, which imports `recommend`, is heavy, so `recommend` loads it on the first call
+to `order`.
+
+[`tests/agents/test_recommend.py`](../../tests/agents/test_recommend.py) covers ranking,
+eligibility, each abstention reason, the floor and age boundaries, identity change, unknown
+charges, ties, `explain`, a seeded 200-case permutation property and the import weight.
