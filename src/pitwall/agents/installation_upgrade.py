@@ -367,11 +367,18 @@ def _prepare(
             writes[path] = data
     report["changes"] = [str(p) for p in writes]
     if not problems:
+        # Pin the files the upgrade writes, not every file it plans. A host
+        # config whose channel needs no retarget is not written, and its own
+        # host rewrites it whenever it runs: pinning it made a reviewed preview
+        # go stale before it could be applied. The report keeps the list of
+        # writes, so a config that now needs a retarget changes the pin.
+        pinned = {str(p): [before[p], _hash(b)] for p, b in writes.items()}
+        pinned[str(loc.manifest)] = [before[loc.manifest], _hash(planned[loc.manifest])]
         pin = [
             report,
             os.readlink(launcher),
             _file_id(profiles_path(env)),
-            {str(p): [before[p], _hash(b)] for p, b in planned.items()},
+            pinned,
         ]
         report["sha256"] = _hash(json.dumps(pin, sort_keys=True).encode())
     return report, writes, before
