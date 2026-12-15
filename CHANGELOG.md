@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caller's `--server`, `--attach` or explicit `--standalone` is left as given, an older
   opencode gets the unchanged arguments, and the run record lists the flag. See
   `docs/agents/opencode.md`.
+- A run log larger than the 64 KiB tail cap keeps its terminal provider error. The
+  cap is now decided from the bytes actually read, before the tail is trimmed, so the
+  single partial first record of a capped read is skipped and the final event is
+  classified: an `opencode` `provider.quota` error is reported as a quota failure with
+  its reset time instead of an unclassified hint, which lets the run record a rest and
+  lets group failover treat the account as exhausted. An uncapped stream whose first
+  line is not an event is still refused.
 
 ## [0.3.0a3] - 2026-12-13
 

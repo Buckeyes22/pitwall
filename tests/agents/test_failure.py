@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import ast
+import json
 import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from pitwall.agents.failure import classify_run, classify_text, failure_text
+from pitwall.agents.failure import TAIL_BYTES, classify_run, classify_text, failure_text
 
 F1_CODEX = '{"type":"error","message":"You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Nov 10th, 2026 11:43 PM."}'
 F2_OPENCODE_TOKEN_PLAN = '{"type":"retry","timestamp":1796406112281,"error":{"type":"provider.rate-limit","message":"Your token-plan 1-month quota has been exhausted. The quota will reset at 12-09 16:00:00 UTC.","status":429,"retryAfterMs":425888000}}'
@@ -543,3 +544,111 @@ def test_provider_quota_requires_a_literal_dot() -> None:
     assert lower.kind == "quota"
     assert upper.kind == "quota"
     assert no_dot.kind == "other"
+
+
+# ---- capped tail regressions ----------------------------------------------
+
+QUOTA_EVENT = json.dumps(
+    {
+        "type": "error",
+        "timestamp": 1797309687000,
+        "error": {
+            "type": "provider.quota",
+            "message": (
+                "Usage limit reached for 5 hour. Your limit will reset at 2026-12-15 12:41:27"
+            ),
+            "status": 429,
+        },
+    },
+    separators=(",", ":"),
+)
+QUOTA_RESET = datetime(2026, 12, 15, 4, 41, 27, tzinfo=UTC)
+FILLER_LENGTH = 64
+
+
+def _event_line(kind: str, index: int, *, length: int) -> str:
+    """An ordinary opencode event line of exactly *length* bytes including its newline."""
+    body = json.dumps({"type": kind, "text": f"{index:05d}"}, separators=(",", ":"))
+    return body + " " * (length - len(body) - 1) + "\n"
+
+
+def _capped_stream(
+    quota_line: str, *, trailing_newline: bool = True, aligned: bool = False
+) -> bytes:
+    """A harness stream larger than the tail cap that ends with the quota event.
+
+    The cap boundary lands mid-line unless *aligned*, which puts it on a line
+    boundary instead.
+    """
+    quota_bytes = quota_line.encode() + (b"\n" if trailing_newline else b"")
+    tuner_length = (-len(quota_bytes)) % FILLER_LENGTH + FILLER_LENGTH
+    if not aligned:
+        tuner_length += 1
+    tuner = _event_line("text", 999, length=tuner_length)
+    filler: list[str] = []
+    index = 0
+    while True:
+        kind = ("step_start", "text", "step_finish")[index % 3]
+        filler.append(_event_line(kind, index, length=FILLER_LENGTH))
+        index += 1
+        body = "".join(filler) + tuner + quota_line + ("\n" if trailing_newline else "")
+        data = body.encode()
+        if len(data) <= TAIL_BYTES:
+            continue
+        start = len(data) - TAIL_BYTES
+        if (data[start - 1 : start] == b"\n") == aligned:
+            return data
+
+
+def test_capped_tail_keeps_the_terminal_provider_quota_event(tmp_path: Path) -> None:
+    data = _capped_stream(QUOTA_EVENT)
+    start = len(data) - TAIL_BYTES
+    assert len(data) > TAIL_BYTES
+    assert data[start - 1 : start] != b"\n"
+    (tmp_path / "harness-output.jsonl").write_bytes(data)
+
+    failure = classify_run(tmp_path, now=NOW)
+
+    assert failure.kind == "quota"
+    assert failure.resets_at == QUOTA_RESET
+    assert failure.source == "harness-output.event"
+    assert failure.cooldown_eligible
+
+
+def test_capped_tail_without_a_trailing_newline_keeps_the_quota_event(tmp_path: Path) -> None:
+    data = _capped_stream(QUOTA_EVENT, trailing_newline=False)
+    start = len(data) - TAIL_BYTES
+    assert data[start - 1 : start] != b"\n"
+    (tmp_path / "harness-output.jsonl").write_bytes(data)
+
+    failure = classify_run(tmp_path, now=NOW)
+
+    assert failure.kind == "quota"
+    assert failure.resets_at == QUOTA_RESET
+    assert failure.source == "harness-output.event"
+
+
+def test_capped_tail_starting_on_a_line_boundary_still_classifies_quota(tmp_path: Path) -> None:
+    data = _capped_stream(QUOTA_EVENT, aligned=True)
+    start = len(data) - TAIL_BYTES
+    assert data[start - 1 : start] == b"\n"
+    (tmp_path / "harness-output.jsonl").write_bytes(data)
+
+    failure = classify_run(tmp_path, now=NOW)
+
+    assert failure.kind == "quota"
+    assert failure.resets_at == QUOTA_RESET
+    assert failure.source == "harness-output.event"
+
+
+def test_uncapped_stream_with_a_non_event_first_line_is_not_classified(tmp_path: Path) -> None:
+    (tmp_path / "harness-output.jsonl").write_text(
+        '{"role":"user","content":"Rate limit exceeded"}\n' + QUOTA_EVENT + "\n",
+        encoding="utf-8",
+    )
+
+    failure = classify_run(tmp_path, now=NOW)
+
+    assert failure.kind == "other"
+    assert failure.source == "hint"
+    assert failure.resets_at is None
