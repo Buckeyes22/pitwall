@@ -415,7 +415,12 @@ and `merged` per row.
 `worktrees prune` applies the same rule as the post-land cleanup below to every
 Pitwall worktree of the repository. It runs `git worktree prune` first, unless
 this is a dry run, then compares each worktree's recorded delivery with the
-queue's recorded base branch, or `HEAD` when there is no queue. Each decision
+queue's recorded base branch, or `HEAD` when there is no queue. A worktree whose
+branch holds no commit beyond the base it started from has nothing to lose and
+is removed without a delivery, in any repository; this is the usual state after
+an executor edits files and the caller copies the changes elsewhere. A worktree
+of another repository that does hold commits is kept with the reason
+`belongs to <repo>; prune from that repository`. Each decision
 is one line: `remove <path>`, `kept <path>: <reason>`, or `would remove <path>`
 in a `--dry-run`. `--force` also removes a dirty owned worktree. A foreign
 worktree, an operation in progress and an unmerged delivery are never removed,

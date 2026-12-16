@@ -821,7 +821,8 @@ pass `--queue-id <queue-id>` to `runs land`. Nothing in this workflow pushes.
 A land that moved the base also frees the task worktrees behind the delivery:
 an owned task worktree is removed when the task's run has finished, the
 worktree is clean, no merge, rebase, cherry-pick, revert, sequencer operation
-or bisect is in progress, and the delivery is merged into the base. Its owned
+or bisect is in progress, and the delivery is merged into the base or the
+branch holds no commit beyond the base it started from. Its owned
 `pitwall-agents/<id>` branch is deleted and the task records
 `worktreeRemovedAt`. Everything else stays: a running, paused or waiting task,
 a dirty worktree, an operation in progress, an unmerged delivery, and every
