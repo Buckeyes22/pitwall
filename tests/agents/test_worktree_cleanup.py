@@ -3,8 +3,8 @@
 Every case drives real Git repositories and the real CLI in an isolated state
 root. A worktree is removed only when it is owned, its run is terminal, no Git
 operation is in progress, it is clean (or ``--force`` was passed), and its
-delivery is already an ancestor of the base tip. Foreign worktrees are never
-touched.
+branch holds no commit beyond its base or its delivery is already an ancestor
+of the base tip. Foreign worktrees are never touched.
 """
 
 from __future__ import annotations
@@ -671,3 +671,74 @@ def test_prune_drops_a_stale_registration(tmp_path: Path) -> None:
 
     assert real.returncode == 0, real.stderr
     assert "branch refs/heads/stale-branch" not in git(repo, "worktree", "list", "--porcelain")
+
+
+def test_prune_removes_a_clean_worktree_whose_run_made_no_commits(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    git(repo, "switch", "-q", "-c", "feature")
+    commit_on_base(repo, "feature.txt", "feature\n", "feature base")
+    tree = make_worktree(repo, env, PLAIN_ID)
+    git(repo, "switch", "-q", BASE_BRANCH)
+    git(repo, "branch", "-q", "-D", "feature")
+
+    (item,) = plan_cleanup(env, repo, base_ref="HEAD", force=False)
+    assert (item.action, item.reason) == ("remove", "no commits and free")
+
+    result = run_cli(repo, env, "prune")
+
+    assert result.returncode == 0, result.stderr
+    assert f"remove {tree}" in result.stdout
+    assert not tree.exists()
+    assert not git_ok(repo, "show-ref", "--verify", f"refs/heads/pitwall-agents/{PLAIN_ID}")
+
+
+def test_prune_keeps_a_dirty_worktree_without_commits_until_forced(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    env = make_env(tmp_path)
+    tree = make_worktree(repo, env, DIRTY_ID)
+    (tree / "file.txt").write_text("uncommitted executor edit\n", encoding="utf-8")
+
+    kept = run_cli(repo, env, "prune")
+
+    assert kept.returncode == 0, kept.stderr
+    assert f"kept {tree}: worktree is dirty (1 changed entries)" in kept.stdout
+    assert tree.is_dir()
+
+    forced = run_cli(repo, env, "prune", "--force")
+
+    assert forced.returncode == 0, forced.stderr
+    assert f"remove {tree}" in forced.stdout
+    assert not tree.exists()
+
+
+def test_prune_handles_worktrees_of_another_repository(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path / "repo")
+    other = make_repo(tmp_path / "other")
+    env = make_env(tmp_path)
+    empty_tree = make_worktree(other, env, CLEAN_ID)
+    busy_tree = make_worktree(other, env, UNMERGED_ID)
+    sha = commit_in(busy_tree, "work.txt", "work\n", "committed work")
+    git(other, "merge", "-q", "--ff-only", sha)
+    record_changeset(env, UNMERGED_ID, sha)
+
+    planned = plan_cleanup(env, repo, base_ref="HEAD", force=True)
+    items = {item.dispatch_id: item for item in planned}
+
+    assert items[CLEAN_ID].action == "remove"
+    assert items[UNMERGED_ID].action == "keep"
+    assert items[UNMERGED_ID].reason == (
+        f"belongs to {other.resolve()}; prune from that repository"
+    )
+
+    result = run_cli(repo, env, "prune")
+
+    assert result.returncode == 0, result.stderr
+    assert not empty_tree.exists()
+    assert not git_ok(other, "show-ref", "--verify", f"refs/heads/pitwall-agents/{CLEAN_ID}")
+    assert busy_tree.is_dir()
+
+    there = run_cli(other, env, "prune")
+
+    assert there.returncode == 0, there.stderr
+    assert not busy_tree.exists()

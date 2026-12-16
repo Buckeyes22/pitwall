@@ -6,7 +6,10 @@ A dispatch worktree is removed only when every one of these holds:
 * its run is terminal: the run store state is not ``running``/``paused``/``waiting``;
 * no merge, rebase, cherry-pick, revert, sequencer or bisect is in progress;
 * ``git status --porcelain --untracked-files=normal`` is empty, unless forced;
-* its recorded delivery sha is an ancestor of the base tip.
+* its branch holds no commit beyond the base it started from, or its recorded
+  delivery sha is an ancestor of the base tip. Deliveries are compared only
+  with the base of the worktree's own repository; a worktree of another
+  repository that holds commits is kept for a prune run there.
 
 Foreign worktrees (no owning ``workspace.json``) are never touched, even with
 ``force``. Anything refused stays on disk and is reported with the reason.
@@ -23,13 +26,15 @@ from pathlib import Path
 from .merge import _in_progress_detail, _merge_in_progress, _rev
 from .queue_store import QueueStore
 from .run_store import utc_now
-from .workspace import discard_run
+from .workspace import WorkspaceError, _repository_common_dir, discard_run
 from .worktree_report import (
     _SHA,
     WorktreeReportError,
+    _head_sha,
     _is_ancestor,
     _queue_tasks,
     _recorded_delivery_sha,
+    _workspace_for,
     collect,
 )
 
@@ -66,6 +71,24 @@ def _base_tip(repo_root: Path, base_ref: str) -> str:
     return tip
 
 
+def _common_dir(path: Path) -> Path | None:
+    try:
+        common_dir, _ = _repository_common_dir(path)
+    except OSError, WorkspaceError:
+        return None
+    return common_dir.resolve()
+
+
+def _made_no_commits(path: Path, metadata: Mapping[str, object] | None) -> bool:
+    """True when the worktree's HEAD holds nothing beyond the base it started from."""
+
+    base_sha = metadata.get("baseSha") if metadata is not None else None
+    if not isinstance(base_sha, str) or _SHA.fullmatch(base_sha) is None:
+        return False
+    head = _head_sha(path)
+    return head is not None and _is_ancestor(path, head, base_sha)
+
+
 def _delivery_shas(
     env: Mapping[str, str],
     dispatch_id: str,
@@ -92,6 +115,7 @@ def plan_cleanup(
 
     repo_root = Path(repo_root)
     base_tip = _base_tip(repo_root, base_ref)
+    repo_common_dir = _common_dir(repo_root)
     tasks = _queue_tasks(env, repo_root)
     items: list[CleanupItem] = []
     for row in collect(env, repo_root):
@@ -149,6 +173,29 @@ def plan_cleanup(
                     row.path,
                     "keep",
                     f"worktree is dirty ({row.changed} changed entries)",
+                    item_task,
+                )
+            )
+            continue
+        metadata = _workspace_for(env, row.id)
+        if _made_no_commits(path, metadata):
+            items.append(CleanupItem(row.id, row.path, "remove", "no commits and free", item_task))
+            continue
+        recorded_dir = metadata.get("repositoryCommonDir") if metadata is not None else None
+        if (
+            isinstance(recorded_dir, str)
+            and repo_common_dir is not None
+            and Path(recorded_dir).resolve() != repo_common_dir
+        ):
+            repository = Path(recorded_dir).resolve()
+            if repository.name == ".git":
+                repository = repository.parent
+            items.append(
+                CleanupItem(
+                    row.id,
+                    row.path,
+                    "keep",
+                    f"belongs to {repository}; prune from that repository",
                     item_task,
                 )
             )

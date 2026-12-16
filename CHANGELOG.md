@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A successful dispatch clears a rest that was already recorded when the attempt
   started, even if the provider's reported reset time is still ahead.
+- `worktrees prune` removes a worktree whose branch holds no commit beyond its
+  base, in any repository, instead of keeping it for want of a recorded delivery.
+  Delivered commits are compared only with the worktree's own repository; one of
+  another repository is kept with a reason that names it.
 - An installation rollback preview warns when the PATH build's parser rejects a group's
   `adaptive` table. Remove the tables, or set `PITWALL_AGENTS_PROFILES` to a copy without
   them, before rolling back below 0.3.0a5. The check reads the parser source and does not
