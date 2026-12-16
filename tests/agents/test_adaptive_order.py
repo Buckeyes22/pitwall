@@ -783,12 +783,12 @@ def test_an_ineligible_member_is_not_moved_ahead_or_launched(
     ]
 
 
-def test_a_resting_member_stays_skipped_and_failover_uses_the_applied_order(
+def test_failover_uses_the_applied_order_then_attempts_the_resting_member(
     sandbox: ShimSandbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_group(
         sandbox,
-        member_env={MEMBERS[1]: {"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}},
+        member_env={name: {"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"} for name in MEMBERS[:2]},
     )
     env = _group_env(sandbox, INSIDE_20)
     _rest_last(env, state_root(env))
@@ -811,14 +811,16 @@ def test_a_resting_member_stays_skipped_and_failover_uses_the_applied_order(
     assert code == 0
     decision = _group_decision(env, INSIDE_20)
     assert decision["adaptive"]["appliedOrder"] == [MEMBERS[1], MEMBERS[0], MEMBERS[2]]
-    assert [item["route"] for item in decision["members"]] == [MEMBERS[1], MEMBERS[0]]
-    assert decision["members"][0]["outcome"] != "usable"
-    assert decision["chosen"]["route"] == MEMBERS[0]
-    assert decision["chosen"]["position"] == 2
+    assert [item["route"] for item in decision["members"]] == [MEMBERS[1], MEMBERS[0], MEMBERS[2]]
+    first, second, last = decision["members"]
+    assert first["outcome"] != "usable" and second["outcome"] != "usable"
+    assert last["rest"] is not None and last["skipReasons"] == []
+    assert decision["chosen"]["route"] == MEMBERS[2]
+    assert decision["chosen"]["position"] == 3
     assert {name: _marker(sandbox.root, name).exists() for name in MEMBERS} == {
         MEMBERS[0]: True,
         MEMBERS[1]: True,
-        MEMBERS[2]: False,
+        MEMBERS[2]: True,
     }
 
 

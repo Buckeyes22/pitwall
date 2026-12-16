@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from pitwall.agents import policy, profiles, profiles_resolve, rests, route_explain
+from pitwall.agents.errors import EX_CONFIG
 from pitwall.agents.paths import state_root
 from pitwall.agents.registry import load_registry
 from tests.agents.test_route_explain import _base_env, _write_rest, _write_toml_profiles
@@ -127,10 +128,10 @@ def test_group_self_heal_member_matches_dispatch(
     assert group_doc["trace"]["chosen"] == explained["chosen"]
 
 
-def test_single_route_rest_before_policy_matches_dispatch(
+def test_rest_is_advisory_and_policy_refusal_matches_dispatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A route that is both resting and policy-refused abstains as rest, exit 69."""
+    """A route with an active rest still reaches the policy gate."""
     _forbid_broker(monkeypatch)
     env = _base_env(tmp_path)
     config = {
@@ -175,9 +176,9 @@ def test_single_route_rest_before_policy_matches_dispatch(
         registry=registry,
     )
     assert explained["chosen"] is None
-    assert explained["abstained"]["code"] == "rest"
-    assert "policy.locality" in explained["candidates"][0]["skipReasons"]
-    assert "rest" in explained["candidates"][0]["skipReasons"]
+    assert explained["abstained"]["code"] == "policy.locality"
+    assert explained["candidates"][0]["skipReasons"] == ["policy.locality"]
+    assert "rate limited" in explained["candidates"][0]["rest"]["reason"]
 
     dispatch_id = str(uuid.uuid4())
     prompt = tmp_path / "prompt.md"
@@ -187,11 +188,12 @@ def test_single_route_rest_before_policy_matches_dispatch(
         ["hosted-a", str(prompt), "--routing-policy", str(policy_path)],
         environ=dispatch_env,
     )
-    assert exit_code == rests.REST_EXIT
+    assert exit_code == EX_CONFIG
     decision = json.loads(
         (state_root(dispatch_env) / "runs" / dispatch_id / "decision.json").read_text(
             encoding="utf-8"
         )
     )
-    assert decision["trace"]["abstained"]["code"] == "rest"
+    assert decision["trace"]["abstained"] == explained["abstained"]
     assert decision["trace"]["chosen"] is None
+    assert decision["trace"]["candidates"] == explained["candidates"]

@@ -782,18 +782,6 @@ def _rest_member(rest: rests.Rest) -> dict[str, Any]:
     }
 
 
-def _rest_failure(rest: rests.Rest) -> dict[str, Any]:
-    """The ``failure`` member for a dispatch an active rest refused."""
-    return {
-        "kind": rest.kind,
-        "source": "rest",
-        "resetsAt": rest.until.isoformat(),
-        "evidence": rest.evidence,
-        "failoverSafe": True,
-        "rest": _rest_member(rest),
-    }
-
-
 def _policy_failure(code: str, reason: str) -> dict[str, Any]:
     """The ``failure`` member for a dispatch refused by the task policy gate."""
     return {
@@ -1510,7 +1498,7 @@ class _LegacyDispatch:
             **fields,
         )
 
-    def check_rest(self) -> int | None:
+    def check_rest(self) -> None:
         env = self.env
         subject = rests.subject_for(
             harness=self.harness_id,
@@ -1520,36 +1508,14 @@ class _LegacyDispatch:
             home=self.home,
         )
         self.rest_subject = subject
-        gate_now = datetime.now(UTC)
-        rest = rests.active_rest(env, subject, now=gate_now)
-        if rest is None:
-            return None
-        self._decision_now = gate_now
-        self._write_decision_record(refusal=("rest", rest.evidence or rest.kind))
-        print(
-            f"{self.harness_id}-shim: resting: {subject} ran out ({rest.kind}) "
-            f"and rests until {rest.until.isoformat()}; source: {rest.until_source}. "
-            f"To dispatch anyway, delete {rests.rest_path(env, subject)}.",
-            file=sys.stderr,
-        )
-        self._end_active_phase()
-        self.clock.begin("persistence")
-        code = self._finish_early(
-            state="preflight_failed",
-            event="dispatch.preflight_failed",
-            exit_code=rests.REST_EXIT,
-            outcome="error",
-            workspace={
-                "mode": self.routing.workspace,
-                "path": str(Path.cwd()),
-                "baseSha": None,
-                "finalSha": None,
-            },
-            failure=_rest_failure(rest),
-        )
-        self.clock.end("persistence")
-        self._write_timing_record()
-        return code
+        rest = rests.active_rest(env, subject, now=datetime.now(UTC))
+        if rest is not None:
+            print(
+                f"{self.harness_id}-shim: note: {subject} reported running out ({rest.kind}) "
+                f"until {rest.until.isoformat()}; source: {rest.until_source}. "
+                "Dispatching anyway because this model was requested.",
+                file=sys.stderr,
+            )
 
     def _redaction_context(self) -> Any:
         from . import profiles, route_explain
@@ -1865,8 +1831,8 @@ class _LegacyDispatch:
                 refusal_code, refusal_reason = refusal
                 abstained = trace.get("abstained")
                 current_code = abstained.get("code") if isinstance(abstained, Mapping) else None
-                # Keep explain's reason when it already abstained with this code
-                # (rest parity). Replace a wrong abstention, including one explain
+                # Keep explain's reason when it already abstained with this code.
+                # Replace a wrong abstention, including one explain
                 # produced because the resumed spec was not the reserved route.
                 if (
                     current_code != refusal_code

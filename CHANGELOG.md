@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Recorded rests are advisory. Pitwall reports them on direct dispatch and tries
+  non-resting group members first. A recorded rest never blocks a requested model.
+
 ### Fixed
 
+- A successful dispatch clears a rest that was already recorded when the attempt
+  started, even if the provider's reported reset time is still ahead.
 - An installation rollback preview warns when the PATH build's parser rejects a group's
   `adaptive` table. Remove the tables, or set `PITWALL_AGENTS_PROFILES` to a copy without
   them, before rolling back below 0.3.0a5. The check reads the parser source and does not

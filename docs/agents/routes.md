@@ -132,8 +132,9 @@ choose. The `anthropic` protocol pairs with the opencode harness only and takes 
 Dispatch holds one `flock` slot per in-flight session; when all slots are busy it exits `75`
 (`endpoint_busy`), and the kernel frees slots of crashed dispatches. A Token Plan quota
 exhaustion detected in the harness output writes a rest for `endpoint-<name>` until the reset
-the harness reported, else until the cycle end from `renewsOn`, else one day; while it rests
-dispatch exits `69`. `pitwall agents profiles probe` reports the endpoint `quota-exhausted`
+the harness reported, else until the cycle end from `renewsOn`, else one day. Direct dispatch
+reports the rest and continues. Groups try non-resting members first.
+`pitwall agents profiles probe` reports the endpoint `quota-exhausted`
 (with the rest end) and `misconfigured` for key/plan/URL refusals, on top of the usual
 `reachable`/`warming`/`unauthorized`/`down`/`model-missing` states.
 
@@ -187,7 +188,7 @@ members = ["glm-flash", "minimax-m3", "opencode-go-k3"]
 Validation rules:
 
 - the group name follows the route name rule (`[A-Za-z][A-Za-z0-9._-]{0,63}`) and must not also be a route name in `[agents.profiles.models]`;
-- `members` is a list of 2 to 8 unique route names, in the order they are tried;
+- `members` is a list of 2 to 8 unique route names in configured order;
 - every member names an existing route in `[agents.profiles.models]`;
 - a member is a plain route name: no `@harness` override and no other group name;
 - a group table has no key other than `members` and `adaptive`.
@@ -198,8 +199,8 @@ Validation rules:
 
 A group may name the task classes for which it will accept an adaptive member order. The
 order changes only when that class was promoted, the switch is on, and the dispatch falls
-in the cohort. Otherwise the members run in the order `members` lists. Reservations, rests
-and failover run on whichever order was chosen. See [Adaptive ordering](adaptive.md).
+in the cohort. Otherwise the group uses configured order. In either case, resting members
+move behind non-resting members. See [Adaptive ordering](adaptive.md).
 
 ```toml
 [agents.profiles.groups.repair]
@@ -222,11 +223,12 @@ no decisions
 
 ### Fail-over
 
-Members are tried in the order `members` lists them. Before each attempt the shim resolves the member and checks its rest state:
+The shim uses configured order or the adaptive `appliedOrder` when enabled. Members
+with an active rest move behind the other members, keeping their relative order.
 
-- a member whose subject is resting is skipped, with `reason: "resting"` and the rest's kind and end;
-- a member that no longer resolves (expired, missing key, unknown route) is skipped with `reason: "unavailable"`;
-- skipping never consumes the prompt, and a run in which every member is skipped or unavailable exits `69`.
+- The shim reports the rest's kind and end when it attempts a resting member.
+- A member that no longer resolves (expired, missing key, unknown route) is skipped with `reason: "unavailable"`.
+- Skipping leaves the prompt available for later members. If every member is unavailable, the group exits `69`.
 
 Each attempt has its own dispatch ID and private run directory. The shim keeps the
 original output from each member, including multiple `SHIM-DONE` lines. A child can
@@ -255,7 +257,7 @@ After launch, automatic handoff requires a confirmed eligible limit, an unused c
 
 ### Observation mode
 
-With `PITWALL_AGENTS_OBSERVE=1` a dispatch also records what the outcome-label recommender would have chosen next to the member that ran, and routing itself never changes. The record is `observation` in the group's decision document and in a single route's decision record; `pitwall agents profiles resolve <group> --explain --observe [--task-class CLASS]` prints it offline. A member that policy, a rest or a cooldown removed is reported as unavailable and is never proposed, however good its labels are. See [Observation mode](evaluation.md#observation-mode).
+With `PITWALL_AGENTS_OBSERVE=1` a dispatch also records what the outcome-label recommender would have chosen next to the member that ran, and routing itself never changes. The record is `observation` in the group's decision document and in a single route's decision record. `pitwall agents profiles resolve <group> --explain --observe [--task-class CLASS]` prints it offline. The recommender excludes unavailable or policy-refused members and can propose a member with a recorded rest. See [Observation mode](evaluation.md#observation-mode).
 
 ## Commands
 

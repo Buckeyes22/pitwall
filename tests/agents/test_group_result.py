@@ -12,6 +12,7 @@ import pytest
 
 from pitwall.agents import profiles_resolve
 from pitwall.agents.group_result import group_path, publish_queue_group, selected_artifact
+from pitwall.agents.paths import state_root
 from tests.agents.shim_test_support import ShimSandbox
 from tests.agents.test_route_groups import GROUP, isolated_group, routes, start, write_rest
 
@@ -77,19 +78,28 @@ def test_only_answer_from_selected_attempt_survives(sandbox: ShimSandbox, task_s
 def test_all_skipped_records_ordered_reasons(sandbox: ShimSandbox) -> None:
     config = routes()
     config["endpoints"]["ea"]["apiKeyEnv"] = "ABSENT_KEY"
+    config["endpoints"]["eb"]["apiKeyEnv"] = "ABSENT_KEY"
     env = start(sandbox, config)
     path = identify(env)
-    write_rest(env, sandbox, "eb")
     completed = sandbox.run_route([GROUP, str(sandbox.prompt())], env=env)
     assert completed.returncode == 69
+    assert completed.stdout == b"SHIM-DONE exit=69\n"
+    assert b"route-shim: group cheap-read: every member is unavailable" in completed.stderr
     group = json.loads(path.read_bytes())
     assert group["terminalReason"] == "all-skipped"
     assert [(s["position"], s["reason"]) for s in group["skipped"]] == [
         (1, "unavailable"),
-        (2, "resting"),
+        (2, "unavailable"),
     ]
     assert group["attempts"] == []
     assert group["artifact"] is group["selectedDispatchId"] is selected_artifact(path) is None
+    decision = profiles_resolve.read_group_decision(state_root(env), path.stem)
+    assert decision is not None
+    assert (
+        decision["abstained"]
+        == decision["trace"]["abstained"]
+        == {"code": "all-skipped", "reason": "every member is unavailable"}
+    )
 
 
 def test_failed_group_cannot_claim_success_via_sentinel(sandbox: ShimSandbox) -> None:
@@ -167,15 +177,22 @@ def test_damaged_or_incomplete_evidence_is_never_selected(
     assert selected_artifact(path) is None
 
 
-def test_failed_handoff_then_all_remaining_members_skipped(sandbox: ShimSandbox) -> None:
-    env = start(sandbox, routes(a_env={"FAKE_STDERR": "Rate limit exceeded.", "FAKE_EXIT": "1"}))
+def test_failed_handoff_records_attempt_of_resting_member(sandbox: ShimSandbox) -> None:
+    config = routes(
+        a_env={"FAKE_STDERR": "Rate limit exceeded.", "FAKE_EXIT": "1"},
+        b_env={"FAKE_STDERR": "Rate limit exceeded.", "FAKE_EXIT": "3"},
+    )
+    env = start(sandbox, config)
     path = identify(env)
     write_rest(env, sandbox, "eb")
-    assert isolated_group(sandbox, env).returncode == 1
+    assert isolated_group(sandbox, env).returncode == 3
     group = json.loads(path.read_bytes())
-    assert group["attempts"][0]["position"] == 1
-    assert group["skipped"][0]["position"] == 2
-    assert group["terminalReason"] == "exhausted"
+    assert [(attempt["position"], attempt["exitCode"]) for attempt in group["attempts"]] == [
+        (1, 1),
+        (2, 3),
+    ]
+    assert group["skipped"] == []
+    assert group["terminalReason"] == "failed"
     assert selected_artifact(path) is None
 
 

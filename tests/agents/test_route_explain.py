@@ -202,45 +202,38 @@ def test_zero_side_effects_library_and_cli(
     assert not empty_root.exists()
 
 
-def test_group_order_rest_skip_and_all_resting_abstained(
+def test_group_demotes_resting_members_and_chooses_first_when_all_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _forbid_exec_and_network(monkeypatch)
     env = _base_env(tmp_path)
     config = _mixed_config(tmp_path)
 
-    # First member resting -> skipped with "rest", second chosen
     _write_rest(env, "endpoint-hosted-ep", route="hosted-a")
     trace = route_explain.explain("work-group", env=env, config=config, now=NOW)
     assert trace["kind"] == "group"
     assert trace["chosen"] == {"route": "local-b", "harness": "qwen", "model": "qwen3-coder"}
     assert trace["abstained"] is None
     first, second = trace["candidates"]
-    assert first["position"] == 1
-    assert first["route"] == "hosted-a"
-    assert first["eligible"] is False
-    assert first["skipReasons"] == ["rest"]
-    assert first["rest"] is not None
-    assert first["rest"]["until"].startswith("2026-12-13T20:15:00")
-    assert second["position"] == 2
-    assert second["route"] == "local-b"
-    assert second["eligible"] is True
-    assert second["skipReasons"] == []
+    assert (first["position"], first["route"]) == (2, "local-b")
+    assert (second["position"], second["route"]) == (1, "hosted-a")
+    assert all(c["eligible"] and c["skipReasons"] == [] for c in (first, second))
+    assert first["rest"] is None
+    assert second["rest"]["until"].startswith("2026-12-13T20:15:00")
+    assert "reported resting until 2026-12-13T20:15:00" in route_explain.render_explain_text(trace)
+    assert "advisory" in route_explain.render_explain_text(trace)
     assert trace["expectedOutput"]["type"] == "change"
     assert trace["verification"] == {
         "required": ["deliverable.change", "independent.verification"],
         "source": "route.taskMode",
     }
 
-    # Both members resting -> abstained
     _write_rest(env, "endpoint-local-ep", route="local-b")
     all_resting = route_explain.explain("work-group", env=env, config=config, now=NOW)
-    assert all_resting["chosen"] is None
-    assert all_resting["abstained"] is not None
-    assert all_resting["abstained"]["code"] == "rest"
-    assert all(
-        c["eligible"] is False and "rest" in c["skipReasons"] for c in all_resting["candidates"]
-    )
+    assert all_resting["chosen"]["route"] == "hosted-a"
+    assert all_resting["abstained"] is None
+    assert [c["route"] for c in all_resting["candidates"]] == ["hosted-a", "local-b"]
+    assert all(c["eligible"] and c["skipReasons"] == [] for c in all_resting["candidates"])
 
 
 def test_policy_skip_reasons_remaining_and_unknown_consumption(
@@ -388,7 +381,7 @@ def test_frozen_snapshot_parity_with_dispatch_group(
 
     # Scenario 1: first member resting, second chosen
     # Scenario 2: hosted-a disallowed by local-only policy, local-b chosen
-    # Scenario 3: all resting -> abstained (exit 69)
+    # Scenario 3: all resting -> first configured member chosen
     for scenario in ("rest-first", "policy-local", "all-resting"):
         # Clean rests dir between scenarios
         rests_dir = state_root(env) / "rests"
@@ -472,11 +465,11 @@ def test_frozen_snapshot_parity_with_dispatch_group(
             caller_args=caller_args,
         )
 
-        if explained["chosen"] is None:
-            assert selected == [], scenario
-            assert exit_code == rests.REST_EXIT, scenario
-        else:
-            assert selected == [explained["chosen"]], scenario
+        assert explained["chosen"]["route"] == (
+            "hosted-a" if scenario == "all-resting" else "local-b"
+        ), scenario
+        assert selected == [explained["chosen"]], scenario
+        assert exit_code != rests.REST_EXIT, scenario
 
 
 def test_availability_change_snapshot_roundtrip_and_explain_diff(
@@ -866,10 +859,11 @@ def test_explain_diff_account_limit_and_rest_cleared(
     )
     diffs_down = route_explain.explain_diff(t_ok, t_rest)
     assert any("account for hosted-a at limit" in d for d in diffs_down)
-    assert any("hosted-a" in d and "resting" in d for d in diffs_down)
+    assert any("hosted-a" in d and "reported resting" in d and "advisory" in d for d in diffs_down)
 
     diffs_up = route_explain.explain_diff(t_rest, t_ok)
     assert any("rest ended" in d for d in diffs_up)
+    assert not any("now eligible" in d for d in diffs_up)
 
 
 def test_policy_hard_cap_and_route_not_allowed_and_cli_bad_snapshot(

@@ -739,7 +739,12 @@ def _fallback_candidate_facts(
         return member_spec, None, None, None, None
     entry = config.get("models", {}).get(name)
     if not isinstance(entry, Mapping):
-        return name, override, None, None, None
+        subject = (
+            rests.subject_for(harness=override, model=name, endpoint=None, env=env, home=home)
+            if override is not None and override in registry.get("harnesses", {})
+            else None
+        )
+        return name, override, None, None, subject
     model = str(entry.get("model") or "") or None
     harness: str | None = override
     if harness is None:
@@ -876,7 +881,11 @@ def _evaluate_candidate(
                 policy_refusals.append((profiles_resolve.POLICY_SELF_HEAL_SPEND, reason))
                 failure_reasons.append(reason)
 
-    if loaded_policy is not None and (resolved is not None or harness is not None):
+    if (
+        loaded_policy is not None
+        and (resolved is not None or harness is not None)
+        and (not in_group or not skip_reasons)
+    ):
         decision = evaluate_policy_pure(loaded_policy, scope_state, facts, now=now_dt)
         if not decision.allowed:
             code = decision.code or "policy.refused"
@@ -886,9 +895,6 @@ def _evaluate_candidate(
             failure_reasons.append(reason)
 
     rest_info = _active_rest_from_snapshot(availability, subject, now_dt, redact_ctx)
-    if rest_info is not None:
-        _add_reason(skip_reasons, "rest")
-        failure_reasons.append(f"resting until {rest_info['until']} ({rest_info['reason']})")
 
     account_info = _account_from_snapshot(availability, subject, rest_info)
     candidate = {
@@ -1028,12 +1034,8 @@ def explain(
         kind = "harness"
         member_specs = [spec_or_group]
 
-    candidates: list[dict[str, Any]] = []
-    all_policy_refusals: list[tuple[str, str]] = []
-    all_failure_reasons: list[str] = []
-
-    for position, member in enumerate(member_specs, start=1):
-        cand, pol_refusals, fail_reasons = _evaluate_candidate(
+    evaluated = [
+        _evaluate_candidate(
             position,
             member,
             config=norm_config,
@@ -1047,10 +1049,11 @@ def explain(
             redact_ctx=redact_ctx,
             in_group=(kind == "group"),
         )
-        candidates.append(cand)
-        all_policy_refusals.extend(pol_refusals)
-        all_failure_reasons.extend(fail_reasons)
-
+        for position, member in enumerate(member_specs, start=1)
+    ]
+    if kind == "group":
+        evaluated.sort(key=lambda item: item[0]["rest"] is not None)
+    candidates = [candidate for candidate, _, _ in evaluated]
     first_eligible = next((cand for cand in candidates if cand["eligible"]), None)
     chosen_raw_route: str | None = None
     if first_eligible is not None:
@@ -1067,45 +1070,18 @@ def explain(
         abstained: dict[str, Any] | None = None
     else:
         chosen = None
-        single_route_rest = (
-            kind == "route" and len(candidates) == 1 and "rest" in candidates[0]["skipReasons"]
-        )
-        if single_route_rest:
-            # Dispatch checks rest before policy and exits 69 without a policy refusal.
-            code = "rest"
-            rest_info = candidates[0].get("rest")
-            if isinstance(rest_info, Mapping):
-                until = rest_info.get("until")
-                rest_reason = rest_info.get("reason") or "rest"
-                reason = (
-                    f"resting until {until} ({rest_reason})"
-                    if until
-                    else f"resting ({rest_reason})"
-                )
-            else:
-                reason = all_failure_reasons[0] if all_failure_reasons else "resting"
-        elif all_policy_refusals:
+        all_policy_refusals = [refusal for _, refusals, _ in evaluated for refusal in refusals]
+        all_failure_reasons = [reason for _, _, reasons in evaluated for reason in reasons]
+        if all_policy_refusals:
             code, reason = all_policy_refusals[-1]
-        elif candidates and all("rest" in cand["skipReasons"] for cand in candidates):
-            code = "rest"
-            reason = (
-                all_failure_reasons[0]
-                if len(candidates) == 1 and all_failure_reasons
-                else "every candidate is resting"
-            )
+        elif kind == "group":
+            code, reason = "all-skipped", "every member is unavailable"
         elif len(candidates) == 1 and candidates[0]["skipReasons"]:
             code = candidates[0]["skipReasons"][0]
             reason = all_failure_reasons[0] if all_failure_reasons else code
-        elif candidates and all("self-heal-needed" in cand["skipReasons"] for cand in candidates):
-            code = "self-heal-needed"
-            reason = "every candidate needs self-heal"
         else:
-            code = "all-skipped" if kind == "group" else "unresolvable"
-            reason = (
-                all_failure_reasons[0]
-                if len(candidates) == 1 and all_failure_reasons
-                else "every candidate is resting or unavailable"
-            )
+            code = "unresolvable"
+            reason = all_failure_reasons[0] if all_failure_reasons else code
         abstained = {"code": code, "reason": _redact_text(reason, redact_ctx)}
 
     verification, expected_output = _verification_and_expected(
@@ -1171,26 +1147,20 @@ def explain_diff(before_trace: Mapping[str, Any], after_trace: Mapping[str, Any]
 
         curr_rest = cand.get("rest")
         prev_rest = prev.get("rest")
-        if "rest" in added_reasons or (
-            "rest" in curr_reasons and curr_rest != prev_rest and isinstance(curr_rest, Mapping)
-        ):
-            until = (
-                curr_rest.get("until", "unknown") if isinstance(curr_rest, Mapping) else "unknown"
-            )
-            reason = curr_rest.get("reason", "rest") if isinstance(curr_rest, Mapping) else "rest"
-            diffs.append(f"candidate {route} now resting until {until} ({reason})")
+        if isinstance(curr_rest, Mapping) and curr_rest != prev_rest:
+            until = curr_rest.get("until", "unknown")
+            reason = curr_rest.get("reason", "rest")
+            diffs.append(f"candidate {route} reported resting until {until} (advisory, {reason})")
+        elif isinstance(prev_rest, Mapping) and curr_rest is None:
+            diffs.append(f"candidate {route} rest ended")
 
         non_rest_added = [r for r in added_reasons if r != "rest"]
         if non_rest_added:
             diffs.append(f"candidate {route} now skipped: {', '.join(non_rest_added)}")
 
-        if prev.get("eligible") is False and cand.get("eligible") is True:
-            if "rest" in cleared_reasons and len(cleared_reasons) == 1:
-                diffs.append(f"candidate {route} rest ended (now eligible)")
-            elif cleared_reasons:
-                diffs.append(
-                    f"candidate {route} now eligible (cleared {', '.join(cleared_reasons)})"
-                )
+        non_rest_cleared = [r for r in cleared_reasons if r != "rest"]
+        if prev.get("eligible") is False and cand.get("eligible") is True and non_rest_cleared:
+            diffs.append(f"candidate {route} now eligible (cleared {', '.join(non_rest_cleared)})")
 
         prev_acct = prev.get("account")
         curr_acct = cand.get("account")
@@ -1265,7 +1235,7 @@ def render_explain_text(trace: Mapping[str, Any]) -> str:
             local_str = "yes" if local_val is True else ("no" if local_val is False else "unknown")
             rest_val = cand.get("rest")
             rest_str = (
-                f"{rest_val.get('until')} ({rest_val.get('reason')})"
+                f"reported resting until {rest_val.get('until')} (advisory, {rest_val.get('reason')})"
                 if isinstance(rest_val, Mapping)
                 else "-"
             )

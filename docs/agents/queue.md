@@ -126,14 +126,14 @@ The group must already be defined under `[agents.profiles.groups]` in
 group, an empty name, and any key besides `group`. The stored task record keeps
 the group form; only the workflow definition is rewritten.
 
-Each scheduling pass replaces the group with the first member that resolves,
-passes the task policy, and is not resting, and writes that member's named route
+Each scheduling pass selects the first member that resolves and passes the task
+policy, giving non-resting members priority. It writes the member's named route
 (`name`, `provider`, `model`, and `effort` when the member sets one) into the
 definition. A group with no `adaptive` table is tried in configured order and
 writes no adaptive record. A group that has an `adaptive` table uses the same
-decision as a shim group dispatch: eligible members are those that resolve, pass
-the task policy, and are not resting; identities are the resolved harness and
-model; the task class is the task's `taskClass` when set and otherwise
+decision as a shim group dispatch. Adaptive ordering considers non-resting members
+that resolve and pass the task policy. Identities are the resolved harness and
+model. The task class is the task's `taskClass` when set and otherwise
 `PITWALL_AGENTS_TASK_CLASS`. The pass tries members in `appliedOrder`. Any
 exception keeps configured order and records `reason` `error`. The record
 (`applied`, `reason`, `decisionId`, `policyRevision`, `cohortPercent`,
@@ -142,19 +142,20 @@ and copied onto `groups/<dispatch id>.json`, with route names redacted the same
 way as other route text. Adapting does not add or repeat an attempt. See
 [adaptive ordering](adaptive.md).
 
-The resting check uses the same member subjects that dispatch records, so a
-member that just failed a quota, rate or credit attempt is skipped for its rest.
+The resting check uses the same member subjects that dispatch records. If no
+non-resting member can run, the queue considers resting members. A recorded rest
+alone never parks a task.
 The queue applies each profile's `CODEX_HOME` or `CLAUDE_CONFIG_DIR` override
 before checking rests. Separate logins can take over for each other even when
 they run the same model.
 
 When an attempt fails with a quota, rate or credit failure whose
-`failoverSafe` flag is true and another member is free, the task goes back to
+`failoverSafe` flag is true and another subject is available, the task goes back to
 `ready` instead of parking; the failed attempt stays in `attempts` and the next
-pass carries on with the next member. The queue emits a `task.failed_over`
+pass excludes subjects that already failed during failover. The queue emits a `task.failed_over`
 lifecycle event carrying the group, the failure kind and the failed member's
-rest end. When every member rests, cannot be resolved, or the failure is not
-safe to hand over, the task parks as `route_down`, like an ordinary route. A
+rest end. If every member is unavailable or a limit failure has no safe handoff,
+the task parks as `route_down`, like an ordinary route. A
 task that already has a live dispatch keeps it.
 
 ## Queue states

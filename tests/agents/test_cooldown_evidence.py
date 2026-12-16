@@ -1,4 +1,4 @@
-"""Only confirmed provider failures may replace a route or suppress the next call."""
+"""Only confirmed provider failures can drive failover and rest ordering."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ RATE = "Rate limit exceeded. Please try again later."
     "message,kind",
     [(QUOTED, None), ("429", None), ("402", None), (RATE, "rate"), (F1_CODEX, "quota")],
 )
-def test_two_group_calls_only_skip_a_confirmed_limited_account(
+def test_two_group_calls_only_demote_a_confirmed_limited_account(
     message: str, kind: str | None
 ) -> None:
     sandbox = ShimSandbox()
@@ -71,6 +71,7 @@ def test_two_group_calls_only_skip_a_confirmed_limited_account(
             attempts = [result_document(run) for run in sandbox.run_directories()]
             members = sorted(doc["group"]["member"] for doc in attempts)
             assert members == (["a"] + ["b"] * invocation if kind else ["a"] * invocation)
+            assert all(doc["group"]["skipped"] == [] for doc in attempts)
             assert not rests.rest_path(env, "endpoint-eb").exists()
             rest = rests.read_rest(env, "endpoint-ea")
             if kind:

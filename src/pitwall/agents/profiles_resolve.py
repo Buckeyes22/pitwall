@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -994,18 +995,17 @@ def explain_observation(
     specs: list[str] = (
         [str(member) for member in groups[name]["members"]] if name in groups else [spec_or_group]
     )
-    candidates = [item for item in trace.get("candidates") or () if isinstance(item, Mapping)]
     first = next(
-        (index for index, item in enumerate(candidates) if item.get("eligible") is True), None
+        (item["position"] for item in trace.get("candidates") or () if item["eligible"]), None
     )
     chosen = (
-        specs[first]
-        if trace.get("chosen") is not None and first is not None and first < len(specs)
+        specs[first - 1]
+        if trace.get("chosen") is not None and first is not None and 1 <= first <= len(specs)
         else None
     )
     return recommend.observe_trace(
         env,
-        trace=trace,
+        trace={**trace, "candidates": _configured_candidates(trace)},
         specs=specs,
         chosen=chosen,
         task_class=observation_task_class(env, argument=task_class_argument),
@@ -1156,6 +1156,16 @@ def _group_adaptive(config: Mapping[str, Any], name: str) -> Mapping[str, Any] |
     return table if isinstance(table, Mapping) else None
 
 
+def _configured_candidates(trace: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
+    raw = trace.get("candidates") if trace is not None else None
+    if not isinstance(raw, list):
+        return []
+    return sorted(
+        (candidate for candidate in raw if isinstance(candidate, Mapping)),
+        key=lambda candidate: candidate["position"],
+    )
+
+
 def _adaptive_names(
     members: Sequence[str],
     trace: Mapping[str, Any] | None,
@@ -1164,14 +1174,13 @@ def _adaptive_names(
     """Route names as the decision file shows them: the trace's, else redacted specs."""
 
     names = {member: redact(member) for member in members}
-    raw = trace.get("candidates") if isinstance(trace, Mapping) else None
-    if not isinstance(raw, list) or len(raw) != len(members):
+    candidates = _configured_candidates(trace)
+    if len(candidates) != len(members):
         return names
-    for member, candidate in zip(members, raw, strict=True):
-        if isinstance(candidate, Mapping):
-            route = candidate.get("route")
-            if isinstance(route, str) and route:
-                names[member] = route
+    for member, candidate in zip(members, candidates, strict=True):
+        route = candidate.get("route")
+        if isinstance(route, str) and route:
+            names[member] = route
     return names
 
 
@@ -1227,10 +1236,7 @@ def _adaptive_members(
         )
         return _redact_adaptive_record(record, configured, trace, redact), list(configured)
 
-    raw = trace.get("candidates") if isinstance(trace, Mapping) else None
-    if not isinstance(raw, list) or len(raw) != len(configured):
-        raise ValueError("adaptive trace does not match the group members")
-    candidates = [item for item in raw if isinstance(item, Mapping)]
+    candidates = _configured_candidates(trace)
     if len(candidates) != len(configured):
         raise ValueError("adaptive trace does not match the group members")
     eligible: list[str] = []
@@ -1242,7 +1248,7 @@ def _adaptive_members(
             harness if isinstance(harness, str) and harness else None,
             model if isinstance(model, str) and model else None,
         )
-        if candidate.get("eligible") is True:
+        if candidate.get("eligible") is True and candidate.get("rest") is None:
             eligible.append(member)
     record = adaptive_order.decide_order(
         group=group_name,
@@ -1350,9 +1356,9 @@ def _dispatch_group(
     caller_args: tuple[str, ...] | list[str],
     clock: timing.PhaseClock | None = None,
 ) -> int:
-    """Run a route group: the first member that can take the task, in listed order.
+    """Run a route group, giving non-resting members first chance at the task.
 
-    A member whose subject is resting or that no longer resolves is skipped. An
+    A member that no longer resolves is skipped. An
     attempt hands over only when its failure is failoverSafe: a second model must
     not start from a half-edited worktree it did not write.
     """
@@ -1377,15 +1383,13 @@ def _dispatch_group(
 
     group_members: list[dict[str, Any]] = []
     chosen_member: dict[str, Any] | None = None
+    chosen_spec: str | None = None
     group_abstained: dict[str, Any] | None = None
     gate_now = datetime.now(UTC)
     initial_trace: dict[str, Any] | None = None
     initial_snap: Any = None
     initial_scope_state: dict[str, Any] | None = None
     redact_ctx: Any = None
-    # ``members`` stays the configured list the observation pairs with the trace.
-    # ``ordered`` is the list the loop walks. A failure leaves it configured.
-    ordered: list[str] = list(members)
     adaptive_record: dict[str, Any] | None = None
 
     def _redaction_context() -> Any:
@@ -1497,13 +1501,12 @@ def _dispatch_group(
 
                     group_doc["observation"] = recommend.observe_trace(
                         env,
-                        trace=initial_trace,
+                        trace={
+                            **initial_trace,
+                            "candidates": _configured_candidates(initial_trace),
+                        },
                         specs=members,
-                        chosen=(
-                            None
-                            if chosen_member is None
-                            else ordered[int(chosen_member["position"]) - 1]
-                        ),
+                        chosen=chosen_spec,
                         task_class=observation_task_class(env),
                     )
             atomic_write_json(group_decision_path(env, path.stem), group_doc)
@@ -1589,10 +1592,12 @@ def _dispatch_group(
     skipped: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
     policy_refusals: list[tuple[str, str]] = []
-    code = rests.REST_EXIT
     active.begin("resolution")
     clock_used = False
-    for position, member in enumerate(ordered, 1):
+    pending = deque((member, False) for member in ordered)
+    while pending:
+        member, deferred = pending.popleft()
+        position = len(group_members) + 1
         if clock_used:
             # The previous member already wrote its timing record. This attempt
             # gets a new entry and a rusage baseline taken after that member.
@@ -1629,6 +1634,11 @@ def _dispatch_group(
                 }
             )
             print(f"route-shim: group {name}: skip {member} (unavailable: {exc})", file=sys.stderr)
+            continue
+        child_env, subject = group_member_context(resolved, env, home)
+        rest = rests.active_rest(child_env, subject, now=datetime.now(UTC))
+        if rest is not None and not deferred:
+            pending.append((member, True))
             continue
         if policy_scope_key is not None and loaded_policy is not None:
             from . import policy
@@ -1680,48 +1690,25 @@ def _dispatch_group(
                     file=sys.stderr,
                 )
                 continue
-        child_env, subject = group_member_context(resolved, env, home)
-        rest = rests.active_rest(child_env, subject, now=datetime.now(UTC))
+        rest_info = None
         if rest is not None:
-            skipped.append(
-                {
-                    "route": member,
-                    "reason": "resting",
-                    "kind": rest.kind,
-                    "until": rest.until.isoformat(),
-                }
-            )
-            summary.skipped.append({"position": position, **skipped[-1]})
             rest_reason = (
                 f"{rest.kind}: {_redact(rest.evidence)}"
                 if rest.evidence
                 else f"{rest.kind} ({rest.until_source})"
             )
-            group_members.append(
-                {
-                    "position": position,
-                    "route": _redact_route(resolved.name),
-                    "harness": resolved.harness,
-                    "model": resolved.model,
-                    "eligible": False,
-                    "skipReasons": ["rest"],
-                    "rest": {
-                        "until": rest.until.astimezone(UTC)
-                        .isoformat(timespec="milliseconds")
-                        .replace("+00:00", "Z"),
-                        "kind": rest.kind,
-                        "reason": rest_reason,
-                    },
-                    "policyRefusal": None,
-                    "dispatchId": None,
-                    "outcome": "skipped",
-                }
-            )
+            rest_info = {
+                "until": rest.until.astimezone(UTC)
+                .isoformat(timespec="milliseconds")
+                .replace("+00:00", "Z"),
+                "kind": rest.kind,
+                "reason": rest_reason,
+            }
             print(
-                f"route-shim: group {name}: skip {member} (resting until {rest.until.isoformat()})",
+                f"route-shim: group {name}: trying {member} although it reported resting "
+                f"until {rest.until.isoformat()}",
                 file=sys.stderr,
             )
-            continue
         dispatch_id = str(uuid.uuid4())
         child_env["PITWALL_AGENTS_DISPATCH_ID"] = dispatch_id
         child_env["PITWALL_AGENTS_GROUP_ID"] = path.stem
@@ -1756,7 +1743,7 @@ def _dispatch_group(
                     "model": resolved.model,
                     "eligible": True,
                     "skipReasons": [],
-                    "rest": None,
+                    "rest": rest_info,
                     "policyRefusal": None,
                     "dispatchId": dispatch_id,
                     "exitCode": 130,
@@ -1779,7 +1766,7 @@ def _dispatch_group(
                 "model": resolved.model,
                 "eligible": True,
                 "skipReasons": [],
-                "rest": None,
+                "rest": rest_info,
                 "policyRefusal": None,
                 "dispatchId": dispatch_id,
                 "exitCode": code,
@@ -1789,6 +1776,7 @@ def _dispatch_group(
         )
         if result is None or reason not in ("failed", "preflight-failed"):
             if code == 0:
+                chosen_spec = member
                 chosen_member = {
                     "route": _redact_route(resolved.name),
                     "harness": resolved.harness,
@@ -1830,7 +1818,7 @@ def _dispatch_group(
         return finish(code, reason)
     if attempts:
         group_abstained = {"code": "exhausted", "reason": "all eligible group members failed"}
-        return finish(code, "exhausted")
+        return finish(attempts[-1]["exitCode"], "exhausted")
     if policy_refusals:
         refusal_code, refusal_reason = policy_refusals[-1]
         redacted_reason = _redact(refusal_reason)
@@ -1842,7 +1830,7 @@ def _dispatch_group(
         )
         _emit_sentinel(EX_CONFIG, leading_newline=False)
         return finish(EX_CONFIG, "policy-refused")
-    group_abstained = {"code": "all-skipped", "reason": "every member is resting or unavailable"}
-    print(f"route-shim: group {name}: every member is resting or unavailable", file=sys.stderr)
+    group_abstained = {"code": "all-skipped", "reason": "every member is unavailable"}
+    print(f"route-shim: group {name}: every member is unavailable", file=sys.stderr)
     _emit_sentinel(rests.REST_EXIT, leading_newline=False)
     return finish(rests.REST_EXIT, "all-skipped")

@@ -1,4 +1,4 @@
-"""Dispatch honours the rest store: refuse, classify, and record the failure class."""
+"""Dispatch reports recorded rests and updates them after a real attempt."""
 
 from __future__ import annotations
 
@@ -76,35 +76,39 @@ def events(run: Path) -> list[dict[str, object]]:
     ]
 
 
-def test_resting_subject_is_refused_before_binary_check(sandbox: ShimSandbox) -> None:
-    env = sandbox.environment()
+def test_active_rest_is_advisory_and_harness_exit_is_preserved(sandbox: ShimSandbox) -> None:
+    env = sandbox.environment(FAKE_STDOUT="harness ran\n", FAKE_EXIT="7")
+    sandbox.install_harness("codex")
     subject = write_rest(sandbox, minutes=60)
+    rest = rests.read_rest(env, subject)
+    assert rest is not None
 
-    completed = sandbox.run("codex", [str(sandbox.prompt())], env=env)
+    completed = sandbox.run("codex", [str(sandbox.prompt()), "-m", "gpt-6.3-astra"], env=env)
 
-    assert completed.returncode == 69, completed.stderr
-    assert b"resting:" in completed.stderr
-    assert str(rests.rest_path(env, subject)).encode() in completed.stderr
+    assert completed.returncode == 7, completed.stderr
+    assert b"harness ran" in completed.stdout
+    note = (
+        f"codex-shim: note: {subject} reported running out (quota) until {rest.until.isoformat()}; "
+        "source: reported. Dispatching anyway because this model was requested."
+    )
+    assert completed.stderr.decode().splitlines().count(note) == 1
     run = single_run(sandbox)
     document = result_document(run)
-    assert document["status"] == "preflight_failed"
-    assert document["failure"] == {
-        "kind": "quota",
-        "source": "rest",
-        "resetsAt": document["failure"]["rest"]["until"],
-        "evidence": QUOTA_EVIDENCE,
-        "failoverSafe": True,
-        "rest": {
-            "subject": subject,
-            "until": document["failure"]["rest"]["until"],
-            "rung": 0,
-            "untilSource": "reported",
-        },
-    }
+    assert document["status"] == "failed"
+    assert document["failure"]["source"] == "output"
     validate_result(document)
     names = [event["event"] for event in events(run)]
-    assert "dispatch.preflight_failed" in names
-    assert "dispatch.started" not in names
+    assert "dispatch.preflight_failed" not in names
+    assert "dispatch.started" in names
+    decision, error = dispatch.read_decision(run)
+    assert error is None and decision is not None
+    assert "refusal" not in decision
+    trace = decision["trace"]
+    assert trace["abstained"] is None
+    assert trace["chosen"]["model"] == "gpt-6.3-astra"
+    (candidate,) = trace["candidates"]
+    assert candidate["skipReasons"] == []
+    assert QUOTA_EVIDENCE in candidate["rest"]["reason"]
 
 
 def test_quota_failure_writes_rest_and_failure_member(sandbox: ShimSandbox) -> None:
@@ -142,6 +146,52 @@ def test_success_clears_rest(sandbox: ShimSandbox) -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert not path.exists()
+
+
+def test_success_clears_an_active_rest_set_before_launch(sandbox: ShimSandbox) -> None:
+    env = sandbox.environment()
+    subject = write_rest(sandbox, minutes=60)
+    assert rests.active_rest(env, subject, now=datetime.now(UTC)) is not None
+    sandbox.install_harness("codex")
+
+    completed = sandbox.run("codex", [str(sandbox.prompt())], env=env)
+
+    assert completed.returncode == 0, completed.stderr
+    assert result_document(single_run(sandbox))["status"] == "succeeded"
+    assert not rests.rest_path(env, subject).exists()
+
+
+def test_success_preserves_an_active_rest_set_during_the_attempt(
+    sandbox: ShimSandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = sandbox.environment()
+    subject = write_rest(sandbox, minutes=60)
+    sandbox.install_harness("codex")
+    finish_attempt = dispatch._LegacyDispatch._failure_member
+
+    def record_concurrent_failure(attempt: dispatch._LegacyDispatch, state: str) -> dict | None:
+        started = datetime.fromisoformat(attempt.started_at)
+        failure_time = started + timedelta(seconds=2)
+        rest = rests.record_failure(
+            env,
+            subject,
+            Failure("quota", failure_time + timedelta(hours=2), QUOTA_EVIDENCE),
+            now=failure_time,
+            started_at=started + timedelta(seconds=1),
+            dispatch_id="later-failure",
+            harness="codex",
+            route=None,
+        )
+        assert rest is not None and rest.set_at > started
+        return finish_attempt(attempt, state)
+
+    monkeypatch.setattr(dispatch._LegacyDispatch, "_failure_member", record_concurrent_failure)
+    completed = dispatch.dispatch_legacy("codex", [str(sandbox.prompt())], environ=env)
+
+    assert completed == 0
+    assert result_document(single_run(sandbox))["status"] == "succeeded"
+    rest = rests.read_rest(env, subject)
+    assert rest is not None and rest.dispatch_id == "later-failure"
 
 
 def test_auth_failure_writes_no_rest_and_is_not_failover_safe(sandbox: ShimSandbox) -> None:

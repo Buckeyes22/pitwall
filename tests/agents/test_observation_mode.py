@@ -1365,7 +1365,7 @@ def test_the_best_labelled_member_a_policy_refuses_is_never_recommended() -> Non
     )
 
 
-def test_the_best_labelled_member_at_rest_is_never_recommended() -> None:
+def test_the_best_labelled_member_at_rest_can_be_recommended() -> None:
     off, on = _both(policy=POLICY, seed=_rest_last)
 
     assert off.fingerprint == on.fingerprint
@@ -1373,10 +1373,14 @@ def test_the_best_labelled_member_at_rest_is_never_recommended() -> None:
     # trace is what says it was resting.
     assert on.fingerprint["skipped"] == []
     observation = on.observation
-    assert observation["eligible"] == ["obs-first", "obs-middle"]
-    assert observation["proposedOrder"] == ["obs-middle", "obs-first"]
-    assert observation["availability"]["obs-last"] == ["rest"]
-    assert [item["route"] for item in observation["candidates"]] == ["obs-first", "obs-middle"]
+    assert observation["eligible"] == ["obs-first", "obs-middle", "obs-last"]
+    assert observation["proposedOrder"] == ["obs-last", "obs-middle", "obs-first"]
+    assert observation["availability"]["obs-last"] == []
+    assert [item["route"] for item in observation["candidates"]] == [
+        "obs-first",
+        "obs-middle",
+        "obs-last",
+    ]
 
 
 def test_a_dispatch_without_the_mode_loads_neither_the_recommender_nor_the_evaluation() -> None:

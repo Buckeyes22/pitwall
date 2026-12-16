@@ -1,9 +1,8 @@
 """A queue task may name a route group and fail over to its next free member (T22).
 
 The stored record keeps ``{"group": "<name>"}``; each scheduling pass rewrites
-only the workflow definition with the first member, in listed order, that
-resolves and is not resting. A failover-safe quota, rate or credit failure hands
-the task to the next free member instead of parking it as ``route_down``.
+only the workflow definition, giving non-resting members first chance. A
+failover-safe quota, rate or credit failure can hand the task to another subject.
 """
 
 from __future__ import annotations
@@ -274,7 +273,7 @@ def test_definition_skips_an_unresolvable_member(fixture: QueueFixture) -> None:
     assert runner.calls[0]["route"]["name"] == "b"
 
 
-def test_all_members_resting_parks_route_down_without_dispatch(fixture: QueueFixture) -> None:
+def test_all_members_resting_schedules_first_configured_member(fixture: QueueFixture) -> None:
     default_profiles(fixture)
     rest_member(fixture, "alpha/model-a")
     rest_member(fixture, "beta/model-b")
@@ -283,10 +282,9 @@ def test_all_members_resting_parks_route_down_without_dispatch(fixture: QueueFix
     result, runner = run(fixture, [success()])
 
     task = result["tasks"]["T-001"]
-    assert task["state"] == "parked", result
-    assert task["parkReason"] == "route_down"
-    assert "every member of route group 'g'" in task["parkDetail"]
-    assert runner.calls == []
+    assert task["state"] == "succeeded", result
+    assert "parkReason" not in task
+    assert [call["route"]["name"] for call in runner.calls] == ["a"]
     assert [event for event in events(fixture) if event["event"] == "task.failed_over"] == []
 
 
@@ -338,8 +336,19 @@ def test_unsafe_limit_failure_still_parks(fixture: QueueFixture) -> None:
     assert [event for event in events(fixture) if event["event"] == "task.failed_over"] == []
 
 
-def test_last_free_member_parks_instead_of_failing_over(fixture: QueueFixture) -> None:
-    default_profiles(fixture)
+def test_failover_tries_resting_member_but_excludes_all_failed_subjects(
+    fixture: QueueFixture,
+) -> None:
+    # The third route shares a's subject; the queue must neither retry a nor use its alias.
+    configure(
+        fixture,
+        {
+            "a": {"model": "alpha/model-a", "harness": "opencode"},
+            "b": {"model": "beta/model-b", "harness": "opencode"},
+            "alias-a": {"model": "alpha/model-a", "harness": "opencode"},
+        },
+        {"g": {"members": ["a", "b", "alias-a"]}},
+    )
     rest_member(fixture, "beta/model-b")
     fixture.store.add([queue_task(title="grouped", mode="read", route=GROUP)])
 
@@ -347,6 +356,7 @@ def test_last_free_member_parks_instead_of_failing_over(fixture: QueueFixture) -
         fixture,
         [
             limited("rate", subject=subject_of(fixture, "alpha/model-a")),
+            limited("rate", subject=subject_of(fixture, "beta/model-b")),
             success(),
         ],
     )
@@ -354,9 +364,9 @@ def test_last_free_member_parks_instead_of_failing_over(fixture: QueueFixture) -
     task = result["tasks"]["T-001"]
     assert task["state"] == "parked", result
     assert task["parkReason"] == "route_down"
-    assert task["attempts"][-1]["status"] == "failed"
-    assert [call["route"]["name"] for call in runner.calls] == ["a"]
-    assert [event for event in events(fixture) if event["event"] == "task.failed_over"] == []
+    assert [attempt["status"] for attempt in task["attempts"]] == ["superseded", "failed"]
+    assert [call["route"]["name"] for call in runner.calls] == ["a", "b"]
+    assert len([event for event in events(fixture) if event["event"] == "task.failed_over"]) == 1
 
 
 @pytest.mark.parametrize("kind", ["auth", "other", "restricted"])

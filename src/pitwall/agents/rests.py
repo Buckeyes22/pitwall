@@ -2,11 +2,9 @@
 
 A *subject* is the smallest unit that runs out together: an endpoint, a
 signed-in login directory, or a plan/harness. A rest belongs to a subject, so
-two routes that draw on the same account block together while unrelated
-providers never do.
+routes that draw on the same account share its advisory rest.
 
-Reads never raise: an unreadable or malformed file is no rest at all, because
-a broken file must not be a reason to refuse a dispatch. Writes are atomic
+Reads never raise: an unreadable or malformed file is no rest at all. Writes are atomic
 renames. A subject lock orders updates and a private start timestamp fences
 late completions without changing the v1 rest format.
 """
@@ -405,13 +403,13 @@ def _admit_completion(path: Path, started_at: datetime) -> bool:
 
 
 def record_success(env: Mapping[str, str], subject: str, *, started_at: datetime) -> None:
-    """A success may clear only a ladder that had ended before this attempt."""
+    """A success clears an older rest, even if its recorded end is still ahead."""
     path = rest_path(env, subject)
     with _subject_lock(path):
         if not _admit_completion(path, started_at):
             return
         previous = _load(path)
-        if previous is not None and previous.until <= started_at:
+        if previous is not None and (previous.set_at <= started_at or previous.until <= started_at):
             path.unlink(missing_ok=True)
 
 

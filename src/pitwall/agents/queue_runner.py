@@ -575,14 +575,12 @@ def _member_eligibility(
     registry: Mapping[str, Any],
     env: Mapping[str, str],
     now: datetime,
-    ignore_rests: bool,
     task_policy: policy.Policy | None,
     scope_key: str | None,
 ) -> tuple[list[str], dict[str, tuple[str | None, str | None]]]:
     """Members that resolve, pass policy and are not resting, with harness and model.
 
-    A member that does not resolve is left out. A policy error propagates. Rests are
-    ignored when the caller is only choosing a member for work that already finished.
+    This list is used only to choose the order. A policy error propagates.
     """
 
     home = Path(env.get("HOME", "~")).expanduser()
@@ -611,10 +609,9 @@ def _member_eligibility(
             decision = policy.evaluate_scope_readonly(env, scope_key, task_policy, facts, now=now)
             if not decision.allowed:
                 continue
-        if not ignore_rests:
-            child_env, subject = group_member_context(resolved, env, home)
-            if rests.active_rest(child_env, subject, now=now) is not None:
-                continue
+        child_env, subject = group_member_context(resolved, env, home)
+        if rests.active_rest(child_env, subject, now=now) is not None:
+            continue
         eligible.append(member)
     return eligible, identities
 
@@ -629,7 +626,6 @@ def _adaptive_member_order(
     registry: Mapping[str, Any],
     env: Mapping[str, str],
     now: datetime,
-    ignore_rests: bool,
     task_policy: policy.Policy | None,
     scope_key: str | None,
     task_class: str | None,
@@ -646,7 +642,6 @@ def _adaptive_member_order(
         registry=registry,
         env=env,
         now=now,
-        ignore_rests=ignore_rests,
         task_policy=task_policy,
         scope_key=scope_key,
     )
@@ -715,7 +710,6 @@ def _select_free_member(
             registry=registry,
             env=env,
             now=now,
-            ignore_rests=ignore_rests,
             task_policy=task_policy,
             scope_key=scope_key,
             task_class=task_class,
@@ -802,7 +796,6 @@ def _group_definition_route(
     registry: Mapping[str, Any],
     env: Mapping[str, str],
     now: datetime,
-    allow_resting: bool = False,
     queue_id: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The named route a group task's definition carries, and its adaptive record."""
@@ -826,6 +819,9 @@ def _group_definition_route(
     raw_class = record.get("taskClass")
     task_class = raw_class if isinstance(raw_class, str) and raw_class else None
     group_id = _queue_group_id(queue_id, task_id)
+    exclude_subjects = (
+        _failed_over_subjects(record) if record.get("state") == "ready" else frozenset()
+    )
     try:
         concrete, policy_refusals, any_allowed, adaptive_record = _select_free_member(
             members,
@@ -833,21 +829,21 @@ def _group_definition_route(
             registry=registry,
             env=env,
             now=now,
+            exclude_subjects=exclude_subjects,
             task_policy=task_policy,
             scope_key=scope_key,
             group=name,
             task_class=task_class,
             group_id=group_id,
         )
-        if concrete is None and allow_resting:
-            # A task whose executor already succeeded is only choosing a member for a
-            # possible fix round; never park its delivered work because every member rests.
+        if concrete is None:
             concrete, policy_refusals, any_allowed, adaptive_record = _select_free_member(
                 members,
                 routes=routes,
                 registry=registry,
                 env=env,
                 now=now,
+                exclude_subjects=exclude_subjects,
                 ignore_rests=True,
                 task_policy=task_policy,
                 scope_key=scope_key,
@@ -869,7 +865,7 @@ def _group_definition_route(
             raise _GroupPolicyRefusal(
                 refusal_code, f"no allowed member in group {name!r} ({redacted})"
             )
-        raise WorkflowRunError(f"every member of route group {name!r} is resting or unavailable")
+        raise WorkflowRunError(f"every member of route group {name!r} is unavailable")
     return concrete, adaptive_record
 
 
@@ -951,7 +947,6 @@ def _normalize_queue(
                 registry=registry,
                 env=store.env,
                 now=now,
-                allow_resting=record.get("state") in {"delivered", "gated"},
                 queue_id=queue_id,
             )
         except _GroupPolicyRefusal as exc:
@@ -1412,7 +1407,11 @@ def _attempt_failure(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
     document all mean the attempt left no failure information.
     """
 
-    path = _last_attempt(record).get("resultPath")
+    return _read_attempt_failure(_last_attempt(record))
+
+
+def _read_attempt_failure(attempt: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    path = attempt.get("resultPath")
     if not isinstance(path, str) or not path:
         return None
     try:
@@ -1439,6 +1438,25 @@ def _failure_rest_subject(failure: Mapping[str, Any]) -> str | None:
         return None
     subject = rest.get("subject")
     return subject if isinstance(subject, str) and subject else None
+
+
+def _failed_over_subjects(
+    record: Mapping[str, Any], *, include_latest: bool = False
+) -> frozenset[str]:
+    """Subjects already tried in the current failover chain."""
+    attempts = record.get("attempts")
+    if not isinstance(attempts, list):
+        return frozenset()
+    subjects: set[str] = set()
+    for index, attempt in enumerate(reversed(attempts)):
+        if not isinstance(attempt, Mapping) or not (
+            attempt.get("failedOver") is True or (index == 0 and include_latest)
+        ):
+            break
+        subject = _failure_rest_subject(_read_attempt_failure(attempt) or {})
+        if subject is not None:
+            subjects.add(subject)
+    return frozenset(subjects)
 
 
 def _route_failover_available(
@@ -1470,8 +1488,7 @@ def _route_failover_available(
     latest = _last_attempt(record)
     if not replay.can_retry(latest.get("resultPath"), latest.get("dispatchId", "")):
         return False
-    subject = _failure_rest_subject(failure)
-    exclude = frozenset({subject}) if subject is not None else frozenset()
+    exclude = _failed_over_subjects(record, include_latest=True)
     raw_class = record.get("taskClass")
     task_class = raw_class if isinstance(raw_class, str) and raw_class else None
     task_id = record.get("id")
@@ -1485,6 +1502,7 @@ def _route_failover_available(
                 env=env,
                 now=now,
                 exclude_subjects=exclude,
+                ignore_rests=True,
                 task_policy=task_policy,
                 scope_key=scope_key,
                 group=name,
@@ -1510,6 +1528,7 @@ def _fail_over(store: QueueStore, task_id: str, record: Mapping[str, Any]) -> No
         attempts = task.get("attempts")
         if isinstance(attempts, list) and attempts and isinstance(attempts[-1], dict):
             attempts[-1]["status"] = "superseded"
+            attempts[-1]["failedOver"] = True
         for key in (
             "parkReason",
             "parkDetail",
