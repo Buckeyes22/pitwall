@@ -207,7 +207,7 @@ def test_direct_route_dispatch_writes_decision_json_and_keeps_result_valid(
     verify_decision_parity(decision_doc, env=env, config=cfg, home=sandbox.home)
 
 
-def test_policy_and_rest_refusals_write_decision_json_and_preserve_exit_codes(
+def test_policy_refusals_and_rest_advice_write_decision_json_and_preserve_exit_codes(
     sandbox: ShimSandbox,
 ) -> None:
     env, prompt = _setup(sandbox)
@@ -235,15 +235,15 @@ def test_policy_and_rest_refusals_write_decision_json_and_preserve_exit_codes(
     cfg = profiles.load_profiles(env, registry=reg)
     verify_decision_parity(decision_doc, env=env, config=cfg, home=sandbox.home)
 
-    # Rest refusal also writes decision.json with exit code 69.
     _write_rest(env, sandbox, "local-ep", evidence="429 too many requests")
-    rest_refused = sandbox.run_route(["local-b", str(prompt)], env=env)
-    assert rest_refused.returncode == rests.REST_EXIT
+    completed = sandbox.run_route(["local-b", str(prompt)], env=env)
+    assert completed.returncode == 0
     rest_run = max(sandbox.run_directories(), key=lambda p: p.stat().st_mtime_ns)
     rest_doc, rest_reason = dispatch.read_decision(rest_run)
     assert rest_reason is None and rest_doc is not None
-    assert rest_doc["trace"]["chosen"] is None
-    assert rest_doc["trace"]["abstained"]["code"] == "rest"
+    assert rest_doc["trace"]["chosen"]["route"] == "local-b"
+    assert rest_doc["trace"]["abstained"] is None
+    assert rest_doc["trace"]["candidates"][0]["rest"]["reason"] == "rate: 429 too many requests"
     verify_decision_parity(rest_doc, env=env, config=cfg, home=sandbox.home)
 
 
@@ -282,11 +282,13 @@ def test_group_resting_first_member_joins_group_trace_and_runs_show(
     assert group_trace["taskId"] == "t-1"
     assert group_trace["chosen"]["route"] == "local-b"
     assert group_trace["chosen"]["dispatchId"] == run_dir.name
-    m1, m2 = group_trace["members"]
-    assert m1["route"] == "hosted-a"
-    assert m1["skipReasons"] == ["rest"]
-    assert m2["route"] == "local-b"
-    assert m2["dispatchId"] == run_dir.name
+    (member,) = group_trace["members"]
+    assert member["route"] == "local-b"
+    assert member["dispatchId"] == run_dir.name
+    first, second = group_trace["trace"]["candidates"]
+    assert first["route"] == "local-b"
+    assert second["route"] == "hosted-a" and second["skipReasons"] == []
+    assert second["rest"] is not None
 
     # Parity on both group trace and member decision.json.
     reg = load_registry()
@@ -306,7 +308,7 @@ def test_group_resting_first_member_joins_group_trace_and_runs_show(
     assert json.loads(shown.stdout)["dispatchId"] == run_dir.name
     assert "Routing decision:" in shown.stderr
     assert "chosen: local-b" in shown.stderr
-    assert "hosted-a [rest" in shown.stderr
+    assert "skipped: none" in shown.stderr
     assert "attempts=4" in shown.stderr
     assert f"group={group_id}" in shown.stderr
 
@@ -420,8 +422,7 @@ def test_redaction_across_decision_json_group_trace_runs_show_and_board(
     routing_summary = board_payload["tasks"][0]["routingDecision"]
     assert routing_summary["chosen"]["route"] == "local-b"
     assert routing_summary["groupId"] == group_id
-    assert routing_summary["skipped"][0]["route"] == "hosted-a"
-    assert routing_summary["skipped"][0]["skipReasons"] == ["rest"]
+    assert routing_summary["skipped"] == []
 
     for blob_name, blob in (
         ("decision.json", decision_text),

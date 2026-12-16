@@ -198,10 +198,11 @@ class DispatchGateTests(unittest.TestCase):
         self.assertIn("endpoint_busy", err)
         legacy.assert_not_called()
 
-    def test_locked_endpoint_is_refused_until_renewal(self) -> None:
+    def test_locked_endpoint_still_dispatches_with_a_note(self) -> None:
         sandbox = ShimSandbox()
         try:
-            env = sandbox.environment()
+            env = sandbox.environment(FAKE_STDOUT="harness ran\n", FAKE_EXIT="0")
+            sandbox.install_harness("opencode")
             now = datetime.now(UTC)
             rests.record_failure(
                 env,
@@ -216,8 +217,11 @@ class DispatchGateTests(unittest.TestCase):
             code, err = run_legacy(sandbox, env, ENDPOINT)
         finally:
             sandbox.cleanup()
-        self.assertEqual(rests.REST_EXIT, code)
-        self.assertIn("resting:", err)
+        self.assertEqual(0, code)
+        self.assertNotEqual(rests.REST_EXIT, code)
+        self.assertIn("reported running out (quota)", err)
+        self.assertIn("Dispatching anyway because this model was requested.", err)
+        self.assertIsNone(rests.read_rest(env, rests.sanitize("endpoint-ms")))
 
     def test_routes_without_an_entry_attribute_still_dispatch(self) -> None:
         plain = SimpleNamespace(
@@ -256,8 +260,11 @@ def test_token_plan_exhaustion_rests_until_cycle_end() -> None:
         assert rest.until_source == "default"
 
         code, err = run_legacy(sandbox, env, ENDPOINT, now=FIXED_NOW)
-        assert code == rests.REST_EXIT, err
-        assert "resting:" in err
+        assert code == 1, err
+        assert code != rests.REST_EXIT
+        assert "reported running out (quota)" in err
+        assert "Dispatching anyway because this model was requested." in err
+        assert rests.read_rest(env, rests.sanitize("endpoint-ms")) is not None
     finally:
         sandbox.cleanup()
 

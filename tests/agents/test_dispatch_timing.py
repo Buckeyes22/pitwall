@@ -357,7 +357,7 @@ def test_provider_failure_and_early_finishes_keep_unexecuted_phases_none() -> No
     finally:
         sandbox.cleanup()
 
-    # 5. Active rest early finish (check_rest -> preflight_failed)
+    # 5. An active rest still reaches the harness and postprocessing.
     sandbox = ShimSandbox()
     try:
         sandbox.install_harness("codex")
@@ -381,15 +381,14 @@ def test_provider_failure_and_early_finishes_keep_unexecuted_phases_none() -> No
             route=None,
         )
         completed = sandbox.run("codex", [str(sandbox.prompt())], env=env)
-        assert completed.returncode == rests.REST_EXIT
+        assert completed.returncode == 0
         (run_dir,) = sandbox.run_directories()
         record, reason = timing.read_timing(run_dir)
         assert reason is None and record is not None
         phases = record["phasesMs"]
-        assert type(phases["resolution"]) is int and phases["resolution"] >= 0
-        assert type(phases["persistence"]) is int and phases["persistence"] >= 0
-        for unexecuted in ("workspace", "harnessRuntime", "postprocess", "verification"):
-            assert phases[unexecuted] is None, unexecuted
+        for phase in ("resolution", "workspace", "harnessRuntime", "postprocess", "persistence"):
+            assert type(phases[phase]) is int and phases[phase] >= 0, phase
+        assert phases["verification"] is None
     finally:
         sandbox.cleanup()
 

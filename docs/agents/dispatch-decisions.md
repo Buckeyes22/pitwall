@@ -79,7 +79,8 @@ external effects remain uncertain.
 ## Choosing the next route
 
 - [Group order](routes.md#route-groups) comes from configured members.
-  A recorded cooldown can skip a resting account or endpoint before launch.
+  A recorded cooldown moves a resting account or endpoint later in the group order.
+  Direct dispatch reports the cooldown and continues through preflight.
   A skip and a failed attempt are different events. Inspect the group's
   selected artifact, never the last line printed by a member. See the
   [cooldown checks](../../tests/agents/test_dispatch_rests.py).

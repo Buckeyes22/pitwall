@@ -15,6 +15,7 @@ import pytest
 from pitwall.agents import profiles, profiles_resolve, rests
 from pitwall.agents.errors import ProfileConfigError
 from pitwall.agents.failure import Failure
+from pitwall.agents.paths import state_root
 from pitwall.agents.registry import load_registry
 from tests.agents.shim_test_support import ShimSandbox
 from tests.agents.test_dispatch_rests import git_repository
@@ -181,7 +182,7 @@ def test_unresolvable_member_is_skipped(sandbox: ShimSandbox) -> None:
     assert b"skip a (unavailable" in completed.stderr
 
 
-def test_resting_member_is_skipped(sandbox: ShimSandbox) -> None:
+def test_resting_member_is_demoted_when_a_non_resting_member_succeeds(sandbox: ShimSandbox) -> None:
     env = start(sandbox, routes())
     subject = write_rest(env, sandbox, "ea")
     completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
@@ -190,23 +191,28 @@ def test_resting_member_is_skipped(sandbox: ShimSandbox) -> None:
     assert rests.rest_path(env, subject).is_file()
     document = result_document(single_run(sandbox))
     assert document["group"]["member"] == "b"
-    skipped = document["group"]["skipped"]
-    assert skipped[0]["route"] == "a"
-    assert skipped[0]["reason"] == "resting"
-    assert skipped[0]["kind"] == "quota"
-    assert b"skip a (resting until" in completed.stderr
+    assert document["group"]["position"] == 1
+    assert document["group"]["skipped"] == []
+    assert b"try b (1/2)" in completed.stderr
 
 
-def test_all_resting_exits_69(sandbox: ShimSandbox) -> None:
-    env = start(sandbox, routes())
+def test_all_resting_is_attempted_in_order_until_first_success(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
+    env["PITWALL_AGENTS_DISPATCH_ID"] = group_id = str(uuid.uuid4())
     write_rest(env, sandbox, "ea")
     write_rest(env, sandbox, "eb")
-    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+    completed = isolated_group(sandbox, env)
 
-    assert completed.returncode == 69, completed.stderr
-    assert sandbox.run_directories() == []
-    assert completed.stdout == b"SHIM-DONE exit=69\n"
-    assert b"every member is resting or unavailable" in completed.stderr
+    assert completed.returncode == 0, completed.stderr
+    group = profiles_resolve.read_group_decision(state_root(env), group_id)
+    assert group is not None
+    assert group["chosen"]["route"] == "b"
+    assert [(member["route"], member["exitCode"]) for member in group["members"]] == [
+        ("a", 1),
+        ("b", 0),
+    ]
+    assert all(member["rest"]["kind"] == "quota" for member in group["members"])
+    assert all(member["skipReasons"] == [] for member in group["members"])
 
 
 def test_last_member_failing_over_safely_returns_its_exit_code(sandbox: ShimSandbox) -> None:
@@ -262,41 +268,58 @@ def test_usage_error_returns_64_from_dispatch_profile(
     assert "route-shim: usage:" in capsys.readouterr().err
 
 
-def test_resting_skip_records_the_rest_end(sandbox: ShimSandbox) -> None:
-    env = start(sandbox, routes())
+def test_attempted_resting_member_records_the_rest_end(sandbox: ShimSandbox) -> None:
+    env = start(sandbox, routes(b_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
+    env["PITWALL_AGENTS_DISPATCH_ID"] = group_id = str(uuid.uuid4())
     subject = write_rest(env, sandbox, "ea")
     rest = rests.read_rest(env, subject)
     assert rest is not None
-    completed = sandbox.run_route([GROUP, str(sandbox.prompt(PROMPT_TEXT))], env=env)
+    completed = isolated_group(sandbox, env)
 
     assert completed.returncode == 0, completed.stderr
-    skipped = result_document(single_run(sandbox))["group"]["skipped"]
-    assert skipped[0]["route"] == "a"
-    assert skipped[0]["reason"] == "resting"
-    assert skipped[0]["until"] == rest.until.isoformat()
-    assert skipped[0]["kind"] == rest.kind
+    group = profiles_resolve.read_group_decision(state_root(env), group_id)
+    assert group is not None
+    first, last = group["members"]
+    assert first["route"] == "b" and first["rest"] is None
+    assert last["route"] == "a" and last["eligible"]
+    assert last["skipReasons"] == []
+    assert last["outcome"] == "usable"
+    assert last["rest"] == {
+        "until": rest.until.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "kind": rest.kind,
+        "reason": "quota: usage limit",
+    }
+    assert (
+        f"route-shim: group {GROUP}: trying a although it reported resting until "
+        f"{rest.until.isoformat()}"
+    ).encode() in completed.stderr
 
 
-def test_failover_with_only_a_resting_member_returns_the_failed_exit_code(
+def test_failover_to_a_resting_member_returns_its_real_exit_code(
     sandbox: ShimSandbox,
 ) -> None:
-    # a runs out failover-safely, b is resting: nobody is left to run, so the
-    # group reports a's failure code rather than success or the all-resting 69.
-    env = start(sandbox, routes(a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"}))
+    env = start(
+        sandbox,
+        routes(
+            a_env={"FAKE_STDOUT": F1_CODEX, "FAKE_EXIT": "1"},
+            b_env={"FAKE_STDERR": "401 Unauthorized", "FAKE_EXIT": "7"},
+        ),
+    )
     write_rest(env, sandbox, "eb")
     completed = isolated_group(sandbox, env)
 
-    assert completed.returncode == 1, completed.stderr
-    runs = sandbox.run_directories()
-    assert len(runs) == 1, runs
-    document = result_document(runs[0])
-    assert document["group"]["member"] == "a"
-    assert document["failure"]["kind"] == "quota"
-    assert document["failure"]["failoverSafe"] is True
+    assert completed.returncode == 7, completed.stderr
+    runs = {
+        result_document(run)["group"]["member"]: result_document(run)
+        for run in sandbox.run_directories()
+    }
+    assert set(runs) == {"a", "b"}
+    assert runs["a"]["failure"]["kind"] == "quota"
+    assert runs["a"]["failure"]["failoverSafe"] is True
+    assert runs["b"]["failure"]["kind"] == "auth"
+    assert runs["b"]["group"]["skipped"] == []
     assert b"a ran out (quota); trying the next member" in completed.stderr
-    assert b"skip b (resting" in completed.stderr
-    assert b"try b" not in completed.stderr
-    assert b"every member is resting or unavailable" not in completed.stderr
+    assert b"trying b although it reported resting" in completed.stderr
 
 
 def test_missing_result_stops_the_group_at_that_exit_code(sandbox: ShimSandbox) -> None:
@@ -327,7 +350,7 @@ def test_group_name_refused_by_resolve_profile(sandbox: ShimSandbox) -> None:
     assert "route group" in str(refusal.value)
 
 
-def test_group_skips_only_the_resting_login(sandbox: ShimSandbox) -> None:
+def test_group_demotes_only_the_resting_login(sandbox: ShimSandbox) -> None:
     data = routes()
     data["models"] = {
         name: {
@@ -363,7 +386,8 @@ def test_group_skips_only_the_resting_login(sandbox: ShimSandbox) -> None:
     assert completed.returncode == 0, completed.stderr
     group = result_document(single_run(sandbox))["group"]
     assert group["member"] == "b"
-    assert group["skipped"][0]["route"] == "a"
+    assert group["position"] == 1
+    assert group["skipped"] == []
 
 
 def isolated_group(sandbox, env):

@@ -296,8 +296,8 @@ def test_route_down_question_names_the_rest_timestamp(fixture: QueueFixture) -> 
 
     decision = open_decisions(fixture.store.read(), now=utc_now())[0]
 
-    assert f"resting until {UNTIL}" in decision.question
-    assert decision.question.endswith("retry after that, or cancel?")
+    assert f"reported resting until {UNTIL}." in decision.question
+    assert decision.question.endswith("Retry or cancel?")
 
 
 @pytest.mark.parametrize(
@@ -316,9 +316,9 @@ def test_route_down_question_stops_at_the_closing_bracket(
 
     decision = open_decisions(fixture.store.read(), now=utc_now())[0]
 
-    assert f"resting until {UNTIL};" in decision.question
+    assert f"reported resting until {UNTIL}." in decision.question
     assert "]" not in decision.question
-    assert decision.question.endswith("retry after that, or cancel?")
+    assert decision.question.endswith("Retry or cancel?")
 
 
 def test_route_down_question_without_rest_keeps_old_sentence(fixture: QueueFixture) -> None:

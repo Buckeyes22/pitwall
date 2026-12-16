@@ -262,15 +262,15 @@ def test_group_attempts_failure_kind_is_a_string_or_null() -> None:
         validate_group({**GROUP, "attempts": [attempt_item(failureKind=accepted)]})
 
 
-def test_early_finish_records_the_group(sandbox: ShimSandbox) -> None:
+def test_dispatch_with_an_advisory_rest_preserves_group_context(sandbox: ShimSandbox) -> None:
     sandbox.install_harness("codex")
     write_rest(sandbox, minutes=60)
     env = sandbox.environment(PITWALL_AGENTS_GROUP_CONTEXT=json.dumps(GROUP))
 
     completed = sandbox.run("codex", [str(sandbox.prompt())], env=env)
 
-    assert completed.returncode == 69, completed.stderr
+    assert completed.returncode == 0, completed.stderr
     document = result_document(single_run(sandbox))
-    assert document["status"] == "preflight_failed"
+    assert document["status"] == "succeeded"
     assert document["group"] == GROUP
     validate_result(document)

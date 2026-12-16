@@ -253,8 +253,8 @@ def _question(reason: str, title: str, task_id: str, park_detail: str | None = N
         rest = _rest_timestamp(park_detail)
         if rest is not None:
             return (
-                f"The route for {title} ({task_id}) is resting until {rest}; "
-                "retry after that, or cancel?"
+                f"The last attempt for {title} ({task_id}) reported resting until {rest}. "
+                "Retry or cancel?"
             )
         return f"The route is down for {title} ({task_id}); retry?"
     if reason == "gate_command_needed":

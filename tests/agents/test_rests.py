@@ -25,6 +25,7 @@ from pitwall.agents.rests import (
     prune,
     read_rest,
     record_failure,
+    record_success,
     rest_path,
     sanitize,
     subject_for,
@@ -98,6 +99,33 @@ def make_rest(subject: str, *, kind: str, until: datetime, rung: int) -> Rest:
 
 def test_exit_code() -> None:
     assert REST_EXIT == 69
+
+
+@pytest.mark.parametrize("delay", [timedelta(0), timedelta(minutes=1)])
+def test_success_clears_active_rest_set_no_later_than_start(
+    env: dict[str, str], delay: timedelta
+) -> None:
+    subject = "codex-1"
+    rest = record(env, subject, Failure("quota", NOW + timedelta(hours=1), "e"), now=NOW)
+    started_at = NOW + delay
+    assert rest is not None and rest.set_at <= started_at < rest.until
+
+    record_success(env, subject, started_at=started_at)
+
+    assert not rest_path(env, subject).exists()
+
+
+def test_success_preserves_rest_set_after_start_until_a_later_success(env: dict[str, str]) -> None:
+    subject = "codex-1"
+    started_at = NOW - timedelta(minutes=1)
+    rest = record(env, subject, Failure("quota", NOW + timedelta(hours=1), "e"), now=NOW)
+    assert rest is not None and rest.set_at > started_at
+
+    record_success(env, subject, started_at=started_at)
+    assert read_rest(env, subject) == rest
+
+    record_success(env, subject, started_at=NOW + timedelta(minutes=1))
+    assert not rest_path(env, subject).exists()
 
 
 def test_quota_with_reported_time_rests_until_it(env: dict[str, str]) -> None:

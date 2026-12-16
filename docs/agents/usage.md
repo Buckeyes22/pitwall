@@ -103,7 +103,9 @@ A dispatch failure that reports a limit, a rate window, exhausted credit, or a r
 account writes a rest for the subject it ran on, under `<state root>/rests/<subject>.json`.
 While a rest is active, the usage row for every account that shares the subject shows `limit`
 with `resting until <time> UTC (<kind>)`, joined to any detail the read produced. The overlay
-is applied after the cache, so a cached `ok` row never hides a newer rest.
+is applied after the cache, so a cached `ok` row never hides a newer rest. This `limit`
+status reflects Pitwall's recorded estimate. It can be stale if the provider resets
+the limit early, and it never blocks dispatch.
 
 ## Serving usage
 
