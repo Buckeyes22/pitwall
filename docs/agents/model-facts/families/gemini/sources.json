@@ -141,8 +141,8 @@
       "pageType": "model",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:ff43d3c5e5b5835fefdc8b8995e6acee27029b3df07f2f673ee4eecdf1b548ce",
-      "observedAt": "2026-12-13",
+      "observedHash": "sha256:cebc05681d1c2c862f807f5542c1c59dc6c8f888c274674c63916d49f407c17a",
+      "observedAt": "2026-12-14",
       "reviewedHash": "sha256:ff43d3c5e5b5835fefdc8b8995e6acee27029b3df07f2f673ee4eecdf1b548ce",
       "reviewedAt": "2026-12-13"
     },

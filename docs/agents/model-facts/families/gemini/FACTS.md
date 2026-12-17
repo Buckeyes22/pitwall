@@ -36,7 +36,7 @@ None recorded.
 
 ## Pending sources
 
-None.
+- antigravity-models: changed since it was reviewed
 
 ## Not published
 
