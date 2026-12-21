@@ -157,8 +157,8 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "moonshotai/Kimi-K3.1-Pro",
-      "observedHash": "revision:80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
-      "observedAt": "2026-12-13",
+      "observedHash": "revision:c51ef0766d2cef8b78c972f97710245f9866c939",
+      "observedAt": "2026-12-21",
       "reviewedHash": "revision:80aff651e9b2d2f5b9f70f92a0a7a77054418e16",
       "reviewedAt": "2026-12-13"
     },
@@ -169,8 +169,8 @@
       "pageType": "model",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:42ead7eab3e99dfa9e7f8982e9d7d023c7898bf89732f3644f64427486f560ca",
-      "observedAt": "2026-12-13",
+      "observedHash": "sha256:d061a5d408a04a9e6c4a52d819ec05d36dc5013639c573f26da6f105384e9eb8",
+      "observedAt": "2026-12-21",
       "reviewedHash": "sha256:42ead7eab3e99dfa9e7f8982e9d7d023c7898bf89732f3644f64427486f560ca",
       "reviewedAt": "2026-12-13"
     }

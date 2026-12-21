@@ -49,11 +49,17 @@
 ## Pending sources
 
 - anthropic-fable-5: changed since it was reviewed
+- anthropic-effort: changed since it was reviewed
 - anthropic-fable-5-prompting: changed since it was reviewed
 - anthropic-deprecations: changed since it was reviewed
+- cc-model-config: changed since it was reviewed
 - anthropic-fable-5-1: changed since it was reviewed
 - anthropic-fable-5-1-prompting: changed since it was reviewed
 - anthropic-mythos-5-1: changed since it was reviewed
+- anthropic-fable-5-2: changed since it was reviewed
+- anthropic-fable-5-2-whats-new: changed since it was reviewed
+- anthropic-fable-5-2-migration: changed since it was reviewed
+- anthropic-fable-5-2-prompting: changed since it was reviewed
 
 ## Not published
 

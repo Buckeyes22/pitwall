@@ -49,6 +49,7 @@ Check the served ID and context limit on your endpoint.
 - minimax-models: changed since it was reviewed
 - minimax-invocation: changed since it was reviewed
 - minimax-anthropic-api: changed since it was reviewed
+- minimax-m3-tool-use: changed since it was reviewed
 - minimax-release-notes: changed since it was reviewed
 
 ## Not published

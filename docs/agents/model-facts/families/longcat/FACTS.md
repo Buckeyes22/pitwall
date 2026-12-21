@@ -34,6 +34,7 @@ Check the served ID and context limit on your endpoint.
 
 - longcat-quick-start: changed since it was reviewed
 - longcat-chat-api: changed since it was reviewed
+- longcat-faq: changed since it was reviewed
 - longcat-change-log: changed since it was reviewed
 
 ## Not published

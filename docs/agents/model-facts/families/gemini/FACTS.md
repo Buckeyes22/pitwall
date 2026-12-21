@@ -36,7 +36,22 @@ None recorded.
 
 ## Pending sources
 
+- google-gemini-4-argon: changed since it was reviewed
+- google-gemini-3-8-flash: changed since it was reviewed
+- google-whats-new-3-8: changed since it was reviewed
+- google-gemini-3-7-flash: changed since it was reviewed
+- google-gemini-3-5-flash: changed since it was reviewed
+- google-gemini-3-1-pro: changed since it was reviewed
+- google-thinking: changed since it was reviewed
+- google-prompting: changed since it was reviewed
+- google-long-decode: changed since it was reviewed
+- google-whats-new-4-argon: changed since it was reviewed
+- google-changelog: changed since it was reviewed
 - antigravity-models: changed since it was reviewed
+- google-gemini-4-carbon: changed since it was reviewed
+- google-gemini-4-neon: changed since it was reviewed
+- google-gemini-4-hydrogen: changed since it was reviewed
+- google-whats-new-4-carbon: changed since it was reviewed
 
 ## Not published
 

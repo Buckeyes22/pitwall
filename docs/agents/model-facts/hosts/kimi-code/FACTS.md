@@ -22,7 +22,8 @@ None recorded.
 
 ## Pending sources
 
-None.
+- kimi-code-models: changed since it was reviewed
+- kimi-code-release-notes: changed since it was reviewed
 
 ## Not published
 

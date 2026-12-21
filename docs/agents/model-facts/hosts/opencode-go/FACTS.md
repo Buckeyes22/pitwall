@@ -71,6 +71,7 @@ None recorded.
 
 ## Pending sources
 
+- opencode-go-docs: changed since it was reviewed
 - opencode-go-models: changed since it was reviewed
 
 ## Not published

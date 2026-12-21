@@ -57,8 +57,8 @@
       "pageType": "harness",
       "fetch": "http",
       "format": "markdown",
-      "observedHash": "sha256:ff6acd4db03a6896a830f5107bfb61e82328d6371cf73e4b9783482d9f32e890",
-      "observedAt": "2026-12-13",
+      "observedHash": "sha256:23ae44f25e395503b5ce97403bf3b6e1a896ffa2d3f1ac100b688b03dc04718f",
+      "observedAt": "2026-12-21",
       "reviewedHash": "sha256:1077d4bf3497f8c2a9022d82c251876e091f621e98f85e0b1c4eb1d5fceab383",
       "reviewedAt": "2026-09-28"
     },
