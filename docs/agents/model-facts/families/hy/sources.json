@@ -34,8 +34,8 @@
       "fetch": "huggingface",
       "format": "json",
       "repo": "tencent/Hy4-flash",
-      "observedHash": "revision:1e3e4005da28b6ef7f53c1298b09c8e00bfc659e",
-      "observedAt": "2026-12-13",
+      "observedHash": "revision:2c4299ecfbd53930f020d0ce4068d6682bf6e41d",
+      "observedAt": "2026-12-28",
       "reviewedHash": "revision:1e3e4005da28b6ef7f53c1298b09c8e00bfc659e",
       "reviewedAt": "2026-12-13"
     },

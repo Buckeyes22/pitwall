@@ -9,8 +9,8 @@
       "pageType": "harness",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:019c51f9936fab6cdcf2d4b6e99222106852f47c48f04be17449d4c2964d7177",
-      "observedAt": "2026-12-21",
+      "observedHash": "sha256:4e2e6f45d06318b4ce1bd82ba978eaf80235d37b904173ce1cf82d8fddbbba68",
+      "observedAt": "2026-12-28",
       "reviewedHash": "sha256:0029c08feb5bbec3a4328ad7dc33a0512a6e14c440f17559a8b0576a5beaaf6d",
       "reviewedAt": "2026-09-28"
     },
@@ -21,8 +21,8 @@
       "pageType": "harness",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:2cb11d7f236b221f99f8a461323adc3d98e3b861975955c8173b0f3f46061564",
-      "observedAt": "2026-12-21",
+      "observedHash": "sha256:c00da6fff53256f6b6d3f88c347f671016f6d5906f1d116dc0550f35e38d9b97",
+      "observedAt": "2026-12-28",
       "reviewedHash": "sha256:3e92bb2d310b91f09bdea6b488b7af6db076ea1b42f9203e9d7f76b89b09ce15",
       "reviewedAt": "2026-09-28"
     },
@@ -33,8 +33,8 @@
       "pageType": "harness",
       "fetch": "http",
       "format": "html",
-      "observedHash": "sha256:ecd335ed553cf4583b25a7fe871c80737551a1973335bb964dab2a6398df9950",
-      "observedAt": "2026-12-21",
+      "observedHash": "sha256:0fbcff965a44f1b32d5eed883b753a621060baed2fce58923ef1315372f9b366",
+      "observedAt": "2026-12-28",
       "reviewedHash": "sha256:eae130ce063b91c4dae1bcb54dbd0baf4b6b53301a6bbad9ba24e4421e017253",
       "reviewedAt": "2026-09-28"
     },

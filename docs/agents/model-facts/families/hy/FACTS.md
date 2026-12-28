@@ -33,7 +33,7 @@ Check the served ID and context limit on your endpoint.
 
 ## Pending sources
 
-None.
+- hf-hy4-flash: changed since it was reviewed
 
 ## Not published
 

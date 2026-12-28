@@ -43,6 +43,8 @@ None recorded.
 ## Pending sources
 
 - kimi-k3: changed since it was reviewed
+- kimi-k3-1-pro: changed since it was reviewed
+- kimi-parameter-reference: changed since it was reviewed
 - kimi-k3-tool-calling: changed since it was reviewed
 - kimi-prompt-best-practice: changed since it was reviewed
 - kimi-changelog: changed since it was reviewed

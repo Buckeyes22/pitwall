@@ -60,6 +60,7 @@
 - anthropic-fable-5-2-whats-new: changed since it was reviewed
 - anthropic-fable-5-2-migration: changed since it was reviewed
 - anthropic-fable-5-2-prompting: changed since it was reviewed
+- anthropic-mythos-5-2: changed since it was reviewed
 
 ## Not published
 
